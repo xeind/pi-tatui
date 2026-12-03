@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { WAVE_SHAPES, flatWave, waveGlyphs, waveIsQuiet, waveShape } from "../compact-tool-rows/wave-format.ts";
+
+const frame = (shape: number, now: number, cells = 4) => waveGlyphs(shape, cells, now).map((cell) => cell.glyph).join("");
+/** Two seconds of a shape, a frame every 40 ms. */
+const film = (shape: number) => Array.from({ length: 50 }, (_, tick) => frame(shape, tick * 40));
+
+test("every wave cell is a braille cell with at least one dot in each column, at every moment", () => {
+  for (let shape = 0; shape < WAVE_SHAPES.length; shape++) {
+    for (const frameText of film(shape)) {
+      assert.equal([...frameText].length, 4);
+      for (const glyph of frameText) {
+        const bits = (glyph.codePointAt(0) ?? 0) - 0x2800;
+        assert.ok(bits > 0 && bits <= 0xff, `${WAVE_SHAPES[shape].name}: ${glyph}`);
+        assert.ok(bits & 0x47 && bits & 0xb8, `${WAVE_SHAPES[shape].name} leaves a column of ${glyph} empty`);
+      }
+    }
+  }
+});
+
+test("each shape moves, and no two shapes play the same film", () => {
+  const films = WAVE_SHAPES.map((_, shape) => film(shape));
+  for (const [shape, frames] of films.entries()) assert.ok(new Set(frames).size >= 4, `${WAVE_SHAPES[shape].name} has ${new Set(frames).size} frames`);
+  for (let a = 0; a < films.length; a++) {
+    for (let b = a + 1; b < films.length; b++) {
+      const shared = films[a].filter((frameText, tick) => frameText === films[b][tick]).length;
+      assert.ok(shared <= 5, `${WAVE_SHAPES[a].name} and ${WAVE_SHAPES[b].name} show the same frame ${shared} times in 50`);
+    }
+  }
+});
+
+test("an agent keeps the shape of its place, and places past the last shape start again", () => {
+  assert.deepEqual([0, 1, 5, 6, 13].map(waveShape), [0, 1, 5, 0, 1]);
+  assert.equal(frame(6, 1_000), frame(0, 1_000));
+  assert.notEqual(frame(0, 1_000), frame(1, 1_000));
+});
+
+test("agents next to each other differ in shape", () => {
+  for (let place = 0; place < 40; place++) assert.notEqual(waveShape(place), waveShape(place + 1));
+});
+
+test("the crest of a cell is how high it reaches", () => {
+  for (const cell of waveGlyphs(0, 4, 0)) assert.ok(cell.crest >= 0 && cell.crest <= 1);
+  assert.equal(waveGlyphs(2, 4, 0).some((cell) => cell.crest === 1), true, "the comet's head is a full column");
+});
+
+test("a quiet wave lies flat, and an agent never seen active is not quiet", () => {
+  assert.equal(flatWave(4), "⣀⣀⣀⣀");
+  assert.equal(waveIsQuiet(undefined, 99_000), false);
+  assert.equal(waveIsQuiet(10_000, 39_999), false);
+  assert.equal(waveIsQuiet(10_000, 40_000), true);
+});

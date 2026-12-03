@@ -1,0 +1,540 @@
+// Drawing shared by the tool rows and the subagent tree: the detail box, the shimmer of a
+// running line, and the highlight of the line under the pointer.
+import type { ExtensionContext, Theme, ThemeBg, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
+import { existsSync, readFileSync } from "node:fs";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { colorToOklch, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { edgeCell, thumbRows } from "./box-format.ts";
+import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
+import {
+  DEFAULT_TIMER_SETTINGS,
+  GAUGE_WARMS_FROM,
+  NUMBER_WARMS_FROM,
+  heatTier,
+  parseTimerSettings,
+  timeoutGauge,
+  timeoutNumber,
+  timeoutUsed,
+  timeoutWarmth,
+  usualBar,
+  type TimerSettings,
+} from "./time-format.ts";
+import type { Color } from "@earendil-works/pi-tui";
+import { SETTLE_STEPS, SHIMMER_STEPS, durationHeat, runningGlyph, shimmerLevel, waveCells } from "./format.ts";
+
+/**
+ * Every gradient is set here, as theme tokens and limits, never as colours: each one is mixed from
+ * the active theme, so it follows any theme and any terminal background.
+ */
+export const GRADIENTS = {
+  /** A duration's colour runs through these tokens as the call gets slower. */
+  heat: { tokens: ["dim", "warning", "error"], coolMs: 2_000, warmMs: 30_000, hotMs: 120_000 },
+} as const satisfies {
+  heat: { tokens: readonly [ThemeToken, ThemeToken, ThemeToken]; coolMs: number; warmMs: number; hotMs: number };
+};
+
+const HEAT_STEPS = 16;
+const heatColors = new WeakMap<Theme, Color[]>();
+
+/** A duration in the colour of how slow it is; `text` is the formatted duration, padded or not. */
+export function heatText(text: string, ms: number | undefined, theme: Theme, settle = 0, recede = 0): string {
+  let colors = heatColors.get(theme);
+  if (!colors) {
+    const [cool, warm, hot] = GRADIENTS.heat.tokens.map((token) => theme.colors[token]);
+    colors = Array.from({ length: HEAT_STEPS + 1 }, (_, step) => {
+      const t = step / HEAT_STEPS;
+      // Mixed in sRGB: the cool token is usually a grey, and a grey has no hue for OKLCH to turn from.
+      return t < 0.5 ? blend(cool, warm, t * 2, "srgb") : blend(warm, hot, t * 2 - 1, "srgb");
+    });
+    heatColors.set(theme, colors);
+  }
+  const { coolMs, warmMs, hotMs } = GRADIENTS.heat;
+  const heat = colors[Math.round(durationHeat(ms, coolMs, warmMs, hotMs) * HEAT_STEPS)];
+  // A final duration lands in the emphasis colour and settles to its heat as `settle` falls from SETTLE_STEPS to 0.
+  if (settle > 0) return theme.style(text, { fg: blend(heat, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 });
+  return theme.style(text, { fg: recede > 0 ? recededColor(heat, recede, theme) : heat });
+}
+
+/** How far a row from an earlier turn moves toward the dim colour. */
+const RECEDE_DEPTH = 0.65;
+
+/** `color` for a row from an earlier turn: `amount` runs from 0 (as drawn in its own turn) to 1 (fully receded). */
+export function recededColor(color: Color, amount: number, theme: Theme): Color {
+  return amount > 0 ? blend(color, theme.colors.dim, amount * RECEDE_DEPTH, "srgb") : color;
+}
+
+/** How long changed text takes to settle from bright to its own colour. */
+export const SETTLE_MS = 600;
+/** A call that ran at least this long fades its whole line in when it finishes, not only the changed part. */
+export const LONG_CALL_MS = 10_000;
+
+const SWEEP_HALF_WIDTH = 3;
+
+/** One run of text in a settling line: its resting colour (none: the terminal's own text colour) and weight. */
+export type Segment = { text: string; fg?: Color; bold?: boolean };
+
+const emphasisColors = new WeakMap<Theme, Color>();
+
+/** The file that sets which colour a theme token is drawn in, in these rows only. */
+export const COLOR_SETTINGS_PATH = `${getAgentDir()}/compact-tool-rows.json`;
+
+let colorSettings: ColorSettings = {};
+let rowThemes = new WeakMap<Theme, { source: Theme["colors"]; theme: Theme }>();
+
+let timerSettings: TimerSettings = DEFAULT_TIMER_SETTINGS;
+
+/** Read the timer settings from the same file. Returns what is wrong with them. */
+export function loadTimerSettings(): string[] {
+  timerSettings = DEFAULT_TIMER_SETTINGS;
+  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
+  const { timer, problems } = parseTimerSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  timerSettings = timer;
+  return problems;
+}
+
+let rowSettings: RowSettings = DEFAULT_ROW_SETTINGS;
+
+/** Whether neighbouring commands share one row. */
+export function groupsCommands(): boolean {
+  return rowSettings.groupCommands;
+}
+
+/** How a running command shows that it prints. */
+export function outputStyle(): RowSettings["output"] {
+  return rowSettings.output;
+}
+
+/** The row settings in force, for the switches that need no helper of their own. */
+export function rowOptions(): RowSettings {
+  return rowSettings;
+}
+
+/** Whether a row that ends well lights up as a whole, or only where it changed. */
+export function finishesQuietly(): boolean {
+  return rowSettings.finish === "quiet";
+}
+
+export function applyRowSettings(settings: RowSettings): void {
+  rowSettings = settings;
+}
+
+/** Read the row settings from the same file. Returns what is wrong with them. */
+export function loadRowSettings(): string[] {
+  applyRowSettings(DEFAULT_ROW_SETTINGS);
+  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
+  const { rows, problems } = parseRowSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  applyRowSettings(rows);
+  return problems;
+}
+
+/**
+ * The text of a row that is still running, in the drawing the settings pick. A row that has gone
+ * silent always rises and falls in the warning colour: a band crossing it would read as progress.
+ */
+export function runningText(text: string, now: number, theme: Theme, silent: boolean): string {
+  return rowSettings.running === "sweep" && !silent ? shimmer(text, now, theme) : breathe(text, now, theme, silent);
+}
+
+/** Whether the usual-duration bar is switched on. */
+export function showsUsualDuration(): boolean {
+  return timerSettings.usualDuration;
+}
+
+/** Dim, through the warning colour, to the error colour as `warmth` goes from 0 to 1. */
+function warmColor(warmth: number, theme: Theme): Color {
+  const { dim, warning, error } = theme.colors;
+  return warmth < 0.5 ? blend(dim, warning, warmth * 2, "srgb") : blend(warning, error, warmth * 2 - 1, "srgb");
+}
+
+/**
+ * A running call's elapsed time. With the stepped setting it is dim, changes colour once at each
+ * step and glows for a moment as it does; otherwise it warms smoothly as a finished duration does.
+ */
+export function runningTimer(text: string, ms: number | undefined, theme: Theme): string {
+  if (timerSettings.heat === "smooth" || ms === undefined) return heatText(text, ms, theme);
+  const { tier, glow } = heatTier(ms);
+  const { dim, warning } = theme.colors;
+  const rest = tier === 0 ? dim : tier === 1 ? blend(dim, warning, 0.6, "srgb") : warning;
+  return theme.style(text, { fg: glow > 0 ? blend(rest, emphasisColor(theme), glow) : rest, bold: glow > 0.3 });
+}
+
+/** The timer of a running call that has a timeout: a gauge of the share used, then elapsed over the limit or the time left. */
+export function timeoutTimer(elapsedMs: number, timeoutSeconds: number, theme: Theme): string {
+  const used = timeoutUsed(elapsedMs, timeoutSeconds);
+  const number = theme.style(timeoutNumber(timerSettings.timeoutNumber, elapsedMs, timeoutSeconds), { fg: warmColor(timeoutWarmth(used, NUMBER_WARMS_FROM), theme) });
+  const kind = timerSettings.timeoutGauge;
+  if (kind === "none") return number;
+  const lit = warmColor(timeoutWarmth(used, GAUGE_WARMS_FROM[kind]), theme);
+  const gauge = timeoutGauge(kind, used)
+    .map((cell) => theme.style(cell.glyph, { fg: cell.lit ? lit : theme.colors.border }))
+    .join("");
+  return `${gauge} ${number}`;
+}
+
+/** The timer of a running command whose usual duration is known: a bar with a mark at the usual time, the timer, and the usual time. */
+export function usualTimer(text: string, elapsedMs: number, usualMs: number, theme: Theme): string {
+  const { dim, warning, border, text: plain } = theme.colors;
+  const color = { mark: plain, within: dim, over: warning, empty: border };
+  const bar = usualBar(elapsedMs, usualMs)
+    .map((cell) => theme.style(cell.glyph, { fg: color[cell.kind] }))
+    .join("");
+  // The mark on the bar is the usual duration; a caption that repeats it in words crowded the right edge.
+  return `${bar} ${theme.style(text, { fg: elapsedMs > usualMs ? warning : dim })}`;
+}
+
+/** Read the colour settings file again. Returns what is wrong with it; a missing file is not a fault. */
+export function loadColorSettings(tokens: readonly string[]): string[] {
+  rowThemes = new WeakMap();
+  colorSettings = {};
+  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
+  const { colors, problems } = parseColorSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"), tokens);
+  colorSettings = colors;
+  return problems;
+}
+
+/**
+ * `theme` as the rows draw with it: each token named in the colour settings takes its set colour,
+ * and every colour mixed from that token follows. With no settings it is the theme itself.
+ */
+export function rowTheme(theme: Theme): Theme {
+  noteUnblendable(theme);
+  if (Object.keys(colorSettings).length === 0) return theme;
+  // Pi's theme keeps its identity across a theme switch; its colours object is what changes.
+  const source = theme.colors;
+  const cached = rowThemes.get(theme);
+  if (cached?.source === source) return cached.theme;
+  const colors: Record<string, Color> = { ...source };
+  for (const [token, value] of Object.entries(colorSettings)) {
+    colors[token] = value.startsWith("#") ? parseColor(value) : theme.colors[value as ThemeToken];
+  }
+  const set = (fg: unknown) => (typeof fg === "string" && fg in colorSettings ? colors[fg] : fg);
+  const changed: Theme = new Proxy(theme, {
+    get(target, key) {
+      if (key === "colors") return colors;
+      if (key === "fg") return (token: ThemeToken, text: string) => target.style(text, { fg: set(token) as Color });
+      if (key === "bg") return (token: string, text: string) => target.style(text, { bg: set(token) as Color });
+      if (key === "style") {
+        return (text: string, options: Parameters<Theme["style"]>[1]) =>
+          target.style(text, { ...options, ...(options.fg ? { fg: set(options.fg) as Color } : {}), ...(options.bg ? { bg: set(options.bg) as Color } : {}) });
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  rowThemes.set(theme, { source, theme: changed });
+  return changed;
+}
+
+/**
+ * Colours that cannot be mixed. pi-tui mixes a palette index as xterm's stock colour, not the
+ * terminal's own. A token the theme draws faint, or a background left to the terminal, holds a
+ * guess at the terminal's colour. Both happen in pi's `system` theme when the terminal does not
+ * report its colours.
+ */
+const unblendable = new WeakSet<Color>();
+const notedColors = new WeakMap<Theme, object>();
+
+function noteUnblendable(theme: Theme): void {
+  const colors = theme.colors;
+  if (notedColors.get(theme) === colors) return;
+  notedColors.set(theme, colors);
+  for (const [token, color] of Object.entries(colors) as [string, Color][]) {
+    if (color.kind === "indexed") unblendable.add(color);
+    else if (FOREGROUND_PROBE_TOKENS.has(token) && theme.fg(token as ThemeColor, "").includes("\x1b[2m")) unblendable.add(color);
+    else if (BACKGROUND_PROBE_TOKENS.has(token) && theme.bg(token as ThemeBg, "").startsWith("\x1b[49m")) unblendable.add(color);
+  }
+}
+
+/** The tokens the rows mix, probed through pi's public `fg` and `bg`; other tokens are not foregrounds or backgrounds pi accepts. */
+const FOREGROUND_PROBE_TOKENS = new Set(["text", "dim", "muted", "border", "borderMuted", "accent", "success", "warning", "error", "mdLink"]);
+const BACKGROUND_PROBE_TOKENS = new Set(["selectedBg", "toolPendingBg", "toolSuccessBg", "userMessageBg"]);
+
+const canBlend = (color: Color): boolean => color.kind !== "indexed" && !unblendable.has(color);
+
+/**
+ * `from` moved `amount` of the way to `to`. When either cannot be mixed, the nearer of the two, so
+ * every colour drawn is one the terminal itself chose. Every mix in the extensions goes through here.
+ */
+export function blend(from: Color, to: Color, amount: number, space?: "srgb" | "oklch"): Color {
+  if (!canBlend(from) || !canBlend(to)) return amount < 0.5 ? from : to;
+  return mixColors(from, to, amount, space);
+}
+
+/**
+ * The colour text flashes in when it has just changed: the theme's text colour pushed most of the
+ * way to white on a dark theme, or to black on a light one, with half its tint.
+ */
+export function emphasisColor(theme: Theme): Color {
+  if (!canBlend(theme.colors.text)) return theme.colors.text;
+  let color = emphasisColors.get(theme);
+  if (!color) {
+    const { l, c, h } = colorToOklch(theme.colors.text);
+    color = oklchColor(l + ((theme.appearance === "light" ? 0 : 1) - l) * 0.75, c * 0.5, h);
+    emphasisColors.set(theme, color);
+  }
+  return color;
+}
+
+/**
+ * Text that has just changed. A character marked in `changed` starts in the emphasis colour, bold,
+ * and settles to its own colour as `level` falls from SETTLE_STEPS to 0. With `fadeIn`, the other
+ * characters rise from dim over the same steps, which is how a line lands after a long call.
+ */
+export function settleText(segments: Segment[], changed: boolean[], level: number, fadeIn: boolean, theme: Theme, sweep?: number): string {
+  const amount = level / SETTLE_STEPS;
+  const emphasis = emphasisColor(theme);
+  const total = segments.reduce((sum, segment) => sum + [...segment.text].length, 0);
+  // `sweep` (0 to 1) is where a band in the success colour is as it passes over the text once.
+  const band = sweep === undefined ? -1 : Math.round(sweep * (total + 2 * SWEEP_HALF_WIDTH + 1)) - SWEEP_HALF_WIDTH - 1;
+  const inBand = (at: number) => sweep !== undefined && Math.abs(at - band) <= SWEEP_HALF_WIDTH;
+  let out = "";
+  let index = 0;
+  for (const segment of segments) {
+    const rest = segment.fg ?? theme.colors.text;
+    const chars = [...segment.text];
+    let from = 0;
+    for (let at = 1; at <= chars.length; at++) {
+      const same = (changed[index + at] === true) === (changed[index + from] === true) && inBand(index + at) === inBand(index + from);
+      if (at < chars.length && same) continue;
+      const part = chars.slice(from, at).join("");
+      if (inBand(index + from)) {
+        out += theme.style(part, { fg: theme.colors.success, bold: true });
+      } else if (changed[index + from] === true) {
+        out += theme.style(part, { fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2 });
+      } else if (fadeIn) {
+        out += theme.style(part, { fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold });
+      } else {
+        out += segment.fg || segment.bold ? theme.style(part, { fg: segment.fg, bold: segment.bold }) : part;
+      }
+      from = at;
+    }
+    index += chars.length;
+  }
+  return out;
+}
+
+/** One state of a call, an agent or a plan step. */
+export type StatusState = "done" | "running" | "failed" | "waiting" | "asking" | "stopped";
+
+// Each state has its own shape, so a line's state reads without its colour. Every glyph must be one
+// cell wide in common terminal fonts: ◐ and ↳ are drawn two cells wide by some and run into the text.
+const STATUS_GLYPH: Record<StatusState, { glyph: string; color: "success" | "accent" | "warning" | "error" | "dim" }> = {
+  done: { glyph: "✓", color: "success" },
+  running: { glyph: "⠤", color: "accent" },
+  failed: { glyph: "✗", color: "error" },
+  waiting: { glyph: "○", color: "dim" },
+  asking: { glyph: "?", color: "warning" },
+  stopped: { glyph: "■", color: "dim" },
+};
+
+/**
+ * The glyph of a state; a running state moves by the clock. Rows that run side by side pass their
+ * place as `variant`, so each one moves in its own way.
+ */
+export function statusGlyph(state: StatusState, theme: Theme, variant = 0): string {
+  const glyph = state === "running" ? runningGlyph(Date.now(), variant) : STATUS_GLYPH[state].glyph;
+  return theme.fg(STATUS_GLYPH[state].color, glyph);
+}
+
+/**
+ * The glyph of a state that is not running. Just after a call finishes it starts in the emphasis
+ * colour, bold, and eases to its own colour as `settle` falls from SETTLE_STEPS to 0. In a row from
+ * an earlier turn it moves toward dim by `recede`.
+ */
+export function settledGlyph(state: StatusState, theme: Theme, settle = 0, recede = 0): string {
+  const { glyph, color } = STATUS_GLYPH[state];
+  if (settle <= 0 && recede <= 0) return theme.fg(color, glyph);
+  const own = theme.colors[color];
+  // A call that has just ended shows one full braille cell first, so the moving spinner does not jump to the mark.
+  if ((state === "done" || state === "failed") && settle / SETTLE_STEPS > GLYPH_FILL_ABOVE) return theme.style("⣿", { fg: emphasisColor(theme), bold: true });
+  if (settle > 0) return theme.style(glyph, { fg: blend(own, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 });
+  return theme.style(glyph, { fg: recededColor(own, recede, theme) });
+}
+
+/**
+ * The settle level falls as the cube of the time left, so it is above this for the first fifth of
+ * the settle: about 120 ms of SETTLE_MS. That long the full cell stands in for the mark.
+ */
+const GLYPH_FILL_ABOVE = 0.51;
+
+/** Columns wideStatusGlyph() takes. */
+export const WIDE_GLYPH_COLUMNS = 3;
+
+const WAVE_STEPS = 8;
+const waveColors = new WeakMap<Theme, Color[]>();
+
+/**
+ * The state glyph of a headline: WIDE_GLYPH_COLUMNS wide in every state, so the text after it never
+ * moves. A running state is a braille wave across all its cells, each cell brighter near the crest:
+ * dim, through the accent colour, toward the emphasis colour. Any other state is its glyph, at the right.
+ */
+export function wideStatusGlyph(state: StatusState, theme: Theme, slow = false, settle = 0, recede = 0): string {
+  if (state !== "running") return " ".repeat(WIDE_GLYPH_COLUMNS - 1) + settledGlyph(state, theme, settle, recede);
+  // A call that prints nothing moves at a quarter of the speed: slow motion reads as waiting.
+  return waveText(slow ? Date.now() / SILENT_SLOWDOWN : Date.now(), theme);
+}
+
+/** Text that has just arrived: it starts in the emphasis colour and settles to dim as `level` falls from SETTLE_STEPS to 0. */
+export function landingText(text: string, level: number, theme: Theme): string {
+  return theme.style(text, { fg: level > 0 ? blend(theme.colors.dim, emphasisColor(theme), level / SETTLE_STEPS) : theme.colors.dim });
+}
+
+const SILENT_SLOWDOWN = 4;
+const BREATH_MS = 2_000;
+const BREATH_STEPS = 8;
+const breathColors = new WeakMap<Theme, { working: Color[]; silent: Color[] }>();
+
+/**
+ * Plain text for a line that is still running: the whole text brightens and dims once every
+ * BREATH_MS, with no band that travels. It breathes toward the accent colour while the call prints
+ * output and toward the warning colour once it has gone silent.
+ */
+export function breathe(text: string, now: number, theme: Theme, silent: boolean): string {
+  let colors = breathColors.get(theme);
+  if (!colors) {
+    const { dim, accent, warning } = theme.colors;
+    const toward = (peak: Color) => Array.from({ length: BREATH_STEPS + 1 }, (_, step) => blend(dim, peak, (step / BREATH_STEPS) * 0.8, "srgb"));
+    colors = { working: toward(accent), silent: toward(warning) };
+    breathColors.set(theme, colors);
+  }
+  const level = (1 - Math.cos((now / BREATH_MS) * 2 * Math.PI)) / 2;
+  return theme.style(text, { fg: (silent ? colors.silent : colors.working)[Math.round(level * BREATH_STEPS)] });
+}
+
+function waveText(ms: number, theme: Theme): string {
+  let colors = waveColors.get(theme);
+  if (!colors) {
+    const { dim, accent } = theme.colors;
+    colors = Array.from({ length: WAVE_STEPS + 1 }, (_, step) => {
+      const t = (step / WAVE_STEPS) * 0.75;
+      return t < 0.5 ? blend(dim, accent, t * 2, "srgb") : blend(accent, emphasisColor(theme), t * 2 - 1);
+    });
+    waveColors.set(theme, colors);
+  }
+  const palette = colors;
+  return waveCells(ms, WIDE_GLYPH_COLUMNS)
+    .map(({ glyph, crest }) => theme.style(glyph, { fg: palette[Math.round(crest * WAVE_STEPS)] }))
+    .join("");
+}
+
+/** Body lines a detail panel shows until it is clicked to show them all. */
+export const PANEL_ROWS = 14;
+
+/** The bottom-edge note of a panel with more than PANEL_ROWS lines. */
+export function panelNote(lines: number, full: boolean): string {
+  return full ? `${lines} lines · click to shorten` : `${PANEL_ROWS} of ${lines} lines · click for all`;
+}
+
+/** What a box's side borders say about a call that is streaming or longer than the box. */
+export type BoxMarks = {
+  /** Date.now() while output streams: a run of dots travels down the left border. */
+  streamingAt?: number;
+  /** The body row that holds the newest output line: its left border is an accent bar. */
+  tailRow?: number;
+  /** Where the shown rows sit in the whole body: the right border is heavy over that share. */
+  slice?: { top: number; total: number };
+};
+
+/**
+ * A bordered box: title in the top edge, an optional note in the bottom edge. A title or note
+ * that carries its own colours keeps them; a plain one takes the border colour.
+ */
+export function boxLines(title: string, body: string[], note: string, width: number, theme: Theme, marks: BoxMarks = {}): string[] {
+  const edge = (text: string) => theme.fg("border", text);
+  const inked = (text: string) => (text.includes("\x1b") ? text : edge(text));
+  if (width < 4) return [];
+  const inner = width - 4;
+  const top = truncateToWidth(` ${title} `, inner, "…");
+  const bottom = note ? truncateToWidth(` ${note} `, inner, "…") : "";
+  const thumb = marks.slice ? thumbRows(marks.slice.top, body.length, marks.slice.total) : undefined;
+  const left = (row: number) => {
+    if (row === marks.tailRow) return theme.fg("accent", "▌");
+    if (marks.streamingAt === undefined) return edge("│");
+    const cell = edgeCell(row, body.length, marks.streamingAt);
+    return theme.fg(cell.lit ? "accent" : "border", cell.glyph);
+  };
+  const right = (row: number) => (thumb && row >= thumb.from && row < thumb.to ? theme.fg("accent", "┃") : edge("│"));
+  return [
+    edge("╭─") + inked(top) + edge(`${"─".repeat(Math.max(0, width - 3 - visibleWidth(top)))}╮`),
+    ...body.map((line, row) => `${left(row)} ${truncateToWidth(line, inner, "", true)} ${right(row)}`),
+    edge("╰─") + inked(bottom) + edge(`${"─".repeat(Math.max(0, width - 3 - visibleWidth(bottom)))}╯`),
+  ];
+}
+
+/** Dim to accent in SHIMMER_STEPS steps, mixed once per theme. */
+const shimmerColors = new WeakMap<Theme, Color[]>();
+
+/**
+ * Plain text for a line that is still running: dim, with a bright band that sweeps across it.
+ * The band's middle is bold accent; `now` (Date.now()) sets where the band is.
+ */
+export function shimmer(text: string, now: number, theme: Theme): string {
+  let colors = shimmerColors.get(theme);
+  if (!colors) {
+    const { dim, accent } = theme.colors;
+    colors = Array.from({ length: SHIMMER_STEPS + 1 }, (_, step) => blend(dim, accent, step / SHIMMER_STEPS));
+    shimmerColors.set(theme, colors);
+  }
+  const chars = [...text];
+  let out = "";
+  let from = 0;
+  for (let index = 1; index <= chars.length; index++) {
+    const level = shimmerLevel(from, chars.length, now);
+    if (index < chars.length && shimmerLevel(index, chars.length, now) === level) continue;
+    const part = chars.slice(from, index).join("");
+    out += level === 0 ? theme.fg("dim", part) : theme.style(part, { fg: colors[level], bold: level >= SHIMMER_STEPS - 1 });
+    from = index;
+  }
+  return out;
+}
+
+// The line under the pointer. Pi reports pointer moves to the component under the pointer but
+// not that the pointer left it, so every raw mouse report clears the highlight unless a
+// component claims the pointer again in the same input event. The terminal reports nothing at
+// all when the pointer leaves its pane, so the highlight also ends when the pane loses focus
+// and after HOVER_IDLE_MS without a pointer move.
+const HOVER_IDLE_MS = 1500;
+const FOCUS_OUT = "\x1b[O";
+let hovered: { view: object; line: number; redraw: () => void } | undefined;
+let leaveCheck: ReturnType<typeof setTimeout> | undefined;
+
+function clearHoverAfter(ms: number): void {
+  clearTimeout(leaveCheck);
+  leaveCheck = setTimeout(() => {
+    leaveCheck = undefined;
+    const previous = hovered;
+    hovered = undefined;
+    previous?.redraw();
+  }, ms);
+}
+
+export function hoveredLine(view: object): number | undefined {
+  return hovered?.view === view ? hovered.line : undefined;
+}
+
+/** Set or clear (`line` undefined) the highlighted line of a view. */
+export function hoverLine(view: object, line: number | undefined, redraw: () => void): void {
+  clearTimeout(leaveCheck);
+  leaveCheck = undefined;
+  if (line !== undefined) clearHoverAfter(HOVER_IDLE_MS);
+  if (hovered?.view === view && hovered.line === line) return;
+  if (line === undefined && hovered?.view !== view) return;
+  const previous = hovered;
+  hovered = line === undefined ? undefined : { view, line, redraw };
+  if (previous && previous.view !== view) previous.redraw();
+  redraw();
+}
+
+/** Clear the highlight when the pointer moves off every view. Returns the unsubscribe function. */
+export function watchPointer(ui: ExtensionContext["ui"]): () => void {
+  const stop = ui.onTerminalInput((data) => {
+    if (hovered && (data.startsWith("\x1b[<") || data === FOCUS_OUT)) clearHoverAfter(0);
+    return undefined;
+  });
+  return () => {
+    stop();
+    clearTimeout(leaveCheck);
+    leaveCheck = undefined;
+    hovered = undefined;
+  };
+}

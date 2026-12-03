@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  callColumns,
+  changedCharacters,
+  commandLine,
+  commandSummary,
+  diffCounts,
+  durationHeat,
+  errorSummary,
+  foldMessage,
+  formatDuration,
+  formatRunningDuration,
+  SETTLE_STEPS,
+  settleLevel,
+  groupCalls,
+  groupText,
+  outputSpans,
+  VERB_COLUMN,
+  shimmerLevel,
+  waveCells,
+  runningGlyph,
+  RUNNING_VARIANTS,
+  type RunState,
+  type TranscriptMessage,
+} from "../compact-tool-rows/format.ts";
+
+test("a shell line is summarized as its programs, pipes kept", () => {
+  assert.equal(commandSummary("rg -n 'a|b' src | head -8; git log --oneline"), "rg | head; git");
+  assert.equal(commandSummary("cd /x && /usr/bin/rg foo 2>&1 | tail -3"), "cd; rg | tail");
+  assert.equal(commandSummary('FOO=1 node -e "a; b" || echo failed'), "node; echo");
+  assert.equal(commandSummary("(git status)\nls -la &"), "git; ls");
+  assert.equal(commandSummary(""), "");
+});
+
+test("each tool gets its summary and location columns", () => {
+  const cwd = "/Users/me/repo";
+  const home = "/Users/me";
+  assert.deepEqual(callColumns("read", { path: "/Users/me/repo/src/a.ts", offset: 10, limit: 5 }, cwd, home), {
+    summary: "src/a.ts:10-14",
+    location: "",
+  });
+  assert.deepEqual(callColumns("grep", { pattern: "auth", path: "/Users/me/other" }, cwd, home), {
+    summary: "auth",
+    location: "~/other",
+  });
+  assert.deepEqual(callColumns("lsp_hover", { path: "src/a.ts", symbol: "login" }, cwd, home), {
+    summary: "login",
+    location: "src/a.ts",
+  });
+});
+
+const assistant = (...content: object[]): TranscriptMessage => ({ role: "assistant", content });
+const call = (id: string, name = "bash") => ({ type: "toolCall", id, name, arguments: {} });
+
+function runsOf(messages: TranscriptMessage[]): Map<string, string> {
+  const runs = new Map<string, string>();
+  let state: RunState = { leader: undefined };
+  for (const message of messages) state = foldMessage(state, message, runs);
+  return runs;
+}
+
+test("tool calls with nothing visible between them form one run", () => {
+  const runs = runsOf([
+    assistant({ type: "text", text: "Looking." }, call("a"), call("b")),
+    { role: "toolResult" },
+    { role: "toolResult" },
+    assistant({ type: "thinking", thinking: "  " }, call("c")),
+  ]);
+  assert.deepEqual([...runs], [["a", "a"], ["b", "a"], ["c", "a"]]);
+});
+
+test("a plan update does not split a run", () => {
+  const runs = runsOf([assistant(call("a"), call("p", "update_plan"), call("b"))]);
+  assert.deepEqual([...runs], [["a", "a"], ["b", "a"]]);
+});
+
+test("text, thinking, a user message or another tool's row starts a new run", () => {
+  const runs = runsOf([
+    assistant(call("a")),
+    assistant({ type: "thinking", thinking: "hmm" }, call("b")),
+    { role: "user", content: "go on" },
+    assistant(call("c"), call("x", "subagents"), call("d")),
+  ]);
+  assert.deepEqual([...runs], [["a", "a"], ["b", "b"], ["c", "c"], ["d", "d"]]);
+});
+
+test("a failed call says why in one line", () => {
+  assert.equal(errorSummary("bash", "(no output)\n\nCommand exited with code 1"), "exit 1");
+  assert.equal(errorSummary("bash", "rg: src: No such file\n\nCommand exited with code 2"), "exit 2 · rg: src: No such file");
+  assert.equal(errorSummary("read", "\nENOENT: no such file\nmore"), "ENOENT: no such file");
+});
+
+test("a failed call names its most telling line, not its first", () => {
+  const cases: [string, string, string][] = [
+    // HTTP and network errors win over everything else.
+    ["bash", "fetching\nError: request failed\nHTTP/1.1 503 Service Unavailable\nCommand exited with code 1", "exit 1 · HTTP/1.1 503 Service Unavailable"],
+    ["bash", "  % Total    % Received\n  0     0    0     0 --:--:--\ncurl: (22) The requested URL returned error: 404\nCommand exited with code 22", "exit 22 · curl: (22) The requested URL returned error: 404"],
+    ["web_fetch", "connect failed\nError: connect ECONNREFUSED 127.0.0.1:3000", "Error: connect ECONNREFUSED 127.0.0.1:3000"],
+    // Browser errors come next.
+    ["bash", "Running 3 tests\nError: page.goto: net::ERR_NAME_NOT_RESOLVED at https://x.test\nCommand exited with code 1", "exit 1 · Error: page.goto: net::ERR_NAME_NOT_RESOLVED at https://x.test"],
+    ["bash", "1 failed\nTimeoutError: locator.click: Timeout 30000ms exceeded.\nCommand exited with code 1", "exit 1 · TimeoutError: locator.click: Timeout 30000ms exceeded."],
+    // A traceback ends with its exception, so the last exception line wins.
+    ["bash", 'Traceback (most recent call last):\n  File "a.py", line 3, in <module>\nKeyError: \'x\'\nCommand exited with code 1', "exit 1 · KeyError: 'x'"],
+    ["bash", "> tsc\nsrc/a.ts(3,5): error TS2322: Type 'string' is not assignable\nCommand exited with code 2", "exit 2 · src/a.ts(3,5): error TS2322: Type 'string' is not assignable"],
+    ["bash", "warming up\nfatal: not a git repository\nCommand exited with code 128", "exit 128 · fatal: not a git repository"],
+    // Shell errors.
+    ["bash", "running\nzsh: command not found: rgx\nCommand exited with code 127", "exit 127 · zsh: command not found: rgx"],
+    ["bash", "starting\n./run.sh: Permission denied\nCommand exited with code 126", "exit 126 · ./run.sh: Permission denied"],
+    // With no telling line, the first line that is not boilerplate.
+    ["bash", "npm notice New version\nsomething went sideways\nCommand exited with code 1", "exit 1 · something went sideways"],
+    ["bash", "(no output)\n\nCommand exited with code 1", "exit 1"],
+    ["read", "", ""],
+  ];
+  for (const [tool, output, expected] of cases) assert.equal(errorSummary(tool, output), expected, output);
+});
+
+test("neighbouring calls of one kind form a group", () => {
+  const calls = ["bash", "bash", "read", "ls", "grep", "lsp_hover", "bash", "edit", "write", "web_explore"];
+  const named = calls.map((toolName, index) => ({ id: String(index), toolName }));
+  assert.deepEqual(groupCalls(named).slice(0, 3).map((group) => `${group.kind}:${group.ids.join("")}`), ["command:0", "command:1", "file:23"], "commands keep one row each");
+  const groups = groupCalls(named, true);
+  assert.deepEqual(groups.map((group) => `${group.kind}:${group.ids.join("")}`), [
+    "command:01",
+    "file:23",
+    "search:45",
+    "command:6",
+    "edit:78",
+    "web:9",
+  ]);
+});
+
+test("a group reads as a verb and what it covered", () => {
+  // The word has no tense: it is the same while the call runs and after it ends.
+  assert.deepEqual(groupText("command", ["ls -la"]), { verb: "run", rest: "ls -la" });
+  assert.deepEqual(groupText("command", ["a", "b", "git log"]), { verb: "run", rest: "3 commands · git log" });
+  assert.deepEqual(groupText("file", ["CLAUDE.md"]), { verb: "read", rest: "CLAUDE.md" });
+  assert.deepEqual(groupText("file", ["a.ts", "b.ts", "a.ts"]), { verb: "read", rest: "2 files · a.ts, b.ts" });
+  assert.deepEqual(groupText("file", ["a.ts", ""]), { verb: "read", rest: "2 files · a.ts" });
+  assert.deepEqual(groupText("file", [""]), { verb: "read", rest: "" });
+  assert.deepEqual(groupText("file", ["a.ts:1-30"]), { verb: "read", rest: "a.ts:1-30" });
+  assert.deepEqual(groupText("file", ["a.ts:1-30", "a.ts:150-184"]), { verb: "read", rest: "a.ts" });
+  assert.deepEqual(groupText("file", ["a.ts:1-30", "b.ts", "a.ts:40"]), { verb: "read", rest: "2 files · a.ts, b.ts" });
+  assert.equal(VERB_COLUMN, 5);
+  assert.deepEqual(groupText("edit", ["auth.ts"]), { verb: "edit", rest: "auth.ts" });
+  assert.deepEqual(groupText("search", ["TODO", "FIXME"]), { verb: "find", rest: "2 searches · FIXME" });
+  assert.deepEqual(groupText("web", ["pi extensions"]), { verb: "fetch", rest: "pi extensions" });
+  assert.equal(commandLine("  ls -la \\\n    /tmp\n"), "ls -la \\ /tmp");
+});
+
+test("program output is coloured by what a line means", () => {
+  const kinds = (line: string) => outputSpans(line).map((span) => `${span.kind}:${span.text}`);
+  assert.deepEqual(kinds("  FAIL ruff (0.0s, exit 1): ruff check hello.py"), ["error:  FAIL ruff (0.0s, exit 1): ruff check hello.py"]);
+  assert.deepEqual(kinds(" --> hello.py:1:8"), ["plain: --> ", "location:hello.py:1:8"]);
+  assert.deepEqual(kinds("src/auth.ts:12: error: bad token"), ["location:src/auth.ts:12", "error:: error: bad token"]);
+  assert.deepEqual(kinds("42 tests passed"), ["success:42 tests passed"]);
+  assert.deepEqual(kinds("warning: unused import"), ["warning:warning: unused import"]);
+  assert.deepEqual(kinds("Command exited with code 1"), ["error:Command exited with code 1"]);
+  assert.deepEqual(kinds("0 errors, took 10:30"), ["plain:0 errors, took 10:30"]);
+  assert.deepEqual(kinds(""), []);
+  // A literal \n before a name is an escape, not part of the path.
+  assert.deepEqual(kinds("printf 'x\\nhello.py:2:5'"), ["plain:printf 'x\\nhello.py:2:5'"]);
+});
+
+test("a duration gets hotter on a logarithmic scale between its limits", () => {
+  const heat = (ms: number | undefined) => durationHeat(ms, 2_000, 30_000, 120_000);
+  assert.equal(heat(undefined), 0);
+  assert.equal(heat(12), 0);
+  assert.equal(heat(2_000), 0);
+  assert.equal(heat(30_000), 0.5);
+  assert.equal(heat(120_000), 1);
+  assert.equal(heat(900_000), 1);
+  assert.ok(heat(8_000) > 0.2 && heat(8_000) < 0.3, "8s is about a quarter of the way");
+  assert.ok(heat(60_000) > 0.7 && heat(60_000) < 0.8);
+});
+
+test("the shimmer crosses the text, then rests", () => {
+  const levels = (ms: number) => Array.from({ length: 10 }, (_, index) => shimmerLevel(index, 10, ms)).join("");
+  assert.equal(levels(0), "0000000000");
+  assert.equal(levels(88), "4321000000");
+  assert.equal(levels(198), "0012343210");
+  assert.equal(levels(396 + 100), "0000000000", "resting after the pass");
+  assert.equal(levels(396 + 300), levels(0), "the next pass starts");
+});
+
+test("the running wave has one dot in each column of every cell, and it repeats", () => {
+  const text = (ms: number) => waveCells(ms, 3).map((cell) => cell.glyph).join("");
+  const frames = Array.from({ length: 12 }, (_, index) => text(index * 100));
+  for (const { glyph: frame, crest } of frames.flatMap((_, index) => waveCells(index * 100, 3))) {
+    assert.ok(crest >= 0 && crest <= 1);
+    const bits = (frame.codePointAt(0) ?? 0) - 0x2800;
+    assert.equal([0x01, 0x02, 0x04, 0x40].filter((bit) => bits & bit).length, 1, `left column of ${frame}`);
+    assert.equal([0x08, 0x10, 0x20, 0x80].filter((bit) => bits & bit).length, 1, `right column of ${frame}`);
+  }
+  assert.ok(new Set(frames).size >= 6, "the wave moves");
+  assert.equal(text(1_250), text(50));
+  assert.equal(waveCells(0, 1).length, 1);
+});
+
+test("rows that run side by side each get their own one-cell motion", () => {
+  const frames = (variant: number) => Array.from({ length: 24 }, (_, index) => runningGlyph(index * 50, variant));
+  const seen = new Set<string>();
+  for (let variant = 0; variant < RUNNING_VARIANTS; variant++) {
+    const cells = frames(variant);
+    for (const cell of cells) {
+      const code = cell.codePointAt(0) ?? 0;
+      assert.ok([...cell].length === 1 && code > 0x2800 && code <= 0x28ff, `variant ${variant} draws one braille cell that is never blank`);
+    }
+    assert.ok(new Set(cells).size >= 4, `variant ${variant} moves`);
+    assert.equal(runningGlyph(1_250, variant), runningGlyph(50, variant), "it repeats");
+    seen.add(cells.join(""));
+  }
+  assert.equal(seen.size, RUNNING_VARIANTS, "no two variants move alike");
+  assert.deepEqual(frames(RUNNING_VARIANTS), frames(0), "a seventh row starts the set again");
+});
+
+test("only the characters that changed are marked, and all of them when nothing was shown before", () => {
+  const mark = (before: string | undefined, after: string) => changedCharacters(before, after).map((changed) => (changed ? "^" : ".")).join("");
+  assert.equal(mark("Running   npm test", "Ran       npm test"), ".^.^^^^...........", "a character both texts hold at one place is not marked");
+  assert.equal(mark("12 tools", "13 tools"), ".^......");
+  assert.equal(mark("Ran", "Ran 2"), "...^^", "characters past the old text count as changed");
+  assert.equal(mark(undefined, "Ran"), "^^^");
+});
+
+test("changed text is brightest at the change and back to rest when the settle ends", () => {
+  assert.equal(settleLevel(0, 600), SETTLE_STEPS);
+  assert.equal(settleLevel(-5, 600), SETTLE_STEPS);
+  assert.equal(settleLevel(600, 600), 0);
+  assert.equal(settleLevel(5_000, 600), 0);
+  const levels = [0, 100, 200, 300, 400, 500, 600].map((ms) => settleLevel(ms, 600));
+  assert.deepEqual(levels, [...levels].sort((a, b) => b - a), "it never brightens again");
+  assert.ok(settleLevel(300, 600) <= SETTLE_STEPS / 4, "most of the brightness is gone by halfway");
+});
+
+test("durations and diff stats read at a glance", () => {
+  assert.equal(formatDuration(undefined), "");
+  assert.equal(formatDuration(21), "21ms");
+  assert.equal(formatDuration(1520), "1.5s");
+  assert.equal(formatDuration(12_400), "12s");
+  assert.equal(formatDuration(185_000), "3m 05s");
+  assert.equal(formatRunningDuration(undefined), "");
+  assert.equal(formatRunningDuration(999), "", "a call under one second shows no timer while it runs");
+  assert.equal(formatRunningDuration(1000), "1.0s");
+  assert.equal(formatRunningDuration(12_400), "12s");
+  assert.deepEqual(diffCounts("--- a\n+++ b\n-old\n+new\n+more"), { added: 2, removed: 1 });
+});

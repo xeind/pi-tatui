@@ -1,0 +1,154 @@
+// Drive the subagent tree against a fake status CLI: when it polls a workflow and when it stops.
+// Usage: node --import ./register.mjs simulate_tree_sessions.ts
+// Checks: a workflow whose status call fails is not polled on the timer; a live one is polled
+// every 2s until session_start leaves it off the branch; an activity event retries a failed one once.
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { rgbColor } from "@earendil-works/pi-tui";
+import { DEFAULT_TREE_SETTINGS } from "../../compact-tool-rows/subagent-format.ts";
+import { applyTreeSettings, registerSubagentTree } from "../../compact-tool-rows/subagent-tree.ts";
+
+// The tree finds the CLI through PI_CODING_AGENT_DIR/npm/node_modules/pi-durable-subagents/package.json.
+const agentDir = mkdtempSync(join(tmpdir(), "simulate-tree-sessions-"));
+const packageDir = join(agentDir, "npm/node_modules/pi-durable-subagents");
+const log = join(agentDir, "invocations.log");
+mkdirSync(packageDir, { recursive: true });
+writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "pi-durable-subagents", bin: { "pi-durable-subagents": "status.mjs" } }));
+writeFileSync(log, "");
+// Every call logs "<ms> <wid>". wf-live answers with a running workflow; any other wid fails.
+writeFileSync(
+  join(packageDir, "status.mjs"),
+  `import { appendFileSync } from "node:fs";
+const wid = process.argv[3];
+appendFileSync(${JSON.stringify(log)}, \`\${Date.now()} \${wid}\\n\`);
+const now = Date.now();
+if (wid === "wf-mixed") {
+  const call = (index, over) => ({ key: "tasks:" + index, gen: 1, callId: "m" + index, agent: "delegate", phase: "running", startedAt: now - 9000, ...over });
+  console.log(JSON.stringify({ wid, status: "running", startedAt: now - 9000,
+    attention: [{ kind: "question", call: "m3", text: "Keep the v1 columns?" }],
+    calls: [
+      call(0, { phase: "sealed", endedAt: now - 5000, result: { status: "ok" } }),
+      call(1, { phase: "sealed", endedAt: now - 4000, result: { status: "ok" } }),
+      call(2, { tools: 3 }),
+      call(3, {}),
+      call(4, { phase: "queued", startedAt: undefined, queuedFor: { detail: "after writer" } }),
+    ] }));
+  process.exit(0);
+}
+if (wid !== "wf-live") { console.error("no workflow " + wid); process.exit(1); }
+console.log(JSON.stringify({ wid, status: "running", startedAt: now - 1000,
+  calls: [{ key: "tasks:0", gen: 1, callId: "c1", agent: "delegate", phase: "running", startedAt: now - 1000 }] }));
+`,
+);
+process.env.PI_CODING_AGENT_DIR = agentDir;
+
+const calls = (wid: string) => readFileSync(log, "utf8").split("\n").filter((line) => line.endsWith(` ${wid}`)).map((line) => Number(line.split(" ")[0]));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const strip = (s: string) => s.replace(/\x1b\[[0-9;:]*m/g, "");
+const theme: any = {
+  fg: (_c: string, t: string) => t,
+  bg: (c: string, t: string) => `<${c}>${t}`,
+  bold: (t: string) => t,
+  style: (t: string) => t,
+  colors: { muted: rgbColor(120, 120, 120), dim: rgbColor(90, 90, 90), accent: rgbColor(0, 200, 255), warning: rgbColor(255, 158, 59), error: rgbColor(232, 36, 36), toolErrorBg: rgbColor(67, 36, 43), success: rgbColor(152, 187, 108), border: rgbColor(88, 88, 88), selectedBg: rgbColor(45, 79, 103), syntaxString: rgbColor(152, 187, 108), syntaxKeyword: rgbColor(149, 127, 184), syntaxType: rgbColor(122, 168, 159), syntaxFunction: rgbColor(126, 156, 216), text: rgbColor(200, 192, 147) },
+};
+const text = (value: string) => ({ render: () => value.split("\n"), invalidate() {} });
+
+const handlers = new Map<string, Function>();
+let activity: Function = () => {};
+let resolver: any;
+const pi: any = {
+  on: (name: string, fn: Function) => handlers.set(name, fn),
+  events: { on: (_channel: string, fn: Function) => ((activity = fn), () => {}) },
+  registerToolRenderer: (fn: any) => (resolver = fn),
+};
+registerSubagentTree(pi);
+const renderers = resolver("subagents", () => ({
+  renderCall: () => text("subagents run delegate"),
+  renderResult: (result: any) => text(`started workflow ${result.details.wid}`),
+}));
+
+/** One finished `subagents run` call whose result names `wid`; returns the view it draws. */
+function startRun(id: string, wid: string) {
+  const context: any = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
+  const view = renderers.renderCall({ action: "run", agent: "delegate", task: "List the files." }, theme, context);
+  renderers.renderResult({ content: [], details: { wid } }, { expanded: false, isPartial: false }, theme, context);
+  return () => view.render(100).map(strip);
+}
+
+// 1. The status CLI fails: the package's text stays, and the timer does not call the CLI again.
+const showMissing = startRun("t1", "wf-missing");
+await sleep(5000);
+assert.equal(calls("wf-missing").length, 1, "a failed workflow is fetched once, then not polled on the timer");
+assert.match(showMissing().join("\n"), /started workflow wf-missing/, "a failed workflow keeps the package's text");
+console.log(`1 ok · wf-missing called ${calls("wf-missing").length} time in 5s`);
+
+// 3. An activity event retries the failed workflow once, on the next poll frame (within 2s).
+activity({});
+await sleep(2500);
+assert.equal(calls("wf-missing").length, 2, "an activity event retries a failed workflow");
+await sleep(2500);
+assert.equal(calls("wf-missing").length, 2, "the retry happens once");
+console.log(`3 ok · wf-missing called ${calls("wf-missing").length} times after one activity event`);
+
+// 2. A live workflow is polled about every 2s, and session_start with an empty branch stops it.
+const showLive = startRun("t2", "wf-live");
+await sleep(5000);
+const live = calls("wf-live");
+assert.ok(live.length >= 3 && live.length <= 4, `a live workflow is polled every 2s (got ${live.length} calls in 5s)`);
+const gaps = live.slice(2).map((at, index) => at - live[index + 1]);
+for (const gap of gaps) assert.ok(gap > 1700 && gap < 2500, `polls come about 2s apart (got ${gap}ms)`);
+assert.match(showLive().join("\n"), /└─ [⠀-⣿]{4} delegate  List the files\./, "the live workflow draws as a tree, its working agent with a four-cell wave");
+handlers.get("session_start")?.({}, { sessionManager: { getBranch: () => [] } });
+const before = calls("wf-live").length;
+await sleep(3000);
+assert.equal(calls("wf-live").length, before, "session_start with an empty branch stops the polling");
+console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join(", ")}ms; none after session_start`);
+
+// 4. A workflow with every open state: the finished agents share a row, the asking agent has a pill
+// with its question under it, the queued one names its blocker, and the folded header maps the agents.
+{
+  const context: any = { toolCallId: "t3", expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
+  const tasks = [0, 1, 2, 3, 4].map((index) => ({ agent: "delegate", task: `Task ${index}.` }));
+  const view = renderers.renderCall({ action: "run", tasks }, theme, context);
+  renderers.renderResult({ content: [], details: { wid: "wf-mixed" } }, { expanded: false, isPartial: false }, theme, context);
+  await sleep(1500);
+  // A time under 10 s has a tenth ("9.3s"); which one shows depends on when the last poll landed.
+  const time = String.raw`\d+(?:\.\d)?s`;
+  const show = () => view.render(100).map(strip);
+  let lines = show();
+  assert.equal(lines.length, 7, "by default every finished agent keeps its own row");
+  assert.match(lines[2], /^ ├─ ✓    delegate  Task 1\./, "a finished agent's mark sits in a column as wide as a wave");
+  assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\. +3 calls +${time}$`), "a working agent has a wave and no heartbeat cell");
+  assert.match(lines[6], /^ └─ ○    delegate  queued · after writer/);
+  // A phone: the header keeps its count and time, and each agent's time is whole at the right edge.
+  const phone = view.render(45).map(strip);
+  assert.match(phone[0], new RegExp(String.raw`… +1 asking · 2\/5 done · ${time}$`), "the header's call text gives way to the count and the time");
+  assert.match(phone[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\..* ${time}$`), "a narrow row ends in its whole duration");
+  assert.doesNotMatch(phone[3], /calls/, "a narrow row drops the call count");
+  // The rest of this case covers the drawings that settings switch on: the spinner, the heartbeat cell, the shared row.
+  applyTreeSettings({ ...DEFAULT_TREE_SETTINGS, foldFinished: true, glyph: "spinner", heartbeat: "cell" });
+  lines = show();
+  assert.match(lines[1], /^ ├─ ✓ 2 agents done · click to expand$/);
+  assert.match(lines[2], new RegExp(String.raw`^ ├─ \S delegate  Task 2\. +▁ +3 calls +${time}$`), "a working agent has a resting heartbeat cell and a call count");
+  assert.match(lines[3], /^ ├─  \? asking  delegate  waiting on your answer/);
+  assert.match(lines[4], /^ │  └ "Keep the v1 columns\?"$/);
+  assert.match(lines[5], /^ └─ ○ delegate  queued · after writer/);
+  assert.equal(lines.length, 6);
+  view.handleMouse({ type: "click", button: "left", y: 1, x: 8 });
+  lines = show();
+  assert.equal(lines.length, 7,"a click on the shared row lists the finished agents");
+  assert.match(lines[1], /^ ├─ ✓ delegate  Task 0\./);
+  view.handleMouse({ type: "click", button: "left", y: 0, x: 3 });
+  lines = show();
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], new RegExp(String.raw`▸ subagents run delegate  ✓ ✓ \S \? ○   2\/5 finished · ${time}$`), "the folded header has one spaced glyph for each agent");
+  for (const narrow of [20, 40, 69]) for (const line of view.render(narrow)) assert.ok(strip(line).length <= narrow, `fits ${narrow} columns`);
+  console.log(`4 ok · ${lines[0].trim()}`);
+}
+
+handlers.get("session_shutdown")?.();
+rmSync(agentDir, { recursive: true, force: true });
+console.log("ok");

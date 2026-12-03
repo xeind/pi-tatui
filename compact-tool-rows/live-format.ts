@@ -1,0 +1,170 @@
+// Pure logic for what a running tool line shows about the call's live state: its output so far,
+// how long it has been silent, and what kind of command it is. index.ts draws the results.
+
+/** What is known about a running call's output. Pi sends the output so far as a snapshot, not as pieces. */
+export type LiveOutput = {
+  /** When the output last changed; undefined before any output. */
+  lastOutputAt: number | undefined;
+  lines: number;
+  /** The newest line that is not blank, without colour codes. */
+  latestLine: string;
+  latestLineAt: number;
+  /** The line count at each change, oldest first, for the last SAMPLE_WINDOW_MS. */
+  samples: { at: number; lines: number }[];
+};
+
+const SAMPLE_WINDOW_MS = 30_000;
+const CONTROL_CODES = /\x1b\][^\x07]*\x07|\x1b\[[0-9;?:]*[A-Za-z]/g;
+
+export function newLiveOutput(): LiveOutput {
+  return { lastOutputAt: undefined, lines: 0, latestLine: "", latestLineAt: 0, samples: [] };
+}
+
+/**
+ * Take the output so far into `live`. `totalLines` is pi's own count when it has cut the text to its
+ * tail. Returns whether anything changed, which is what counts as "the command printed something".
+ */
+export function recordOutput(live: LiveOutput, text: string, totalLines: number | undefined, now: number): boolean {
+  const shown = text.replace(CONTROL_CODES, "").split("\n").map((line) => line.slice(line.lastIndexOf("\r") + 1).trim());
+  while (shown.length > 0 && shown[shown.length - 1] === "") shown.pop();
+  const lines = totalLines ?? shown.length;
+  const latest = shown[shown.length - 1] ?? "";
+  if (lines === live.lines && latest === live.latestLine) return false;
+  if (latest !== live.latestLine) live.latestLineAt = now;
+  live.lines = lines;
+  live.latestLine = latest;
+  live.lastOutputAt = now;
+  live.samples.push({ at: now, lines });
+  while (live.samples.length > 1 && live.samples[1].at <= now - SAMPLE_WINDOW_MS) live.samples.shift();
+  return true;
+}
+
+/** Lines printed in each of the last `buckets` spans of `bucketMs`, oldest first. */
+export function outputRates(live: LiveOutput, now: number, buckets: number, bucketMs: number): number[] {
+  const linesAt = (time: number) => {
+    let lines = 0;
+    for (const sample of live.samples) {
+      if (sample.at > time) break;
+      lines = sample.lines;
+    }
+    return lines;
+  };
+  return Array.from({ length: buckets }, (_, bucket) => {
+    const end = now - (buckets - 1 - bucket) * bucketMs;
+    return Math.max(0, linesAt(end) - linesAt(end - bucketMs));
+  });
+}
+
+const EIGHTHS = "▁▂▃▄▅▆▇█";
+
+/** One block cell for a rate between 0 and `full`: the lowest block when nothing is printed. */
+export function meterCell(rate: number, full: number): string {
+  if (rate <= 0 || full <= 0) return EIGHTHS[0];
+  return EIGHTHS[Math.min(7, Math.max(1, Math.ceil((rate / full) * 7)))];
+}
+
+/** Braille dot bits of one cell's left and right column, from the bottom row up. */
+const BAR_LEFT = [0x40, 0x04, 0x02, 0x01];
+const BAR_RIGHT = [0x80, 0x20, 0x10, 0x08];
+
+/** Rates as filled braille bars, two bars to a cell, each 0 to 4 dots high. An odd last rate gets an empty partner. */
+export function sparkCells(rates: number[], full: number): string {
+  const height = (rate: number | undefined) => (!rate || full <= 0 ? 0 : Math.min(4, Math.max(1, Math.ceil((rate / full) * 4))));
+  let out = "";
+  for (let index = 0; index < rates.length; index += 2) {
+    let bits = 0;
+    for (let row = 0; row < height(rates[index]); row++) bits |= BAR_LEFT[row];
+    for (let row = 0; row < height(rates[index + 1]); row++) bits |= BAR_RIGHT[row];
+    out += String.fromCodePoint(0x2800 + bits);
+  }
+  return out;
+}
+
+/** A running command counts as silent once it has printed nothing for this long. */
+export const SILENT_AFTER_MS = 2_500;
+
+/** How long a call has printed nothing, or 0 while that is under SILENT_AFTER_MS. */
+/** The line count stays lit this long after the last output, then dims. */
+export const LINE_COUNT_LIT_MS = 1_500;
+
+/** "· 1 line", "· 111 lines": how much a running command has printed. */
+export function lineCount(lines: number): string {
+  return `· ${lines} line${lines === 1 ? "" : "s"}`;
+}
+
+export function silentFor(live: LiveOutput, startedAt: number | undefined, now: number): number {
+  const since = live.lastOutputAt ?? startedAt;
+  if (since === undefined) return 0;
+  const quiet = now - since;
+  return quiet >= SILENT_AFTER_MS ? quiet : 0;
+}
+
+const INPUT_PROMPT = /(\?|\[y\/n\]|\(y\/n\)|\(yes\/no[^)]*\)|password[^:]*:|passphrase[^:]*:|press (any key|enter)[^.]*)[\s:]*$/i;
+
+/** Whether an output line looks like a question the command waits on. A guess from its wording. */
+export function asksForInput(line: string): boolean {
+  return INPUT_PROMPT.test(line);
+}
+
+const TEST_COMMAND = /(^|[\s;&|(])(pytest|jest|vitest|mocha|rspec|phpunit|cargo\s+(nextest|test)|go\s+test|node\s+--test|deno\s+test|bun\s+test|(npm|pnpm|yarn)\s+(run\s+)?test)(?![\w-])/;
+
+export function isTestCommand(command: string): boolean {
+  return TEST_COMMAND.test(command);
+}
+
+const TEST_PASSED = /^\s*(✓|✔|ok \d+|PASS\b|--- PASS)|\.\.\. ok$|\bPASSED\b/;
+const TEST_FAILED = /^\s*(✗|✖|✕|×|not ok \d+|FAIL\b|--- FAIL)|\.\.\. FAILED$|\bFAILED\b/;
+const PYTEST_PROGRESS = /^\S+\.py\s+([.FEsxX]+)(\s+\[\s*\d+%\])?$/;
+
+/**
+ * Tests passed and failed so far, counted from the lines the common runners print for each test:
+ * pytest progress rows, node:test, jest, vitest, mocha, TAP, cargo test and go test -v.
+ */
+export function testCounts(text: string): { passed: number; failed: number } {
+  let passed = 0;
+  let failed = 0;
+  for (const raw of text.replace(CONTROL_CODES, "").split("\n")) {
+    const line = raw.trimEnd();
+    const progress = PYTEST_PROGRESS.exec(line);
+    if (progress) {
+      for (const mark of progress[1]) {
+        if (mark === ".") passed++;
+        else if (mark === "F" || mark === "E") failed++;
+      }
+    } else if (TEST_FAILED.test(line)) failed++;
+    else if (TEST_PASSED.test(line)) passed++;
+  }
+  return { passed, failed };
+}
+
+const GIT_TRANSFER = /(^|[\s;&|(])git\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*?(push|pull|fetch|clone)\b\s*([^\s;&|]*)/;
+
+/** The transfer a git command makes with a remote, and the remote it names (origin when it names none). */
+export function gitTransfer(command: string): { action: string; remote: string } | undefined {
+  const match = GIT_TRANSFER.exec(command);
+  if (!match) return undefined;
+  const named = match[3] && !match[3].startsWith("-") && match[2] !== "clone" ? match[3] : "origin";
+  return { action: match[2], remote: named };
+}
+
+/** Where the pulse is on a wire of `cells` at `ms`: it crosses once every WIRE_PASS_MS. */
+const WIRE_PASS_MS = 1_200;
+export function wirePulse(ms: number, cells: number): number {
+  return Math.floor(((ms % WIRE_PASS_MS) / WIRE_PASS_MS) * cells);
+}
+
+/** Line lengths of the last `bars` lines of a file being written, as block cells against the longest of them. */
+export function writeProfile(content: string, bars: number): { cells: string; lines: number; bytes: number } {
+  const all = content.split("\n");
+  const lengths = all.slice(-bars).map((line) => line.length);
+  const longest = Math.max(1, ...lengths);
+  const cells = lengths.map((length) => meterCell(length, longest)).join("").padStart(bars, EIGHTHS[0]);
+  return { cells, lines: all.length, bytes: new TextEncoder().encode(content).length };
+}
+
+/** "512B", "3.2KB", "1.4MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes}B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+}

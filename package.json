@@ -1,0 +1,17 @@
+{
+  "name": "pi-display",
+  "version": "0.1.0",
+  "private": true,
+  "description": "How pi draws a session: compact tool rows, the subagent tree, plan steps, thinking and phase lines, code panels, the prompt bar and subagent status.",
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./compact-tool-rows/index.ts",
+      "./user-message-bar.ts",
+      "./subagent-status.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}
