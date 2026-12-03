@@ -6,6 +6,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { Markdown, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { codePanelRows } from "./code-panel-format.ts";
 import { rowTheme } from "./drawing.ts";
+import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
 /** The tint: pi's background for messages an extension adds, a surface every theme defines. */
@@ -16,6 +17,27 @@ const MIN_WIDTH = 12;
 type CodeToken = { type: string; text?: string; lang?: string };
 type MarkdownTheme = { highlightCode?: (code: string, lang?: string) => string[]; codeBlock: (text: string) => string };
 type RenderToken = (this: { theme: MarkdownTheme }, token: CodeToken, width: number, nextTokenType?: string, ...rest: unknown[]) => string[];
+
+/** The theme's syntax colour for each part of a shell command; plain words keep the text colour. */
+const SHELL_COLORS: Record<ShellPart, Parameters<Theme["fg"]>[0]> = {
+  command: "syntaxFunction",
+  keyword: "syntaxKeyword",
+  option: "syntaxType",
+  string: "syntaxString",
+  variable: "syntaxVariable",
+  operator: "syntaxOperator",
+  comment: "syntaxComment",
+  number: "syntaxNumber",
+  text: "text",
+};
+
+/** Shell code coloured part by part, one string for each line. A string can span lines, so each line gets its own colour codes. */
+function shellLines(code: string, theme: Theme): string[] {
+  return shellTokens(code)
+    .map((token) => token.text.split("\n").map((piece) => (piece ? theme.fg(SHELL_COLORS[token.part], piece) : "")).join("\n"))
+    .join("")
+    .split("\n");
+}
 
 /** The tint's opening and closing codes, or undefined when the theme leaves it to the terminal (no visible tint). */
 function tintCodes(theme: Theme): { open: string; close: string } | undefined {
@@ -35,7 +57,11 @@ export function registerCodePanel(pi: ExtensionAPI): void {
     const tint = theme && tintCodes(theme);
     if (!theme || !tint) return original.call(this, token, width, nextTokenType, ...rest);
     const text = token.text ?? "";
-    const code = this.theme.highlightCode ? this.theme.highlightCode(text, token.lang) : text.split("\n").map((line) => this.theme.codeBlock(line));
+    const code = SHELL_LANGUAGES.has((token.lang ?? "").trim().toLowerCase())
+      ? shellLines(text, theme)
+      : this.theme.highlightCode
+        ? this.theme.highlightCode(text, token.lang)
+        : text.split("\n").map((line) => this.theme.codeBlock(line));
     const rows = codePanelRows(code, token.lang, width, {
       width: visibleWidth,
       wrap: wrapTextWithAnsi,

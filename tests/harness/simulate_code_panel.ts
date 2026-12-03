@@ -38,6 +38,10 @@ const commandStart = copied.findIndex((line) => line.trim().startsWith("ssh -t")
 const commandRows = copied.slice(commandStart, commandStart + Math.ceil(COMMAND.length / (WIDTH - 2)) + 1).filter((line) => line.trim() !== "");
 // A wrap breaks at a space, and the copy trims it, so a row break stands where that space was.
 assert.equal(commandRows.map((line) => line.slice(1)).join(" "), COMMAND, "the command copies whole, a row break for each wrap");
+// A shell block is coloured part by part: the command word and its option each in their theme colour.
+const opening = (color: string) => theme.fg(color, "\u0000").split("\u0000")[0];
+assert.ok(lines[commandStart].includes(`${opening("syntaxFunction")}ssh`), "the command word has the function colour");
+assert.ok(lines[commandStart].includes(`${opening("syntaxType")}-t`), "the option has the type colour");
 // Python keeps its own indent and gains none: the second row has 4 spaces after the 1-column margin, not 6.
 const defRow = copied.findIndex((line) => line === " def f():");
 assert.ok(defRow > 0, "the def row starts at the text column");
