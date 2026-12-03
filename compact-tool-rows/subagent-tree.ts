@@ -114,8 +114,14 @@ function cliPath(): string | undefined {
   return cli;
 }
 
+/**
+ * How often each workflow's tree has changed. A frame moves only the trees of the workflows it
+ * redraws, so a finished tree keeps its cached lines while another workflow animates.
+ */
+const workflowVersions = new Map<string, number>();
+
 function redraw(wids: Set<string>): void {
-  version++;
+  for (const wid of wids) workflowVersions.set(wid, (workflowVersions.get(wid) ?? 0) + 1);
   for (const record of records.values()) {
     if (record.wid !== undefined && wids.has(record.wid)) record.invalidate();
   }
@@ -541,7 +547,8 @@ class TreeView implements Component {
 
   render(width: number): string[] {
     const hover = hoveredLine(this);
-    const key = `${width}:${version}:${hover}`;
+    const own = records.get(this.id)?.wid;
+    const key = `${width}:${version}:${own === undefined ? "" : (workflowVersions.get(own) ?? 0)}:${hover}`;
     if (key === this.cacheKey) return this.cache;
     const record = records.get(this.id);
     if (!record) return [];
