@@ -8,7 +8,8 @@
     "extensions": [
       "./compact-tool-rows/index.ts",
       "./user-message-bar.ts",
-      "./subagent-status.ts"
+      "./subagent-status.ts",
+      "./rare-states.ts"
     ]
   },
   "peerDependencies": {
