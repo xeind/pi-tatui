@@ -10,6 +10,8 @@ import {
   outputRates,
   recordOutput,
   silentFor,
+  silentLabel,
+  SILENT_MARK,
   sparkCells,
   testCounts,
   wirePulse,
@@ -56,6 +58,11 @@ test("a call is silent after two and a half seconds without output, counted from
   recordOutput(live, "x", undefined, 3_600);
   assert.equal(silentFor(live, 1_000, 4_000), 0, "output ends the silence");
   assert.equal(silentFor(live, 1_000, 7_600), 4_000);
+});
+
+test("silence counts its seconds only when they differ from the timer beside it", () => {
+  assert.equal(silentLabel(14_200, false), SILENT_MARK, "no output yet: the timer already shows the same seconds");
+  assert.equal(silentLabel(5_900, true), `${SILENT_MARK} 5s`, "quiet after output: a count of its own");
 });
 
 test("a last line that asks something is taken as a wait for input", () => {

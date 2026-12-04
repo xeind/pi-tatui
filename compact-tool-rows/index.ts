@@ -94,6 +94,7 @@ import {
   outputRates,
   recordOutput,
   silentFor,
+  silentLabel,
   lineCount,
   LINE_COUNT_LIT_MS,
   sparkCells,
@@ -404,7 +405,7 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
     }
     if (view.silent) {
       // Silence adds a counter, so the state does not rest on colour or speed alone.
-      zones.push(asksForInput(focus.live.latestLine) ? theme.fg("warning", "▲ input?") : theme.fg("dim", `silent ${Math.floor(quiet / 1000)}s`));
+      zones.push(asksForInput(focus.live.latestLine) ? theme.fg("warning", "▲ input?") : theme.fg("dim", silentLabel(quiet, active.some((r) => r.live.lastOutputAt !== undefined))));
     } else if (counted && rowOptions().tests !== "none") {
       const total = counts.passed + counts.failed;
       const cells = Math.min(RIBBON_CELLS, total);
@@ -731,7 +732,7 @@ class CallView implements Component {
       const awaiting = running && awaitingId !== undefined && group.ids.includes(awaitingId);
       // While a group runs, its line also shows what is known about the work in progress.
       const live = running && !awaiting ? liveView(group.kind, records, now, theme) : undefined;
-      // The word is the same in every state: the glyph, "silent Ns" and "interrupted" say the rest.
+      // The word is the same in every state: the glyph, the silent mark and "interrupted" say the rest.
       const verb = awaiting ? "Approve?" : words.verb;
       const rest = live?.rest ?? words.rest;
       // A finished group of several calls keeps one square for each call, coloured by how long it took.

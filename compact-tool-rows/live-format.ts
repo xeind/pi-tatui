@@ -99,6 +99,14 @@ export function silentFor(live: LiveOutput, startedAt: number | undefined, now: 
   return quiet >= SILENT_AFTER_MS ? quiet : 0;
 }
 
+/** Nerd Font volume_off (U+F0581): one cell wide, as pi-tui measures it. */
+export const SILENT_MARK = "\u{F0581}";
+
+/** The mark alone, or the mark and "5s" once output has come: before that the silence equals the timer beside it. */
+export function silentLabel(quietMs: number, printed: boolean): string {
+  return printed ? `${SILENT_MARK} ${Math.floor(quietMs / 1000)}s` : SILENT_MARK;
+}
+
 const INPUT_PROMPT = /(\?|\[y\/n\]|\(y\/n\)|\(yes\/no[^)]*\)|password[^:]*:|passphrase[^:]*:|press (any key|enter)[^.]*)[\s:]*$/i;
 
 /** Whether an output line looks like a question the command waits on. A guess from its wording. */
