@@ -62,6 +62,7 @@ import {
   COMPACT_TOOLS,
   callColumns,
   commandLine,
+  withoutLeadingCd,
   diffCounts,
   type DiffCounts,
   errorSummary,
@@ -447,7 +448,7 @@ const nestedCalls = new Map<string, Map<string, NestedCall>>();
 function nestedLine(call: NestedCall, place: number, last: boolean, outputPad: number, cwd: string, width: number, theme: Theme, now: number): string {
   const running = call.status === "running";
   const kind = callKind(call.toolName);
-  const summary = call.toolName === "bash" ? commandLine(String(call.args.command ?? "")) : callColumns(call.toolName, call.args, cwd, HOME).summary;
+  const summary = call.toolName === "bash" ? withoutLeadingCd(commandLine(String(call.args.command ?? ""))) : callColumns(call.toolName, call.args, cwd, HOME).summary;
   const { verb } = groupText(kind, [summary]);
   const elapsedMs = running ? now - call.startedAt : call.durationMs;
   const duration = running ? formatRunningDuration(elapsedMs) : formatDuration(elapsedMs);
@@ -731,7 +732,7 @@ class CallView implements Component {
       const only = records.length === 1 ? records[0] : undefined;
       const opened = step.expanded.has(group.ids[0]);
 
-      const summaries = records.map((r) => (r.toolName === "bash" ? commandLine(String(r.args.command ?? "")) : summaryOf(r)));
+      const summaries = records.map((r) => (r.toolName === "bash" ? withoutLeadingCd(commandLine(String(r.args.command ?? ""))) : summaryOf(r)));
       const words = groupText(group.kind, summaries);
       // A call held at pi's confirm prompt has not run yet: its row asks instead of showing progress.
       const awaiting = running && awaitingId !== undefined && group.ids.includes(awaitingId);

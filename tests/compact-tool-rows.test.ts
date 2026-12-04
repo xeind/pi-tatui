@@ -5,6 +5,7 @@ import {
   changedCharacters,
   commandLine,
   commandSummary,
+  withoutLeadingCd,
   diffCounts,
   durationHeat,
   errorSummary,
@@ -146,6 +147,16 @@ test("a group reads as a verb and what it covered", () => {
   assert.deepEqual(groupText("search", ["TODO", "FIXME"]), { verb: "find", rest: "2 searches · FIXME" });
   assert.deepEqual(groupText("web", ["pi extensions"]), { verb: "fetch", rest: "pi extensions" });
   assert.equal(commandLine("  ls -la \\\n    /tmp\n"), "ls -la \\ /tmp");
+});
+
+test("a leading cd is left off the shown command; the command it runs stays", () => {
+  assert.equal(withoutLeadingCd("cd /Users/demo/.agents/pi/packages/pi-display && sleep 6 && ls"), "sleep 6 && ls");
+  assert.equal(withoutLeadingCd("cd ~/dev; git status"), "git status");
+  assert.equal(withoutLeadingCd("cd 'My Docs' && cd sub && make"), "make", "every leading cd goes");
+  assert.equal(withoutLeadingCd("cd /tmp"), "cd /tmp", "a cd alone is the whole command");
+  assert.equal(withoutLeadingCd("git status && cd /tmp"), "git status && cd /tmp", "only a leading cd");
+  assert.equal(withoutLeadingCd("cdk deploy"), "cdk deploy");
+  assert.equal(callColumns("bash", { command: "cd /x && /usr/bin/rg foo 2>&1 | tail -3" }, "/", "/home").summary, "rg | tail");
 });
 
 test("program output is coloured by what a line means", () => {

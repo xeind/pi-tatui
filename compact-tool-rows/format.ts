@@ -82,6 +82,15 @@ export function commandSummary(command: string): string {
   return summary;
 }
 
+const LEADING_CD = /^\s*cd\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|]+)\s*(?:&&|;)\s*/;
+
+/** A command without the `cd <dir> &&` (or `;`) steps it starts with: the folder only repeats where the call runs. */
+export function withoutLeadingCd(command: string): string {
+  let rest = command;
+  for (let match = LEADING_CD.exec(rest); match && rest.length > match[0].length; match = LEADING_CD.exec(rest)) rest = rest.slice(match[0].length);
+  return rest;
+}
+
 /** "~/x" for paths under home, "x" for paths under cwd. */
 export function shortPath(path: string, cwd: string, home: string): string {
   if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);
@@ -101,7 +110,7 @@ export function callColumns(
   const path = shortPath(str(args.path), cwd, home);
   switch (toolName) {
     case "bash":
-      return { summary: commandSummary(str(args.command)), location: "" };
+      return { summary: commandSummary(withoutLeadingCd(str(args.command))), location: "" };
     case "read": {
       const offset = typeof args.offset === "number" ? args.offset : undefined;
       const limit = typeof args.limit === "number" ? args.limit : undefined;
