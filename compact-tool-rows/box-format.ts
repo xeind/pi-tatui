@@ -51,7 +51,7 @@ export function footerParts(counts: { passed: number; failed: number } | undefin
     parts.push({ text: `✓ ${counts.passed}`, kind: "passed" });
     parts.push({ text: `✗ ${counts.failed}`, kind: counts.failed ? "failed" : "none-failed" });
   }
-  if (lines !== undefined && lines > 0 && !/\blines\b/.test(note)) parts.push({ text: `${lines} line${lines === 1 ? "" : "s"}`, kind: "plain" });
+  if (lines !== undefined && lines > 0 && !/\blines\b|\d\/\d/.test(note)) parts.push({ text: `${lines} line${lines === 1 ? "" : "s"}`, kind: "plain" });
   if (note) parts.push({ text: note, kind: "plain" });
   return parts;
 }

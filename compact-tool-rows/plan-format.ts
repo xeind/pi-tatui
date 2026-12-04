@@ -72,6 +72,14 @@ export function planRows(steps: PlanStep[], maxListed = MAX_LISTED_STEPS): PlanR
   ];
 }
 
+/** Nerd Font check_all (U+F012D): the finished steps the window folds away. */
+export const DONE_MARK = "\u{F012D}";
+
+/** The folded row's text: "󰄭 3", then "─ 1 skipped" when steps were skipped. */
+export function earlierText(done: number, skipped: number): string {
+  return [done ? `${DONE_MARK} ${done}` : "", skipped ? `─ ${skipped} skipped` : ""].filter(Boolean).join(" · ");
+}
+
 export const PROGRESS_KINDS = ["pips", "wave", "none"] as const;
 
 /** How the plan checklist is drawn. */

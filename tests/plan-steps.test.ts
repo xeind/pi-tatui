@@ -3,8 +3,10 @@ import { test } from "node:test";
 import {
   MAX_PROGRESS_CELLS,
   PIP_PULSE_MS,
+  DONE_MARK,
   activityText,
   currentStep,
+  earlierText,
   listedStepLimit,
   needsFrames,
   parsePlanSettings,
@@ -182,6 +184,12 @@ test("frames run while the agent works or a finished step settles, then stop", (
   assert.equal(needsFrames(false, failed, 1_600, 600), false);
   // A restored plan has nothing settling.
   assert.equal(needsFrames(false, trackSteps([], steps("di"), 0, true), 0, 600), false);
+});
+
+test("the folded finished steps read as a check-all mark and a count", () => {
+  assert.equal(earlierText(3, 0), `${DONE_MARK} 3`);
+  assert.equal(earlierText(2, 1), `${DONE_MARK} 2 · ─ 1 skipped`);
+  assert.equal(earlierText(0, 2), "─ 2 skipped");
 });
 
 test("the plan is the latest update_plan result on the branch", () => {

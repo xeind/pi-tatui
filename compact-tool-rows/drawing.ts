@@ -420,9 +420,13 @@ function waveText(ms: number, theme: Theme): string {
 /** Body lines a detail panel shows until it is clicked to show them all. */
 export const PANEL_ROWS = 14;
 
-/** The bottom-edge note of a panel with more than PANEL_ROWS lines. */
+/** Nerd Font unfold_more and unfold_less (U+F054F, U+F054E): a panel that shows part of its lines, or all of them. */
+const UNFOLD_MORE = "\u{F054F}";
+const UNFOLD_LESS = "\u{F054E}";
+
+/** The bottom-edge note of a panel with more than PANEL_ROWS lines: "14/44 󰕏", or "44/44 󰕎" once opened. */
 export function panelNote(lines: number, full: boolean): string {
-  return full ? `${lines} lines · click to shorten` : `${PANEL_ROWS} of ${lines} lines · click for all`;
+  return full ? `${lines}/${lines} ${UNFOLD_LESS}` : `${PANEL_ROWS}/${lines} ${UNFOLD_MORE}`;
 }
 
 /** What a box's side borders say about a call that is streaming or longer than the box. */

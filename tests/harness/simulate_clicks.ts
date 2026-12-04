@@ -135,7 +135,7 @@ assert.equal(bodyRows(), 14, "the panel opens at once, at its size");
 lines = show();
 console.log(lines.join("\n"));
 assert.match(lines.join("\n"), /╭─ bash · done/);
-assert.match(lines.join("\n"), /14 of 44 lines · click for all/);
+assert.match(lines.join("\n"), /14\/44 \u{F054F}/u);
 
 // The wheel is never taken, so the transcript always scrolls. A click on the panel shows every line.
 const panelY = show().findIndex((l) => l.includes("│"));
@@ -143,7 +143,7 @@ assert.equal(mouse("wheel", panelY, { wheelDelta: 3 }), undefined);
 assert.equal(mouse("wheel", 0, { wheelDelta: 3 }), undefined);
 assert.deepEqual(mouse("click", panelY), { handled: true });
 assert.equal(bodyRows(), 44);
-assert.match(show().join("\n"), /44 lines · click to shorten/);
+assert.match(show().join("\n"), /44\/44 \u{F054E}/u);
 mouse("click", panelY);
 assert.equal(bodyRows(), 14);
 

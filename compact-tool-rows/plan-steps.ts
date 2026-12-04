@@ -27,6 +27,7 @@ import {
   currentStep,
   listedStepLimit,
   planRows,
+  earlierText,
   progressCells,
   progressText,
   trackSteps,
@@ -131,7 +132,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     if (row.kind === "rest") return `     ${row.count ? theme.fg("dim", `+${row.count} more steps`) : theme.fg("border", "last step")}`;
     if (row.kind === "earlier") {
       if (row.steps.length === 0) return `   ${theme.fg("border", "○")} ${theme.fg("dim", "no steps done yet")}`;
-      const text = [row.done ? `✓ ${row.done === 1 ? "1 step" : `${row.done} steps`} done` : "", row.skipped ? `─ ${row.skipped} skipped` : ""].filter(Boolean).join(" · ");
+      const text = earlierText(row.done, row.skipped);
       const settle = Math.max(0, ...row.steps.map((index) => settleOf(index, now)));
       return `   ${settle > 0 ? landingText(text, settle, theme) : theme.fg("dim", text)}`;
     }
