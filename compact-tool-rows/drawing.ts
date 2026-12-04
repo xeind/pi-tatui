@@ -22,6 +22,7 @@ import {
 } from "./time-format.ts";
 import type { Color } from "@earendil-works/pi-tui";
 import { SETTLE_STEPS, SHIMMER_STEPS, durationHeat, runningGlyph, shimmerLevel, waveCells } from "./format.ts";
+import { waveGlyphs } from "./wave-format.ts";
 
 /**
  * Every gradient is set here, as theme tokens and limits, never as colours: each one is mixed from
@@ -71,22 +72,26 @@ export const LONG_CALL_MS = 10_000;
 
 const SWEEP_HALF_WIDTH = 3;
 
-/** One run of text in a settling line: its resting colour (none: the terminal's own text colour) and weight. */
-export type Segment = { text: string; fg?: Color; bold?: boolean };
+/** One run of text in a settling line: its resting colour (none: the terminal's own text colour), weight and underline. */
+export type Segment = { text: string; fg?: Color; bold?: boolean; underline?: boolean };
 
 /**
- * The theme syntax token each named part of a command row is drawn in: files like links, a subject or a
- * pattern like a string, and a shell line the way Neovim colours bash (commands as functions).
+ * How each named part of a command row is drawn: as zsh-syntax-highlighting draws a line as it is
+ * typed, with its default styles. A command is green, a quoted string or a redirection yellow, a path
+ * underlined, and the rest (flags, arguments, separators, branches) in the text colour. Green is the
+ * theme's string colour (the terminal's own green, palette 2, in nightingale); yellow is its operator
+ * colour, the nearest theme yellow to the terminal's.
  */
-const ROLE_TOKEN: Record<Role, string> = {
-  file: "syntaxType",
-  message: "syntaxString",
-  pattern: "syntaxString",
-  ref: "syntaxKeyword",
-  command: "syntaxFunction",
-  flag: "syntaxVariable",
-  string: "syntaxString",
-  operator: "syntaxPunctuation",
+const ROLE_STYLE: Record<Role, { token?: string; underline?: boolean }> = {
+  command: { token: "syntaxString" },
+  string: { token: "syntaxOperator" },
+  message: { token: "syntaxOperator" },
+  pattern: { token: "syntaxOperator" },
+  redirect: { token: "syntaxOperator" },
+  file: { underline: true },
+  ref: {},
+  flag: {},
+  operator: {},
 };
 
 /** A command row's text, perhaps cut short, as segments: each span in its role's colour, the rest in the text colour. */
@@ -98,7 +103,8 @@ export function roleSegments(text: string, spans: Span[], theme: Theme): Segment
     if (span.from >= text.length) break;
     if (span.from > at) segments.push({ text: text.slice(at, span.from) });
     at = Math.min(span.to, text.length);
-    segments.push({ text: text.slice(span.from, at), fg: colors[ROLE_TOKEN[span.role]] });
+    const style = ROLE_STYLE[span.role];
+    segments.push({ text: text.slice(span.from, at), fg: style.token ? colors[style.token] : undefined, underline: style.underline });
   }
   if (at < text.length) segments.push({ text: text.slice(at) });
   return segments;
@@ -329,13 +335,13 @@ export function settleText(segments: Segment[], changed: boolean[], level: numbe
       if (at < chars.length && same) continue;
       const part = chars.slice(from, at).join("");
       if (inBand(index + from)) {
-        out += theme.style(part, { fg: theme.colors.success, bold: true });
+        out += theme.style(part, { fg: theme.colors.success, bold: true, underline: segment.underline });
       } else if (changed[index + from] === true) {
-        out += theme.style(part, { fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2 });
+        out += theme.style(part, { fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2, underline: segment.underline });
       } else if (fadeIn) {
-        out += theme.style(part, { fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold });
+        out += theme.style(part, { fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold, underline: segment.underline });
       } else {
-        out += segment.fg || segment.bold ? theme.style(part, { fg: segment.fg, bold: segment.bold }) : part;
+        out += segment.fg || segment.bold || segment.underline ? theme.style(part, { fg: segment.fg, bold: segment.bold, underline: segment.underline }) : part;
       }
       from = at;
     }
@@ -399,10 +405,17 @@ const waveColors = new WeakMap<Theme, Color[]>();
  * moves. A running state is a braille wave across all its cells, each cell brighter near the crest:
  * dim, through the accent colour, toward the emphasis colour. Any other state is its glyph, at the right.
  */
-export function wideStatusGlyph(state: StatusState, theme: Theme, slow = false, settle = 0, recede = 0): string {
+export function wideStatusGlyph(
+  state: StatusState,
+  theme: Theme,
+  slow = false,
+  settle = 0,
+  recede = 0,
+  wave?: { shape: number; reverse?: boolean },
+): string {
   if (state !== "running") return " ".repeat(WIDE_GLYPH_COLUMNS - 1) + settledGlyph(state, theme, settle, recede);
   // A call that prints nothing moves at a quarter of the speed: slow motion reads as waiting.
-  return waveText(slow ? Date.now() / SILENT_SLOWDOWN : Date.now(), theme);
+  return waveText(slow ? Date.now() / SILENT_SLOWDOWN : Date.now(), theme, wave);
 }
 
 /** Text that has just arrived: it starts in the emphasis colour and settles to dim as `level` falls from SETTLE_STEPS to 0. */
@@ -432,7 +445,7 @@ export function breathe(text: string, now: number, theme: Theme, silent: boolean
   return theme.style(text, { fg: (silent ? colors.silent : colors.working)[Math.round(level * BREATH_STEPS)] });
 }
 
-function waveText(ms: number, theme: Theme): string {
+function waveText(ms: number, theme: Theme, wave?: { shape: number; reverse?: boolean }): string {
   let colors = waveColors.get(theme);
   if (!colors) {
     const { dim, accent } = theme.colors;
@@ -443,7 +456,8 @@ function waveText(ms: number, theme: Theme): string {
     waveColors.set(theme, colors);
   }
   const palette = colors;
-  return waveCells(ms, WIDE_GLYPH_COLUMNS)
+  const cells = wave ? waveGlyphs(wave.shape, WIDE_GLYPH_COLUMNS, ms, wave.reverse) : waveCells(ms, WIDE_GLYPH_COLUMNS);
+  return cells
     .map(({ glyph, crest }) => theme.style(glyph, { fg: palette[Math.round(crest * WAVE_STEPS)] }))
     .join("");
 }

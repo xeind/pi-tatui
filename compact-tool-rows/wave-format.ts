@@ -46,12 +46,15 @@ export function waveShape(place: number): number {
 }
 
 /** `cells` braille cells of the wave `shape` at `now`. `crest` is how high the cell reaches, 0 to 1, for its colour. */
-export function waveGlyphs(shape: number, cells: number, now: number): { glyph: string; crest: number }[] {
+export function waveGlyphs(shape: number, cells: number, now: number, reverse = false): { glyph: string; crest: number }[] {
   const { rows } = WAVE_SHAPES[waveShape(shape)];
   const phase = (now / 1000) * WAVE_SPEED;
+  const cols = cells * 2;
   return Array.from({ length: cells }, (_, cell) => {
-    const left = rows(cell * 2, phase, cells * 2);
-    const right = rows(cell * 2 + 1, phase, cells * 2);
+    const c0 = reverse ? cols - 1 - cell * 2 : cell * 2;
+    const c1 = reverse ? cols - 1 - (cell * 2 + 1) : cell * 2 + 1;
+    const left = rows(c0, phase, cols);
+    const right = rows(c1, phase, cols);
     const bits = left.reduce((sum, row) => sum | LEFT_DOTS[row], 0) | right.reduce((sum, row) => sum | RIGHT_DOTS[row], 0);
     return { glyph: String.fromCodePoint(BRAILLE_BASE | bits), crest: (3 - Math.min(...left, ...right)) / 3 };
   });

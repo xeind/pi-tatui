@@ -2,9 +2,10 @@
 
 /**
  * What a part of a command row names; the row colours each from a theme syntax token. A summary has
- * files, subjects, branches and patterns; a shell line has commands, flags, strings and operators.
+ * files, subjects, branches and patterns; a shell line has commands, flags, strings, separators
+ * (`operator`) and redirections.
  */
-export type Role = "file" | "message" | "ref" | "pattern" | "command" | "flag" | "string" | "operator";
+export type Role = "file" | "message" | "ref" | "pattern" | "command" | "flag" | "string" | "operator" | "redirect";
 
 /** A stretch of a row's text, by string index, and what it names. */
 export type Span = { from: number; to: number; role: Role };
@@ -119,6 +120,9 @@ function files(paths: string[]): Part[] {
   return paths.length === 1 ? [file(paths[0])] : [{ text: `${paths.length} files` }];
 }
 
+/** "git status" as parts: git is the command and its subcommand an argument, as zsh colours them. */
+const gitWords = (sub: string): (Part | string)[] => [{ text: "git", role: "command" }, ` ${sub}`];
+
 function gitStep(args: string[]): Step | undefined {
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) i += args[i] === "-C" || args[i] === "-c" ? 2 : 1;
@@ -156,12 +160,12 @@ function gitStep(args: string[]): Step | undefined {
     case "log": {
       // Paths name what is looked at; a commit or a range (HEAD~1, a..b) does not read as a file.
       const paths = operands(rest, ["-n", "--format", "--pretty"]).filter((arg) => arg.includes("/") || /\.\w+$/.test(arg));
-      return paths.length ? step("check", `git ${sub} `, ...files(paths)) : step("check", `git ${sub}`);
+      return paths.length ? step("check", ...gitWords(sub), " ", ...files(paths)) : step("check", ...gitWords(sub));
     }
     case "status":
     case "rev-parse":
     case "remote":
-      return step("check", `git ${sub}`);
+      return step("check", ...gitWords(sub));
     default:
       return undefined;
   }
@@ -215,8 +219,8 @@ function describeStep(text: string): Step | undefined {
 const SHELL_TOKEN = /(\d*>&\d*|&&|\|\||[|;]|\d*>>?|<)|('[^']*'?|"(?:\\.|[^"\\])*"?)|([^\s|;&<>'"]+)/g;
 
 /**
- * A shell line marked the way Neovim's bash highlighting reads it: the command that starts each
- * step, its flags, quoted strings, and the operators between steps (redirections included).
+ * A shell line marked the way zsh-syntax-highlighting reads it as it is typed: the command that
+ * starts each step, its flags, quoted strings, the separators between steps, and redirections.
  */
 function shellSpans(line: string): Span[] {
   const spans: Span[] = [];
@@ -225,7 +229,9 @@ function shellSpans(line: string): Span[] {
     const [token, operator, quoted] = match;
     const from = match.index;
     const role: Role | undefined = operator
-      ? "operator"
+      ? /[<>]/.test(operator)
+        ? "redirect"
+        : "operator"
       : quoted
         ? "string"
         : commandNext && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)
@@ -270,8 +276,9 @@ export function describeCommand(command: string): CommandView {
     if (one === main) continue;
     if (one.verb === main.verb) {
       // A second git check drops its "git ": "git status · diff".
-      const [first, ...more] = one.parts;
-      parts.push({ text: " · " }, one.verb === "check" ? { ...first, text: first.text.replace(/^git /, "") } : first, ...more);
+      const [first, second, ...rest] = one.parts;
+      const dropGit = one.verb === "check" && first?.text === "git" && second !== undefined;
+      parts.push({ text: " · " }, ...(dropGit ? [{ ...second, text: second.text.trimStart() }, ...rest] : one.parts));
     } else if (main.rank <= RANK.read && one.rank <= RANK.read) parts.push({ text: ` · ${one.verb} ` }, ...one.parts);
   }
   return { verb: main.verb, shell: false, ...assemble(parts) };

@@ -107,6 +107,8 @@ import {
   wirePulse,
   writeSize,
 } from "./live-format.ts";
+import { classifyGitCommand, gitWaveForOp, parseGitOutcome } from "./git-diagram-format.ts";
+import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "./git-diagram.ts";
 
 // Each kind of call has its own colour, so rows scan by kind: run things, change things, look at
 // things. No verb takes a status colour (success, warning, error): those belong to the glyph.
@@ -257,6 +259,15 @@ function fold(message: TranscriptMessage, from: RunState): RunState {
 // a moving call that is not a leader (drawn alone when expanded) only has its cached lines cleared.
 const rowsClock = {};
 
+function isGitDiagramSettling(record: CallRecord, now: number): boolean {
+  return (
+    record.toolName === "bash" &&
+    record.endedAt !== undefined &&
+    now - record.endedAt < GIT_DIAGRAM_SETTLE_MS + 2 * FRAME_MS &&
+    classifyGitCommand(commandLine(String(record.args.command ?? ""))) !== undefined
+  );
+}
+
 function tick(now: number): boolean {
   const members = new Set<string>();
   const leaders = new Set<string>();
@@ -265,7 +276,7 @@ function tick(now: number): boolean {
     leaders.add(leaderOf(id));
   };
   for (const [id, record] of calls) {
-    const settling = record.settleUntil > 0 && record.settleUntil + 2 * FRAME_MS > now;
+    const settling = (record.settleUntil > 0 && record.settleUntil + 2 * FRAME_MS > now) || isGitDiagramSettling(record, now);
     // Two turns back too: a prompt sent before the last recede ended moves those rows on to the end.
     const receding = !historyIsStill() && record.turn < promptCount && record.turn >= promptCount - 2 && now - promptAt < RECEDE_MS + 2 * FRAME_MS;
     if (record.status === "running" || settling || receding) move(id);
@@ -428,7 +439,7 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
           ? `${theme.fg("success", "▌".repeat(cells - red))}${theme.fg("error", "▌".repeat(red))}${theme.fg("border", "▌".repeat(RIBBON_CELLS - cells))}  `
           : "";
       zones.push(`${bar}${theme.fg("success", `✓ ${counts.passed}`)}  ${theme.fg(counts.failed ? "error" : "dim", `✗ ${counts.failed}`)}`);
-    } else if (transfer) {
+    } else if (transfer && !classifyGitCommand(commandLine(command))) {
       // A pulse travels the wire toward the remote on a push, and from it otherwise.
       const at = wirePulse(now, WIRE_CELLS);
       const pulse = transfer.action === "push" ? at : WIRE_CELLS - 1 - at;
@@ -819,7 +830,7 @@ class CallView implements Component {
       // A finished row is coloured from the theme's syntax tokens by what each part names: file, subject and
       // branch in a summary; command, flag, string and operator in a shell line. A running row keeps the plain shimmer.
       const restSegments: Segment[] = view && !running ? roleSegments(restText, view.spans, theme) : [{ text: restText }];
-      const restColored = restSegments.map((s) => (s.fg || s.bold ? theme.style(s.text, { fg: s.fg, bold: s.bold }) : s.text)).join("");
+      const restColored = restSegments.map((s) => (s.fg || s.bold || s.underline ? theme.style(s.text, { fg: s.fg, bold: s.bold, underline: s.underline }) : s.text)).join("");
       const verbColor: ThemeColor = failed ? "error" : stopped ? "dim" : VERB_COLOR[group.kind];
       // A line that has just appeared rises from near the background, so new rows do not pop in.
       if (!this.firstDrawn.has(group.ids[0])) this.firstDrawn.set(group.ids[0], now);
@@ -863,13 +874,14 @@ class CallView implements Component {
             summaryText +
             stat
           : recede > 0
-            ? `${theme.style(verbText, { fg: recededColor(theme.colors[verbColor], recede, theme), bold: recede < 0.5 })} ${restSegments.map((s) => theme.style(s.text, { fg: recededColor(s.fg ?? theme.colors.text, recede, theme) })).join("")}${summaryText}${stat}`
+            ? `${theme.style(verbText, { fg: recededColor(theme.colors[verbColor], recede, theme), bold: recede < 0.5 })} ${restSegments.map((s) => theme.style(s.text, { fg: recededColor(s.fg ?? theme.colors.text, recede, theme), underline: s.underline })).join("")}${summaryText}${stat}`
             : `${theme.bold(theme.fg(verbColor, verbText))} ${restColored}${summaryText}${stat}`;
+      const gitSpec = only?.toolName === "bash" && !awaiting ? classifyGitCommand(commandLine(String(only.args.command ?? ""))) : undefined;
       const state = running ? "running" : failed > 0 ? "failed" : stopped ? "stopped" : "done";
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
       const glyph = awaiting
         ? " ".repeat(WIDE_GLYPH_COLUMNS - 1) + theme.style("▲", { fg: blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * ((Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2), "srgb") })
-        : wideStatusGlyph(state, theme, live?.silent, level, recede);
+        : wideStatusGlyph(state, theme, live?.silent, level, recede, gitSpec ? gitWaveForOp(gitSpec.op) : undefined);
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
@@ -892,7 +904,14 @@ class CallView implements Component {
             : truncateToWidth(line, width, "…"),
       );
       targets.push({ kind: "group", group });
-      if (live?.below) {
+      if (gitSpec && only) {
+        const gitOutcome = running ? undefined : parseGitOutcome(gitSpec, outputText(only.result), failed > 0, stopped);
+        const gitSettleMs = running ? 0 : only.endedAt !== undefined ? Math.max(0, now - only.endedAt) : GIT_DIAGRAM_SETTLE_MS + 100;
+        for (const diagLine of renderGitDiagram(gitSpec, gitOutcome, running, now, gitSettleMs, width, theme)) {
+          lines.push(diagLine);
+          targets.push({ kind: "group", group });
+        }
+      } else if (live?.below) {
         lines.push(truncateToWidth(`${pad}${" ".repeat(WIDE_GLYPH_COLUMNS + 1)}${theme.fg("border", "└ ")}${live.below}`, width, "…"));
         targets.push({ kind: "group", group });
       }

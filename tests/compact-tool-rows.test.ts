@@ -196,11 +196,12 @@ test("a command reads as what it does: a verb and the one thing that names it", 
   assert.equal(marked(`git add a.ts && git commit -m "fix: x" && git push`), "[message:fix: x] → [ref:origin]");
   assert.equal(marked(`git push -u origin main`), "[ref:origin] [ref:main]");
   assert.equal(marked(`sed -n 1,9p a/b.ts; rg -n TODO src`), "[file:b.ts] 1-9 · find [pattern:TODO]");
-  assert.equal(marked(`git diff x/index.ts`), "git diff [file:index.ts]");
-  // A shell line is marked the way Neovim's bash highlighting reads it: commands, flags, strings, operators.
+  assert.equal(marked(`git diff x/index.ts`), "[command:git] diff [file:index.ts]");
+  assert.equal(marked(`git status --short && echo --- && git diff --stat`), "[command:git] status · diff", "git is the command, as zsh colours it; the subcommand is an argument");
+  // A shell line is marked the way zsh-syntax-highlighting reads it: commands, flags, strings, separators, redirections.
   assert.equal(marked(`ls -la lab`), "[command:ls] [flag:-la] lab");
   assert.equal(marked(`sleep 30 && gh pr checks 412`), "[command:sleep] 30 [operator:&&] [command:gh] pr checks 412");
-  assert.equal(marked(`date '+%T'; git log -1 2>&1 | head`), "[command:date] [string:'+%T'][operator:;] [command:git] log [flag:-1] [operator:2>&1] [operator:|] [command:head]");
+  assert.equal(marked(`date '+%T'; git log -1 2>&1 | head`), "[command:date] [string:'+%T'][operator:;] [command:git] log [flag:-1] [redirect:2>&1] [operator:|] [command:head]");
   assert.equal(marked(`FOO=1 make "all targets"`), "FOO=1 [command:make] [string:\"all targets\"]");
   assert.equal(VERB_COLUMN, 6, "commit and branch fit the verb column");
 });
