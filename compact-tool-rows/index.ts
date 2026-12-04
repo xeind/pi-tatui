@@ -11,7 +11,7 @@
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, historyIsStill, runFrames, stopFrames } from "./frame-clock.ts";
 import {
@@ -177,6 +177,30 @@ const endedCalls = new Set<string>();
 let runState: RunState = { leader: undefined };
 let stateBeforeMessage: RunState = runState;
 let ui: ExtensionContext["ui"] | undefined;
+/** The newest transcript call pi started. A confirm prompt that opens while it runs gates it: pi asks in tool_call, after tool_execution_start. */
+let lastStartedId: string | undefined;
+/** The call whose row shows the approval marker while pi's confirm prompt is open. */
+let awaitingId: string | undefined;
+/** While pi's confirm prompt is open, its selected option: 0 is Yes, 1 is No. */
+let confirmChoice: 0 | 1 | undefined;
+
+/**
+ * Pi's Yes/No dialog takes only arrows, j/k and enter. While it is open, y answers Yes and n
+ * answers No: n becomes escape, which the dialog reads as No. y becomes enter on Yes; with No
+ * selected it moves to Yes first, so one key never confirms the option it does not name.
+ */
+function answerKeys(data: string): { data: string } | undefined {
+  if (confirmChoice === undefined) return undefined;
+  if (matchesKey(data, "up") || matchesKey(data, "k")) confirmChoice = 0;
+  else if (matchesKey(data, "down") || matchesKey(data, "j")) confirmChoice = 1;
+  else if (matchesKey(data, "n")) return { data: "\x1b" };
+  else if (matchesKey(data, "y")) {
+    const onYes = confirmChoice === 0;
+    confirmChoice = 0;
+    return { data: onYes ? "\n" : "k" };
+  }
+  return undefined;
+}
 
 /** Bumped on every change that can alter a rendered line; render caches compare against it. */
 let version = 0;
@@ -704,10 +728,12 @@ class CallView implements Component {
 
       const summaries = records.map((r) => (r.toolName === "bash" ? commandLine(String(r.args.command ?? "")) : summaryOf(r)));
       const words = groupText(group.kind, summaries);
+      // A call held at pi's confirm prompt has not run yet: its row asks instead of showing progress.
+      const awaiting = running && awaitingId !== undefined && group.ids.includes(awaitingId);
       // While a group runs, its line also shows what is known about the work in progress.
-      const live = running ? liveView(group.kind, records, now, theme) : undefined;
+      const live = running && !awaiting ? liveView(group.kind, records, now, theme) : undefined;
       // The word is the same in every state: the glyph, "silent Ns" and "interrupted" say the rest.
-      const verb = words.verb;
+      const verb = awaiting ? "Approve?" : words.verb;
       const rest = live?.rest ?? words.rest;
       // A finished group of several calls keeps one square for each call, coloured by how long it took.
       const strip = rowOptions().strip && !running && records.length > 1 ? records.slice(-STRIP_CELLS).map((r) => heatText("■", r.durationMs, theme)).join("") : "";
@@ -778,7 +804,9 @@ class CallView implements Component {
       // A call that ended well also gets one green pass across its line, left to right, for the full SETTLE_MS.
       const sweep = !quiet && landed.length > 0 && failed === 0 && !stopped ? landedFor / SETTLE_MS : undefined;
       const summaryText = summary ? theme.style(summary, { fg: blend(theme.colors.borderMuted, theme.colors.dim, 1 - level / SETTLE_STEPS, "srgb") }) : "";
-      const text = running
+      const text = awaiting
+        ? `${theme.bold(theme.fg("warning", verbText))} ${theme.fg("text", restText)}`
+        : running
         ? (appear < 1
             ? theme.style(shown, { fg: blend(theme.colors.borderMuted, theme.colors.dim, appear, "srgb") })
             : runningText(shown, Math.max(0, now - (firstAt + NEW_LINE_MS)), theme, live?.silent ?? false)) +
@@ -799,9 +827,13 @@ class CallView implements Component {
             : `${theme.bold(theme.fg(verbColor, verbText))} ${restText}${summaryText}${stat}`;
       const state = running ? "running" : failed > 0 ? "failed" : stopped ? "stopped" : "done";
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
-      const left = `${pad}${wideStatusGlyph(state, theme, live?.silent, level, recede)} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
+      const glyph = awaiting
+        ? " ".repeat(WIDE_GLYPH_COLUMNS - 1) + theme.style("▲", { fg: blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * ((Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2), "srgb") })
+        : wideStatusGlyph(state, theme, live?.silent, level, recede);
+      const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
-      const right = [zone, running ? runningTimerText : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join("  ");
+      const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
+      const right = awaiting ? answer : [zone, running ? runningTimerText : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join("  ");
       const leftWidth = visibleWidth(left);
       const rightWidth = visibleWidth(right);
       const gap = Math.max(2, width - pad.length - leftWidth - rightWidth);
@@ -1003,10 +1035,16 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
   pi.on("session_tree", (_event, ctx) => rebuild(ctx));
   let stopWatchingPointer: (() => void) | undefined;
+  let stopWatchingKeys: (() => void) | undefined;
   pi.on("session_start", (_event, ctx) => {
     stopWatchingPointer?.();
     stopWatchingPointer = ctx.hasUI ? watchPointer(ctx.ui) : undefined;
+    stopWatchingKeys?.();
+    stopWatchingKeys = ctx.hasUI ? ctx.ui.onTerminalInput(answerKeys) : undefined;
     nestedCalls.clear();
+    lastStartedId = undefined;
+    awaitingId = undefined;
+    confirmChoice = undefined;
     // The colour settings are read at each session start, so `/reload` applies an edit to the file.
     if (ctx.hasUI && ctx.ui.theme) {
       const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings()];
@@ -1016,6 +1054,7 @@ export default function (pi: ExtensionAPI) {
   });
   pi.on("session_shutdown", () => {
     stopWatchingPointer?.();
+    stopWatchingKeys?.();
     stopFrames(rowsClock);
     for (const overlay of openOverlays) stopFrames(overlay);
     openOverlays.clear();
@@ -1068,6 +1107,23 @@ export default function (pi: ExtensionAPI) {
     }
     endedCalls.clear();
   });
+  pi.on("ui_prompt_start", (event) => {
+    if ((event as { kind?: string }).kind !== "confirm") return;
+    confirmChoice = 0;
+    const record = lastStartedId === undefined ? undefined : calls.get(lastStartedId);
+    if (record?.status !== "running") return;
+    awaitingId = lastStartedId;
+    version++;
+    calls.get(leaderOf(lastStartedId!))?.invalidate();
+  });
+  pi.on("ui_prompt_end", () => {
+    confirmChoice = undefined;
+    if (awaitingId === undefined) return;
+    const leader = leaderOf(awaitingId);
+    awaitingId = undefined;
+    version++;
+    calls.get(leader)?.invalidate();
+  });
   pi.on("tool_execution_end", (event) => {
     const parent = (event as { parentToolCallId?: string }).parentToolCallId;
     const nested = parent ? nestedCalls.get(event.toolCallId.split("/")[0])?.get(event.toolCallId) : undefined;
@@ -1098,6 +1154,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     endedCalls.delete(event.toolCallId);
+    lastStartedId = event.toolCallId;
     liveStarts.set(event.toolCallId, Date.now());
     const record = calls.get(event.toolCallId);
     if (record) record.startedAt = liveStarts.get(event.toolCallId);

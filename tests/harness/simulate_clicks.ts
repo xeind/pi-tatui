@@ -23,7 +23,15 @@ const taggedTheme: any = {
 
 const handlers = new Map<string, Function[]>();
 const resolvers: any[] = [];
-let terminalInput: Function = () => {};
+// Every listener sees each key in turn, as in pi's TUI; a listener may consume it or pass on new data.
+const inputListeners: Function[] = [];
+const terminalInput = (data: string) => {
+  for (const listener of inputListeners) {
+    const result = listener(data);
+    if (result?.consume) return;
+    if (result?.data !== undefined) data = result.data;
+  }
+};
 const pi: any = {
   on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
   events: { on: () => () => {} },
@@ -34,7 +42,7 @@ const pi: any = {
 extension(pi);
 const ctx: any = {
   hasUI: true,
-  ui: { onTerminalInput: (fn: Function) => ((terminalInput = fn), () => {}), setWidget: () => {} },
+  ui: { onTerminalInput: (fn: Function) => (inputListeners.push(fn), () => inputListeners.splice(inputListeners.indexOf(fn), 1)), setWidget: () => {} },
   sessionManager: { getBranch: () => [] },
 };
 const emit = (name: string, event: any) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
