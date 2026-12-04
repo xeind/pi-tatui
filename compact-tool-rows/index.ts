@@ -49,6 +49,7 @@ import {
   WIDE_GLYPH_COLUMNS,
   wideStatusGlyph,
   watchPointer,
+  truncatePlain,
 } from "./drawing.ts";
 import { footerParts, shownSlice } from "./box-format.ts";
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
@@ -539,11 +540,6 @@ function cachedDetailLines(record: CallRecord, width: number, theme: Theme): Det
 }
 
 const ANSI_STYLE = /\x1b\[[0-9;:]*m/g;
-
-/** Plain text cut to `width` with "…". The shimmer and the finish sweep colour text one character at a time, so the reset truncateToWidth puts before the "…" would print as "[0m". */
-function truncatePlain(text: string, width: number): string {
-  return truncateToWidth(text, width, "…").replace(ANSI_STYLE, "");
-}
 
 /** The top border's text: it sweeps while the call runs, and an edit's counts land bright when it ends. */
 function boxTitle(record: CallRecord, theme: Theme, now: number): string {

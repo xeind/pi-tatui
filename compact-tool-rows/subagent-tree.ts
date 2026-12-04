@@ -26,6 +26,7 @@ import {
   statusGlyph,
   type StatusState,
   rowTheme,
+  truncatePlain,
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
 import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
@@ -475,7 +476,7 @@ function agentRow(
             ? "waiting on your answer"
             : question || task.split("\n")[0]
           : task.split("\n")[0];
-  const summary = truncateToWidth(said || call.key, Math.max(8, width - fixed), "…", true);
+  const summary = truncatePlain(said || call.key, Math.max(8, width - fixed), true);
   const summaryText =
     state !== "working"
       ? state === "queued" || pill

@@ -421,6 +421,14 @@ function waveText(ms: number, theme: Theme): string {
 export const PANEL_ROWS = 14;
 
 /** Nerd Font unfold_more and unfold_less (U+F054F, U+F054E): a panel that shows part of its lines, or all of them. */
+/**
+ * Plain text cut to `width` with "…", padded to `width` when `pad`. The shimmer, the finish sweep and the
+ * landing colour text one character at a time, so the reset truncateToWidth puts before the "…" would print as "[0m".
+ */
+export function truncatePlain(text: string, width: number, pad = false): string {
+  return truncateToWidth(text, width, "…", pad).replace(/\x1b\[[0-9;:]*m/g, "");
+}
+
 const UNFOLD_MORE = "\u{F054F}";
 const UNFOLD_LESS = "\u{F054E}";
 
