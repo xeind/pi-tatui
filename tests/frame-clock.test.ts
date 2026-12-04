@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRAME_MS, drawFrames, historyIsStill, runFrames, runsFrames, setScreenModeSource, stopFrames } from "../compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, drawFrames, historyIsStill, probeLine, runFrames, runsFrames, scrolledAway, setScreenModeSource, setScreenSource, stopFrames } from "../compact-tool-rows/frame-clock.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
@@ -94,4 +94,22 @@ test("history stays still in regular mode alone, and the mode is read on each us
   assert.equal(historyIsStill(), true);
   mode = "fullscreen";
   assert.equal(historyIsStill(), false);
+});
+
+test("a view holds still once its first line is above the window, in regular mode alone", () => {
+  let mode: string | undefined = "regular";
+  let screen: { lines: string[]; top: number } | undefined = { lines: ["old row\x1b[0m", "", "tree head\x1b[0m", "last"], top: 2 };
+  setScreenModeSource(() => mode);
+  setScreenSource(() => screen);
+  assert.equal(scrolledAway("old row"), true, "above the window");
+  assert.equal(scrolledAway("tree head"), false, "inside the window, found despite pi's reset codes");
+  assert.equal(scrolledAway("never drawn"), true, "not on the screen: hold still");
+  assert.equal(scrolledAway(undefined), true);
+  screen.lines.push("old row");
+  assert.equal(scrolledAway("old row"), false, "the newest match counts");
+  screen = undefined;
+  assert.equal(scrolledAway("tree head"), true, "pi's screen cannot be read: hold still");
+  mode = "fullscreen";
+  assert.equal(scrolledAway("old row"), false, "fullscreen redraws only the window");
+  assert.equal(probeLine(["", "  ", " x"]), " x");
 });

@@ -11,7 +11,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { TruncatedText, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
-import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
   PROMPT_CLAMP_LINES,
@@ -242,6 +242,14 @@ export default function (pi: ExtensionAPI) {
     ui?.setWidget(WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
       setScreenModeSource(() => (tui as { mode?: string }).mode);
+      // Pi has no public way to ask which lines are in the window; these two fields of its regular-mode
+      // screen say it. Without them a view counts as scrolled away and holds still.
+      setScreenSource(() => {
+        const screen = tui as { previousLines?: unknown; previousViewportTop?: unknown };
+        return Array.isArray(screen.previousLines) && typeof screen.previousViewportTop === "number"
+          ? { lines: screen.previousLines as string[], top: screen.previousViewportTop }
+          : undefined;
+      });
       return { render: () => [], invalidate: () => {} };
     });
   });

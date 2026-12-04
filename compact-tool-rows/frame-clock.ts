@@ -16,7 +16,12 @@ type Clock = {
   timer: ReturnType<typeof setInterval> | undefined;
   /** Reads pi's screen mode, "regular" or "fullscreen"; unset until an extension has the TUI. */
   readMode?: () => string | undefined;
+  /** Reads what pi last wrote in regular mode: every line, and the index of the first one in the window. */
+  readScreen?: () => Screen | undefined;
 };
+
+/** The transcript as pi last wrote it: all its lines, and the index of the first line inside the terminal window. */
+export type Screen = { lines: readonly string[]; top: number };
 
 const CLOCK = Symbol.for("pi-animations.frame-clock");
 const clock: Clock = ((globalThis as Record<symbol, Clock | undefined>)[CLOCK] ??= { frames: new Map(), timer: undefined });
@@ -84,6 +89,33 @@ export function setScreenModeSource(readMode: () => string | undefined): void {
  */
 export function historyIsStill(): boolean {
   return clock.readMode?.() === "regular";
+}
+
+/** Tell the clock how to read what pi last wrote to the terminal. */
+export function setScreenSource(readScreen: () => Screen | undefined): void {
+  clock.readScreen = readScreen;
+}
+
+/** The first line of `lines` that has something on it: what a view is looked up by. */
+export function probeLine(lines: readonly string[]): string | undefined {
+  return lines.find((line) => line.trim() !== "");
+}
+
+/**
+ * Whether a view must hold still because it has scrolled out of the window in regular mode (see
+ * historyIsStill for why a change there is costly). `firstLine` is the view's first line as it
+ * was last drawn. A view that cannot be found on the screen holds still too: a missed animation
+ * costs nothing, a redraw of everything 25 times a second flickers.
+ */
+export function scrolledAway(firstLine: string | undefined): boolean {
+  if (!historyIsStill()) return false;
+  const screen = clock.readScreen?.();
+  if (!screen || !firstLine) return true;
+  // Pi appends its own reset codes to a line, so the line is known by how it starts. The newest match counts.
+  for (let index = screen.lines.length - 1; index >= 0; index--) {
+    if (screen.lines[index].startsWith(firstLine)) return index < screen.top;
+  }
+  return true;
 }
 
 /** Whether the owner's frames are running. */

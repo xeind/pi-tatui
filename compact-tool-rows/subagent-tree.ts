@@ -28,7 +28,7 @@ import {
   rowTheme,
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
-import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import { flatWave, waveGlyphs, waveIsQuiet } from "./wave-format.ts";
 import {
   BEAT_ENDS_MS,
@@ -79,6 +79,13 @@ type TreeRecord = {
   expanded: boolean;
   outputPad: number;
   invalidate: () => void;
+  /** The view that draws this run, once pi has asked for it. */
+  view?: TreeView;
+  /**
+   * How often this run's tree has been asked to draw again. A frame moves only the trees it
+   * redraws, so a finished tree, or one out of the window, keeps its cached lines while another animates.
+   */
+  drawn: number;
   /** The package's own call line and result, drawn inside this row. */
   callText: Component | undefined;
   result: Component | undefined;
@@ -115,16 +122,22 @@ function cliPath(): string | undefined {
 }
 
 /**
- * How often each workflow's tree has changed. A frame moves only the trees of the workflows it
- * redraws, so a finished tree keeps its cached lines while another workflow animates.
+ * Draw the trees of these workflows again. A tree that has scrolled out of the window in regular
+ * mode is skipped unless `changed` says its agents' states changed: its timers and motion wait.
  */
-const workflowVersions = new Map<string, number>();
-
-function redraw(wids: Set<string>): void {
-  for (const wid of wids) workflowVersions.set(wid, (workflowVersions.get(wid) ?? 0) + 1);
+function redraw(wids: Set<string>, changed = false): void {
   for (const record of records.values()) {
-    if (record.wid !== undefined && wids.has(record.wid)) record.invalidate();
+    if (record.wid === undefined || !wids.has(record.wid)) continue;
+    if (!changed && scrolledAway(record.view?.firstLine())) continue;
+    record.drawn++;
+    record.invalidate();
   }
+}
+
+/** What a tree shows that is worth a redraw of a tree out of the window: each agent's state, and whether the run is over. */
+function stateKey(workflow: Workflow | undefined): string {
+  if (!workflow) return "";
+  return `${isLive(workflow)}:${latestCalls(workflow.calls).map((call) => `${call.key}=${agentState(call, workflow)}`).join(",")}`;
 }
 
 /** What has been seen of each agent across polls: its activity, and what it is doing now. */
@@ -235,6 +248,7 @@ function refresh(wid: string): void {
   tracked.fetching = true;
   execFile(process.execPath, [path, "status", wid, "--json"], { timeout: 10_000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
     tracked.fetching = false;
+    const before = stateKey(tracked.workflow);
     try {
       if (error) throw error;
       const workflow = JSON.parse(stdout) as Workflow;
@@ -246,7 +260,7 @@ function refresh(wid: string): void {
       // A pruned workflow or a busy orchestrator: keep what is known; the row falls back to the package's text.
       tracked.failed = true;
     }
-    if (active) redraw(new Set([wid]));
+    if (active) redraw(new Set([wid]), stateKey(tracked.workflow) !== before || tracked.failed);
   });
 }
 
@@ -535,6 +549,11 @@ function agentDetail(call: AgentCall, state: AgentState, task: string, workflow:
 class TreeView implements Component {
   private cacheKey = "";
   private cache: string[] = [];
+
+  /** The first line with something on it, as last drawn: where this view is on the screen. */
+  firstLine(): string | undefined {
+    return probeLine(this.cache);
+  }
   private targets: LineTarget[] = [];
   private readonly id: string;
   /** Set again on every renderCall, so a view reused across a theme switch draws the new theme. */
@@ -547,8 +566,7 @@ class TreeView implements Component {
 
   render(width: number): string[] {
     const hover = hoveredLine(this);
-    const own = records.get(this.id)?.wid;
-    const key = `${width}:${version}:${own === undefined ? "" : (workflowVersions.get(own) ?? 0)}:${hover}`;
+    const key = `${width}:${version}:${records.get(this.id)?.drawn ?? 0}:${hover}`;
     if (key === this.cacheKey) return this.cache;
     const record = records.get(this.id);
     if (!record) return [];
@@ -746,6 +764,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
             expanded: false,
             outputPad: 1,
             invalidate: () => {},
+            drawn: 0,
             callText: undefined,
             result: undefined,
             open: undefined,
@@ -762,9 +781,10 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
         record.callText = inner.renderCall?.(args, theme, { ...context, lastComponent: record.callText });
         version++;
         const last = context.lastComponent;
-        if (!(last instanceof TreeView)) return new TreeView(id, rowTheme(theme));
-        last.theme = rowTheme(theme);
-        return last;
+        const view = last instanceof TreeView ? last : new TreeView(id, rowTheme(theme));
+        view.theme = rowTheme(theme);
+        record.view = view;
+        return view;
       },
       renderResult(result, options, theme, context) {
         const record = records.get(context.toolCallId);

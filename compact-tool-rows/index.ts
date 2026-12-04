@@ -13,7 +13,7 @@ import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendi
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { FRAME_MS, historyIsStill, runFrames, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, historyIsStill, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import {
   PANEL_ROWS,
   blend,
@@ -265,8 +265,11 @@ function tick(now: number): boolean {
   for (const [ownerId, children] of nestedCalls) {
     if ([...children.values()].some((child) => child.status === "running")) move(ownerId);
   }
-  for (const id of members) if (!leaders.has(id)) calls.get(id)?.view?.invalidate();
-  for (const leader of leaders) calls.get(leader)?.invalidate();
+  // A group that has scrolled out of the window in regular mode holds still: its frames are skipped,
+  // and it is drawn again when a call in it really changes.
+  const away = new Set([...leaders].filter((leader) => scrolledAway(calls.get(leader)?.view?.firstLine())));
+  for (const id of members) if (!leaders.has(id) && !away.has(leaderOf(id))) calls.get(id)?.view?.invalidate();
+  for (const leader of leaders) if (!away.has(leader)) calls.get(leader)?.invalidate();
   return leaders.size > 0;
 }
 
@@ -668,6 +671,11 @@ function detailLines(record: CallRecord, width: number, theme: Theme): Detail {
 class CallView implements Component {
   private cacheKey = "";
   private cache: string[] = [];
+
+  /** The first line with something on it, as last drawn: where this view is on the screen. */
+  firstLine(): string | undefined {
+    return probeLine(this.cache);
+  }
   private targets: LineTarget[] = [];
   /** The verb and summary each group last showed while running, by its first call: what a finished line is compared with. */
   private readonly runningText = new Map<string, string>();
