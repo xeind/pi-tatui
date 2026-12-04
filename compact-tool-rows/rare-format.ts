@@ -1,4 +1,4 @@
-// Pure logic for Group 9 Rare agent states (#1 approval gate, #3 retry slots, #15 unified retry/backoff,
+// Pure logic for Group 9 Rare agent states (#3 retry slots, #15 unified retry/backoff,
 // #16 model/thinking divider, #17 branch fork marker, #4 honest compaction fold, #14 compaction failed).
 // No pi runtime imports, so node:test can load it directly.
 
@@ -129,13 +129,3 @@ export function brailleWipeCells(
   return { revealed: label.slice(0, cursor), edge, hidden, done: false };
 }
 
-/** Duration of background tint fade (#12, motion.md §4 occasional tier: 300 ms ease-out). */
-export const TINT_FADE_MS = 300;
-
-/** Soft background tint intensity: 1 at arrival, easing out to 0 over `durationMs` (card #12). */
-export function tintFadeAmount(elapsedMs: number, durationMs = TINT_FADE_MS): number {
-  if (elapsedMs <= 0) return 1;
-  if (elapsedMs >= durationMs) return 0;
-  const part = elapsedMs / durationMs;
-  return (1 - part) ** 3;
-}

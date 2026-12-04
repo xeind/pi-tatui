@@ -1,5 +1,4 @@
 // Rare agent states widget (Group 9 picks):
-//   #1 Command approval gate (ui_prompt_start/end)
 //   #15 Unified retry and backoff row + #3 Retry attempt slots (rare.retry: "row" | "slots")
 //   #16 Inline model and thinking divider (model_select, thinking_level_select)
 //   #17 Session tree branch marker (session_tree)
@@ -28,7 +27,6 @@ import {
   parseRetryAfterMs,
   retrySlots,
   rolledNumber,
-  tintFadeAmount,
 } from "./compact-tool-rows/rare-format.ts";
 
 const WIDGET = "rare-states";
@@ -37,7 +35,6 @@ const NOTICE_HOLD_MS = 5_000;
 
 type RareState =
   | { kind: "none" }
-  | { kind: "approval"; title: string; since: number }
   | { kind: "retry"; status: number; attempt: number; maxRetries: number | undefined; retryAt: number | undefined; since: number }
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
   | { kind: "compacted"; tokensBefore: number | undefined; tokensAfter: number | undefined; durationMs: number; since: number }
@@ -90,21 +87,6 @@ export default function (pi: ExtensionAPI) {
     const since = Math.max(0, now - state.since);
     const level = settleLevel(since, NOTICE_SETTLE_MS);
     const glow = level / SETTLE_STEPS;
-
-    if (state.kind === "approval") {
-      const pulse = (Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2;
-      const railCol = blend(theme.colors.border, theme.colors.warning, 0.4 + 0.6 * pulse, "srgb");
-      const rail = theme.style("│", { fg: railCol });
-      // 0 Change #12: soft background tint fade on approval arrival over 300 ms.
-      const tint = tintFadeAmount(since);
-      const cmdBg = tint > 0 ? blend(theme.colors.toolPendingBg, theme.colors.warning, 0.25 * tint, "srgb") : theme.colors.toolPendingBg;
-      const cmd = theme.style(` ${state.title} `, { fg: theme.colors.text, bg: cmdBg });
-      const keys = `${theme.fg("warning", "▸")} ${theme.style("[y]", { fg: theme.colors.accent, bold: true })} ${theme.fg("text", "allow")}  ${theme.style("[n]", { fg: theme.colors.accent, bold: true })} ${theme.fg("dim", "deny")} ${theme.fg("dim", "· awaiting approval")}`;
-      return [
-        truncateToWidth(` ${rail} ${cmd}`, width, "…"),
-        truncateToWidth(` ${rail} ${keys}`, width, "…"),
-      ];
-    }
 
     if (state.kind === "retry") {
       const att = formatAttempt(state.attempt, state.maxRetries);
@@ -283,15 +265,6 @@ export default function (pi: ExtensionAPI) {
     if (state.kind === "compaction-failed" || state.kind === "compacted" || state.kind === "model-divider" || state.kind === "branch-marker") {
       setState(activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" });
     }
-  });
-  pi.on("ui_prompt_start", (event) => {
-    const info = event as { kind?: string; title?: string };
-    if (info.kind === "confirm") {
-      setState({ kind: "approval", title: info.title?.trim() || "Confirm action", since: Date.now() });
-    }
-  });
-  pi.on("ui_prompt_end", () => {
-    if (state.kind === "approval") setState({ kind: "none" });
   });
   pi.on("after_provider_response", (event) => {
     const res = event as { status?: number; headers?: Record<string, string> };

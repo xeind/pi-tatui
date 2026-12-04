@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   DEFAULT_RARE_SETTINGS,
   ROLL_DURATION_MS,
-  TINT_FADE_MS,
   WIPE_DURATION_MS,
   brailleWipeCells,
   compactionFoldStrip,
@@ -15,7 +14,6 @@ import {
   parseRetryAfterMs,
   retrySlots,
   rolledNumber,
-  tintFadeAmount,
 } from "../compact-tool-rows/rare-format.ts";
 
 test("parseRareSettings reads rare.retry and reports bad entries without dropping defaults", () => {
@@ -84,9 +82,3 @@ test("brailleWipeCells sweeps a 2-cell braille edge across the label over WIPE_D
   assert.deepEqual(end, { revealed: " sonnet-4-6 ", edge: "", hidden: "", done: true });
 });
 
-test("tintFadeAmount starts at 1 and eases out to 0 over TINT_FADE_MS (0 Change #12)", () => {
-  assert.equal(tintFadeAmount(0), 1);
-  const mid = tintFadeAmount(TINT_FADE_MS / 2);
-  assert.ok(mid > 0 && mid < 0.2);
-  assert.equal(tintFadeAmount(TINT_FADE_MS), 0);
-});
