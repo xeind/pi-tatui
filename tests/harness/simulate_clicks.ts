@@ -78,7 +78,7 @@ for (const id of Object.keys(tools)) emit("tool_execution_start", { toolCallId: 
 const leader = views.get("a");
 const show = () => leader.render(100).map(strip);
 console.log(show().join("\n"));
-assert.match(show()[0], /^ [⠀-⣿]{3} run   3 commands · seq 1 40/, "running calls keep their one word, after a three-cell wave");
+assert.match(show()[0], /^ [⠀-⣿]{3} run    3 commands · seq 1 40/, "running calls keep their one word, after a three-cell wave");
 
 const finish = (id: Id, text: string, isError: boolean, details?: unknown) =>
   resolve(tools[id]).renderResult({ content: [{ type: "text", text }], details }, { expanded: false, isPartial: false }, theme, {
@@ -95,11 +95,11 @@ finish("e", "ok", false, { diff: "-old\n+new" });
 let lines = show();
 console.log(lines.join("\n"));
 assert.equal(views.get("b").render(100).length, 0, "later calls of a run draw nothing");
-assert.match(lines[0], /^   ⣿ run   3 commands · seq 1 40 · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and for its first frames a full cell where the cross will be; its verb where the running verb was");
+assert.match(lines[0], /^   ⣿ run    3 commands · seq 1 40 · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and for its first frames a full cell where the cross will be; its verb where the running verb was");
 assert.match(lines[1], /└ false · exit 1/, "the failed call says why under its group");
 // A call that has just ended shows a full cell for its first frames, then its mark.
-assert.match(lines[2], /⣿ read  notes.txt  /);
-assert.match(lines[3], /⣿ edit  auth.ts \+1 −1 +\d+ms/, "an edit row shows its diff counts and no bar");
+assert.match(lines[2], /⣿ read   notes.txt  /);
+assert.match(lines[3], /⣿ edit   auth.ts \+1 −1 +\d+ms/, "an edit row shows its diff counts and no bar");
 assert.equal(lines.length, 4);
 
 const mouse = (type: string, y: number, extra = {}) => leader.handleMouse({ type, button: type === "click" ? "left" : "none", y, x: 5, ...extra });
@@ -242,9 +242,9 @@ const pCtx = { toolCallId: "p1", expanded: false, outputPad: 1, cwd: "/tmp", isE
 const pView = resolve("bash").renderCall({ command: "verify" }, theme, pCtx);
 emit("tool_execution_start", { toolCallId: "p1" });
 emit("tool_execution_start", { toolCallId: "p1/1", parentToolCallId: "p1", toolName: "bash", args: { command: "pytest" } });
-assert.match(pView.render(100).map(strip).join("\n"), /[⠀-⣿] run +pytest/);
+assert.match(pView.render(100).map(strip).join("\n"), /[⠀-⣿] test +pytest/);
 emit("agent_end", {});
-assert.doesNotMatch(pView.render(100).map(strip).join("\n"), /[⠀-⣿] run +pytest/, "Bug 5: nested call must stop on agent_end");
+assert.doesNotMatch(pView.render(100).map(strip).join("\n"), /[⠀-⣿] test +pytest/, "Bug 5: nested call must stop on agent_end");
 // Let the stopped calls' settle end and the redraw timer stop, so Bug 4 is checked with no timer running.
 await new Promise((r) => setTimeout(r, 800));
 
@@ -267,7 +267,7 @@ emit("message_update", { message: { role: "assistant", content: [{ type: "toolCa
 const limitCtx = { toolCallId: "limit1", expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
 const limitView = resolve("bash").renderCall({ command: "pytest -q", timeout: 120 }, theme, limitCtx);
 emit("tool_execution_start", { toolCallId: "limit1" });
-assert.match(limitView.render(100).map(strip)[0], /pytest -q +▁ 0s\/2m$/, "a call with a timeout shows the one-cell gauge and elapsed over the limit");
+assert.match(limitView.render(100).map(strip)[0], /test +pytest +▁ 0s\/2m$/, "a call with a timeout shows the one-cell gauge and elapsed over the limit");
 for (const narrow of [30, 18, 6]) {
   for (const line of limitView.render(narrow)) assert.ok(visibleWidth(line) <= narrow, `at width ${narrow} the timeout line is ${visibleWidth(line)} wide`);
 }
@@ -278,7 +278,7 @@ emit("message_update", { message: { role: "assistant", content: [{ type: "toolCa
 const plainCtx = { toolCallId: "plain1", expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
 const plainView = resolve("bash").renderCall({ command: "pytest -q" }, theme, plainCtx);
 emit("tool_execution_start", { toolCallId: "plain1" });
-assert.match(plainView.render(100).map(strip)[0], /pytest -q$/, "no timeout: no gauge, and no timer yet");
+assert.match(plainView.render(100).map(strip)[0], /test +pytest$/, "no timeout: no gauge, and no timer yet");
 emit("agent_end", {});
 
 console.log(`ok · ${invalidations} invalidations`);

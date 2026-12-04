@@ -50,6 +50,8 @@ import {
   wideStatusGlyph,
   watchPointer,
   truncatePlain,
+  roleSegments,
+  type Segment,
 } from "./drawing.ts";
 import { footerParts, shownSlice } from "./box-format.ts";
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
@@ -63,7 +65,7 @@ import {
   COMPACT_TOOLS,
   callColumns,
   commandLine,
-  withoutLeadingCd,
+  describeCommand,
   diffCounts,
   type DiffCounts,
   errorSummary,
@@ -452,8 +454,9 @@ const nestedCalls = new Map<string, Map<string, NestedCall>>();
 function nestedLine(call: NestedCall, place: number, last: boolean, outputPad: number, cwd: string, width: number, theme: Theme, now: number): string {
   const running = call.status === "running";
   const kind = callKind(call.toolName);
-  const summary = call.toolName === "bash" ? withoutLeadingCd(commandLine(String(call.args.command ?? ""))) : callColumns(call.toolName, call.args, cwd, HOME).summary;
-  const { verb } = groupText(kind, [summary]);
+  const command = call.toolName === "bash" ? describeCommand(commandLine(String(call.args.command ?? ""))) : undefined;
+  const summary = command?.text ?? callColumns(call.toolName, call.args, cwd, HOME).summary;
+  const verb = command?.verb ?? groupText(kind, [summary]).verb;
   const elapsedMs = running ? now - call.startedAt : call.durationMs;
   const duration = running ? formatRunningDuration(elapsedMs) : formatDuration(elapsedMs);
   const indent = " ".repeat(outputPad + WIDE_GLYPH_COLUMNS + 1 + 2 * (call.depth - 1));
@@ -736,15 +739,19 @@ class CallView implements Component {
       const only = records.length === 1 ? records[0] : undefined;
       const opened = step.expanded.has(group.ids[0]);
 
-      const summaries = records.map((r) => (r.toolName === "bash" ? withoutLeadingCd(commandLine(String(r.args.command ?? ""))) : summaryOf(r)));
-      const words = groupText(group.kind, summaries);
+      // A bash call reads as what it does ("commit  fix: x"); a line it cannot read stays a shell line, in bash colours.
+      const views = records.map((r) => (r.toolName === "bash" ? describeCommand(commandLine(String(r.args.command ?? ""))) : undefined));
+      const summaries = records.map((r, index) => views[index]?.text ?? summaryOf(r));
+      const view = only ? views[0] : undefined;
+      const words = view ? { verb: view.verb, rest: view.text } : groupText(group.kind, summaries);
       // A call held at pi's confirm prompt has not run yet: its row asks instead of showing progress.
       const awaiting = running && awaitingId !== undefined && group.ids.includes(awaitingId);
       // While a group runs, its line also shows what is known about the work in progress.
       const live = running && !awaiting ? liveView(group.kind, records, now, theme) : undefined;
       // The word is the same in every state: the glyph, the silent mark and "interrupted" say the rest.
       const verb = awaiting ? "Approve?" : words.verb;
-      const rest = live?.rest ?? words.rest;
+      // A command waiting for approval shows exactly what would run, never a summary of it.
+      const rest = awaiting && only?.toolName === "bash" ? commandLine(String(only.args.command ?? "")) : (live?.rest ?? words.rest);
       // A finished group of several calls keeps one square for each call, coloured by how long it took.
       const strip = rowOptions().strip && !running && records.length > 1 ? records.slice(-STRIP_CELLS).map((r) => heatText("■", r.durationMs, theme)).join("") : "";
       // A running row keeps one cell for its zone, so the silent mark appears without moving the row.
@@ -798,6 +805,10 @@ class CallView implements Component {
           : "";
       const verbText = verb.padEnd(VERB_COLUMN);
       const shown = `${verbText} ${restText}`;
+      // A finished row is coloured from the theme's syntax tokens by what each part names: file, subject and
+      // branch in a summary; command, flag, string and operator in a shell line. A running row keeps the plain shimmer.
+      const restSegments: Segment[] = view && !running ? roleSegments(restText, view.spans, theme) : [{ text: restText }];
+      const restColored = restSegments.map((s) => (s.fg || s.bold ? theme.style(s.text, { fg: s.fg, bold: s.bold }) : s.text)).join("");
       const verbColor: ThemeColor = failed ? "error" : stopped ? "dim" : VERB_COLOR[group.kind];
       // A line that has just appeared rises from near the background, so new rows do not pop in.
       if (!this.firstDrawn.has(group.ids[0])) this.firstDrawn.set(group.ids[0], now);
@@ -831,7 +842,7 @@ class CallView implements Component {
           (tail ? theme.fg("border", TAIL_GAP) + landingText(tail, settleLevel(now - (live?.tailAt ?? 0), SETTLE_MS), theme) : "")
         : level > 0 || sweep !== undefined
           ? settleText(
-              [{ text: verbText, fg: theme.colors[verbColor], bold: true }, { text: ` ${restText}` }],
+              [{ text: verbText, fg: theme.colors[verbColor], bold: true }, { text: " " }, ...restSegments],
               changed,
               level,
               longCall,
@@ -841,8 +852,8 @@ class CallView implements Component {
             summaryText +
             stat
           : recede > 0
-            ? `${theme.style(verbText, { fg: recededColor(theme.colors[verbColor], recede, theme), bold: recede < 0.5 })} ${theme.style(restText, { fg: recededColor(theme.colors.text, recede, theme) })}${summaryText}${stat}`
-            : `${theme.bold(theme.fg(verbColor, verbText))} ${restText}${summaryText}${stat}`;
+            ? `${theme.style(verbText, { fg: recededColor(theme.colors[verbColor], recede, theme), bold: recede < 0.5 })} ${restSegments.map((s) => theme.style(s.text, { fg: recededColor(s.fg ?? theme.colors.text, recede, theme) })).join("")}${summaryText}${stat}`
+            : `${theme.bold(theme.fg(verbColor, verbText))} ${restColored}${summaryText}${stat}`;
       const state = running ? "running" : failed > 0 ? "failed" : stopped ? "stopped" : "done";
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
       const glyph = awaiting

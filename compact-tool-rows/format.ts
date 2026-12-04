@@ -1,5 +1,8 @@
 // Pure text and grouping logic for compact-tool-rows. No pi runtime imports, so node:test can load it.
+import { COMMAND_VERBS, withoutLeadingCd } from "./command-format.ts";
 import { PLAN_TOOL } from "./plan-format.ts";
+
+export { describeCommand, withoutLeadingCd, type CommandView } from "./command-format.ts";
 
 export type CallStatus = "running" | "done" | "failed";
 
@@ -82,14 +85,6 @@ export function commandSummary(command: string): string {
   return summary;
 }
 
-const LEADING_CD = /^\s*cd\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|]+)\s*(?:&&|;)\s*/;
-
-/** A command without the `cd <dir> &&` (or `;`) steps it starts with: the folder only repeats where the call runs. */
-export function withoutLeadingCd(command: string): string {
-  let rest = command;
-  for (let match = LEADING_CD.exec(rest); match && rest.length > match[0].length; match = LEADING_CD.exec(rest)) rest = rest.slice(match[0].length);
-  return rest;
-}
 
 /** "~/x" for paths under home, "x" for paths under cwd. */
 export function shortPath(path: string, cwd: string, home: string): string {
@@ -288,7 +283,7 @@ const GROUP_WORDS: Record<CallKind, { verb: string; many: string }> = {
 };
 
 /** Width of the verb column: the longest verb, so what follows lines up from one group to the next. */
-export const VERB_COLUMN = Math.max(...Object.values(GROUP_WORDS).map((words) => words.verb.length));
+export const VERB_COLUMN = Math.max(...Object.values(GROUP_WORDS).map((words) => words.verb.length), ...COMMAND_VERBS.map((verb) => verb.length));
 
 /**
  * A group's line as a verb and the rest: "run" + "ls -la", "run" + "4 commands · ls -la" (the

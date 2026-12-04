@@ -5,6 +5,7 @@ import {
   changedCharacters,
   commandLine,
   commandSummary,
+  describeCommand,
   withoutLeadingCd,
   diffCounts,
   durationHeat,
@@ -142,11 +143,65 @@ test("a group reads as a verb and what it covered", () => {
   assert.deepEqual(groupText("file", ["a.ts:1-30"]), { verb: "read", rest: "a.ts:1-30" });
   assert.deepEqual(groupText("file", ["a.ts:1-30", "a.ts:150-184"]), { verb: "read", rest: "a.ts" });
   assert.deepEqual(groupText("file", ["a.ts:1-30", "b.ts", "a.ts:40"]), { verb: "read", rest: "2 files · a.ts, b.ts" });
-  assert.equal(VERB_COLUMN, 5);
   assert.deepEqual(groupText("edit", ["auth.ts"]), { verb: "edit", rest: "auth.ts" });
   assert.deepEqual(groupText("search", ["TODO", "FIXME"]), { verb: "find", rest: "2 searches · FIXME" });
   assert.deepEqual(groupText("web", ["pi extensions"]), { verb: "fetch", rest: "pi extensions" });
   assert.equal(commandLine("  ls -la \\\n    /tmp\n"), "ls -la \\ /tmp");
+});
+
+test("a command reads as what it does: a verb and the one thing that names it", () => {
+  const read = (command: string) => {
+    const view = describeCommand(command);
+    return `${view.verb} | ${view.text}${view.shell ? " | shell" : ""}`;
+  };
+  const cases: [string, string][] = [
+    [`git commit -m "pi-display: colour bold text in replies" -m "Pi themes have no token"`, "commit | pi-display: colour bold text in replies"],
+    [`git add pi/a/index.ts && git commit -m "pi-d: hold views still"`, "commit | pi-d: hold views still"],
+    [`cd ~/.dotfiles && git add .pi/x.json && git commit -m "pi: regenerate theme" 2>&1 | tail -3`, "commit | pi: regenerate theme"],
+    [`git add pi/a/emphasis-format.ts pi/a/thinking-line.ts`, "stage | 2 files"],
+    [`git add lua/nightingale/extra/pi.lua`, "stage | pi.lua"],
+    [`git add -A`, "stage | all changes"],
+    [`git apply --cached /tmp/index-flicker.patch && git add pi/a/check.ts`, "stage | index-flicker.patch · check.ts"],
+    [`git push`, "push | origin"],
+    [`git push -u origin admin-request-database`, "push | origin admin-request-database"],
+    [`git add a.ts && git commit -m "fix: x" && git push`, "push | fix: x → origin"],
+    [`git status --short; git log --oneline -4`, "check | git status · log"],
+    [`git fetch -q origin && git switch -q -c admin-worker origin/main`, "branch | admin-worker"],
+    [`git pull --rebase`, "pull | origin"],
+    [`sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth' subagent-tree.ts`, "read | subagent-tree.ts 150-180 · find currentAction|truncateToWidth"],
+    [`cat README.md`, "read | README.md"],
+    [`rg -n "TODO" src`, "find | TODO"],
+    [`node --test pi/packages/pi-display/tests/live-format.test.ts`, "test | live-format.test.ts"],
+    [`npm test`, "test | npm test"],
+    [`gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'`, "run | simulate_tree_sessions.ts"],
+    [`python3 -I label_icon_samples.py`, "run | label_icon_samples.py"],
+    [`sleep 30 && gh pr checks 412 --watch`, "run | sleep 30 && gh pr checks 412 --watch | shell"],
+    [`date '+%T'; cd ~/.agents && git log -1`, "run | date '+%T'; cd ~/.agents && git log -1 | shell"],
+    [`ls -la`, "run | ls -la | shell"],
+    [`git diff pi/packages/pi-display/compact-tool-rows/index.ts`, "check | git diff index.ts"],
+    [`git status --short && echo --- && git diff --stat`, "check | git status · diff"],
+    [`./.agents/verify.sh 2>&1 | tail -25`, "run | verify.sh"],
+    [`rex session rename pi-display-flicker`, "run | rex session rename pi-display-flicker | shell"],
+  ];
+  for (const [command, expected] of cases) assert.equal(read(command), expected, command);
+  // Each part that names something carries its role, so the row can colour it from the theme.
+  const marked = (command: string) => {
+    const view = describeCommand(command);
+    let out = "";
+    let at = 0;
+    for (const span of view.spans) out += `${view.text.slice(at, span.from)}[${span.role}:${view.text.slice(span.from, span.to)}]`, (at = span.to);
+    return out + view.text.slice(at);
+  };
+  assert.equal(marked(`git add a.ts && git commit -m "fix: x" && git push`), "[message:fix: x] → [ref:origin]");
+  assert.equal(marked(`git push -u origin main`), "[ref:origin] [ref:main]");
+  assert.equal(marked(`sed -n 1,9p a/b.ts; rg -n TODO src`), "[file:b.ts] 1-9 · find [pattern:TODO]");
+  assert.equal(marked(`git diff x/index.ts`), "git diff [file:index.ts]");
+  // A shell line is marked the way Neovim's bash highlighting reads it: commands, flags, strings, operators.
+  assert.equal(marked(`ls -la lab`), "[command:ls] [flag:-la] lab");
+  assert.equal(marked(`sleep 30 && gh pr checks 412`), "[command:sleep] 30 [operator:&&] [command:gh] pr checks 412");
+  assert.equal(marked(`date '+%T'; git log -1 2>&1 | head`), "[command:date] [string:'+%T'][operator:;] [command:git] log [flag:-1] [operator:2>&1] [operator:|] [command:head]");
+  assert.equal(marked(`FOO=1 make "all targets"`), "FOO=1 [command:make] [string:\"all targets\"]");
+  assert.equal(VERB_COLUMN, 6, "commit and branch fit the verb column");
 });
 
 test("a leading cd is left off the shown command; the command it runs stays", () => {

@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, colorToOklch, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { edgeCell, thumbRows } from "./box-format.ts";
+import type { Role, Span } from "./command-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
 import {
   DEFAULT_TIMER_SETTINGS,
@@ -72,6 +73,36 @@ const SWEEP_HALF_WIDTH = 3;
 
 /** One run of text in a settling line: its resting colour (none: the terminal's own text colour) and weight. */
 export type Segment = { text: string; fg?: Color; bold?: boolean };
+
+/**
+ * The theme syntax token each named part of a command row is drawn in: files like links, a subject or a
+ * pattern like a string, and a shell line the way Neovim colours bash (commands as functions).
+ */
+const ROLE_TOKEN: Record<Role, string> = {
+  file: "syntaxType",
+  message: "syntaxString",
+  pattern: "syntaxString",
+  ref: "syntaxKeyword",
+  command: "syntaxFunction",
+  flag: "syntaxVariable",
+  string: "syntaxString",
+  operator: "syntaxPunctuation",
+};
+
+/** A command row's text, perhaps cut short, as segments: each span in its role's colour, the rest in the text colour. */
+export function roleSegments(text: string, spans: Span[], theme: Theme): Segment[] {
+  const colors = theme.colors as unknown as Record<string, Color>;
+  const segments: Segment[] = [];
+  let at = 0;
+  for (const span of spans) {
+    if (span.from >= text.length) break;
+    if (span.from > at) segments.push({ text: text.slice(at, span.from) });
+    at = Math.min(span.to, text.length);
+    segments.push({ text: text.slice(span.from, at), fg: colors[ROLE_TOKEN[span.role]] });
+  }
+  if (at < text.length) segments.push({ text: text.slice(at) });
+  return segments;
+}
 
 const emphasisColors = new WeakMap<Theme, Color>();
 
