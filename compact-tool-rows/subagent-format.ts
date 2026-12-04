@@ -1,4 +1,5 @@
 // What `pi-durable-subagents status <wid> --json` reports, reduced to what the tree shows.
+import { withoutLeadingCd } from "./format.ts";
 
 export type AgentCall = {
   key: string;
@@ -248,7 +249,7 @@ export function currentAction(sessionTail: string): string | undefined {
   const file = String(given.path ?? given.file_path ?? "").split("/").pop() ?? "";
   if (tool.name === "read") return `reading ${file}`.trimEnd();
   if (tool.name === "edit" || tool.name === "write") return `editing ${file}`.trimEnd();
-  if (tool.name === "bash") return `running ${String(given.command ?? "").replace(/\s+/g, " ").trim()}`.trimEnd();
+  if (tool.name === "bash") return `running ${withoutLeadingCd(String(given.command ?? "").replace(/\s+/g, " ").trim())}`.trimEnd();
   return `running ${tool.name}`;
 }
 
@@ -269,10 +270,10 @@ const text = (value: unknown): string =>
 /** The task (or command) the `subagents` run call gave to the call with this key. */
 export function taskOf(args: Record<string, unknown>, key: string): string {
   const form = Array.isArray(args.tasks) ? "tasks" : Array.isArray(args.chain) ? "chain" : undefined;
-  if (!form) return text(args.task) || text(args.command);
+  if (!form) return text(args.task) || withoutLeadingCd(text(args.command));
   const steps = args[form] as Record<string, unknown>[];
   const step = steps.find((candidate, index) => (candidate?.key ?? `${form}:${index}`) === key);
-  return text(step?.task) || text(step?.command);
+  return text(step?.task) || withoutLeadingCd(text(step?.command));
 }
 
 /** "claude-bridge/claude-sonnet-5-5" -> "claude-sonnet-5-5". */

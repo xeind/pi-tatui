@@ -111,6 +111,7 @@ test("an agent's current action is the tool call with no result yet", () => {
   assert.equal(currentAction([asked("1", "read", { path: "/repo/src/auth.ts" })].join("\n")), "reading auth.ts");
   assert.equal(currentAction([asked("1", "read", { path: "a.ts" }), answered("1"), asked("2", "bash", { command: "npm  test\n  --silent" })].join("\n")), "running npm test --silent");
   assert.equal(currentAction([asked("1", "edit", { path: "/x/schema.ts" })].join("\n")), "editing schema.ts");
+  assert.equal(currentAction([asked("1", "bash", { command: "cd /repo && npm test" })].join("\n")), "running npm test");
   assert.equal(currentAction([asked("1", "web_explore", {})].join("\n")), "running web_explore");
   assert.equal(currentAction([asked("1", "read", { path: "a.ts" }), answered("1")].join("\n")), undefined, "nothing is in flight");
   assert.equal(currentAction(`{"type":"mess\n${asked("9", "read", { path: "b.ts" })}\n`), "reading b.ts", "a line cut in half is skipped");
@@ -159,6 +160,9 @@ test("each call finds the task its run gave it", () => {
   assert.equal(taskOf(tasks, "auth"), "second");
   assert.equal(taskOf(tasks, "tasks:2"), "ls -la");
   assert.equal(taskOf(tasks, "tasks:9"), "");
+  assert.equal(taskOf({ command: "cd /home/dev/work/shop && sleep 30 && gh pr checks 412" }, "x"), "sleep 30 && gh pr checks 412", "a command call's leading cd is left off");
+  assert.equal(taskOf({ tasks: [{ command: "cd ~/w; make" }] }, "tasks:0"), "make");
+  assert.equal(taskOf({ task: "cd into the repo && check it" }, "x"), "cd into the repo && check it", "an agent's task is prose and stays whole");
   assert.equal(taskOf({ chain: [{ task: "a" }, { task: "b" }] }, "chain:1"), "b");
   assert.equal(taskOf({ agent: "scout", task: "only" }, "anything"), "only");
   assert.equal(taskOf({ command: "make test" }, "x"), "make test");
