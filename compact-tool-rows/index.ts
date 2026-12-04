@@ -318,6 +318,8 @@ type LiveView = {
   tailAt: number;
   /** Drawn before the duration, at the right. */
   zone: string;
+  /** Drawn on its own line under the action. */
+  below: string;
   silent: boolean;
 };
 
@@ -346,7 +348,7 @@ function cachedTestCounts(result: ToolResult | undefined): { passed: number; fai
 }
 
 function liveView(kind: CallKind, records: CallRecord[], now: number, theme: Theme): LiveView {
-  const view: LiveView = { tail: "", tailAt: 0, zone: "", silent: false };
+  const view: LiveView = { tail: "", tailAt: 0, zone: "", below: "", silent: false };
   const active = records.filter((r) => r.status === "running");
   const zones: string[] = [];
 
@@ -395,7 +397,7 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
       const at = wirePulse(now, WIRE_CELLS);
       const pulse = transfer.action === "push" ? at : WIRE_CELLS - 1 - at;
       const wire = Array.from({ length: WIRE_CELLS }, (_, cell) => (cell === pulse ? theme.bold(theme.fg("accent", "━")) : theme.fg("border", "─"))).join("");
-      zones.push(`${theme.fg("accent", "●")}${wire}${theme.fg("dim", `○ ${transfer.remote}`)}`);
+      view.below = `${theme.fg("accent", "●")}${wire}${theme.fg("dim", `○ ${transfer.remote}`)}`;
     } else if (focus.live.lines > 0 && outputStyle() !== "none") {
       const rates = outputRates(focus.live, now, SPARK_BUCKETS, SPARK_BUCKET_MS);
       const full = Math.max(4, ...rates);
@@ -816,6 +818,10 @@ class CallView implements Component {
             : truncateToWidth(line, width, "…"),
       );
       targets.push({ kind: "group", group });
+      if (live?.below) {
+        lines.push(truncateToWidth(`${pad}${" ".repeat(WIDE_GLYPH_COLUMNS + 1)}${theme.fg("border", "└ ")}${live.below}`, width, "…"));
+        targets.push({ kind: "group", group });
+      }
 
       for (const { id, record } of members) {
         // Calls this call made itself sit under it on a rail, two cells in for each level.

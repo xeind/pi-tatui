@@ -35,6 +35,7 @@ const cases: [string, any][] = [
   ["read", { path: "/tmp/日本語/ファイル名がとても長いファイル.ts" }],
   ["edit", { path: "/tmp/🎉/auth.ts" }],
   ["grep", { pattern: "\t日本\t", path: "/tmp" }],
+  ["bash", { command: "git push upstream-日本語-remote-with-a-long-name main" }],
 ];
 const content: any[] = [];
 cases.forEach(([name, args], i) => content.push({ type: "toolCall", id: `c${i}`, name, arguments: args }, { type: "text", text: "between" }));
@@ -47,7 +48,7 @@ cases.forEach(([name, args], i) => {
   views[i] = resolve(name).renderCall(args, theme, contexts[i]);
   emit("tool_execution_start", { toolCallId: `c${i}` });
 });
-const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本"];
+const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%"];
 let bad = 0;
 let checked = 0;
 const check = (label: string) => {
