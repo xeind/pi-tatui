@@ -743,7 +743,8 @@ class CallView implements Component {
       const rest = live?.rest ?? words.rest;
       // A finished group of several calls keeps one square for each call, coloured by how long it took.
       const strip = rowOptions().strip && !running && records.length > 1 ? records.slice(-STRIP_CELLS).map((r) => heatText("■", r.durationMs, theme)).join("") : "";
-      const zone = live?.zone || strip;
+      // A running row keeps one cell for its zone, so the silent mark appears without moving the row.
+      const zone = live?.zone || strip || (live ? " " : "");
       const zoneWidth = zone ? visibleWidth(zone) + 2 : 0;
       // A failed call says how many times it has now failed this turn; its exit code is on the └ line below.
       const repeats = failed && only ? repeatFailures(only) : 1;
@@ -770,8 +771,15 @@ class CallView implements Component {
               : duration
                 ? runningTimer(duration, durationMs, theme)
                 : "";
+      // The running timer is right-aligned in a column as wide as it can grow ("60s/60s" for a 60 s timeout), so a
+      // second digit or the finish does not move what is left of it.
+      const timerColumn = Math.max(
+        timeoutSeconds !== undefined ? visibleWidth(timeoutTimer(timeoutSeconds * 1000, timeoutSeconds, theme)) : DURATION_COLUMN,
+        visibleWidth(runningTimerText),
+      );
+      const timerShown = running ? " ".repeat(timerColumn - visibleWidth(runningTimerText)) + runningTimerText : "";
       const room =
-        width - 2 * pad.length - WIDE_GLYPH_COLUMNS - 1 - VERB_COLUMN - 1 - visibleWidth(stat) - visibleWidth(failedNote) - Math.max(DURATION_COLUMN, visibleWidth(runningTimerText)) - 2 - zoneWidth;
+        width - 2 * pad.length - WIDE_GLYPH_COLUMNS - 1 - VERB_COLUMN - 1 - visibleWidth(stat) - visibleWidth(failedNote) - timerColumn - 2 - zoneWidth;
       // The newest output line follows the command. A long command gives up to TAIL_SHARE of the room to it.
       if (live && !rowOptions().tail) live.tail = "";
       const tailWanted = live?.tail ?Math.min(visibleWidth(live.tail) + TAIL_GAP.length, Math.floor(room * TAIL_SHARE)) : 0;
@@ -839,7 +847,9 @@ class CallView implements Component {
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
-      const right = awaiting ? answer : [zone, running ? runningTimerText : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join("  ");
+      const filled = awaiting ? answer : [zone, running ? timerShown : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join("  ");
+      // Reserved cells with nothing in them yet are not drawn: the line ends after its text.
+      const right = /\S/.test(filled) ? filled : "";
       const leftWidth = visibleWidth(left);
       const rightWidth = visibleWidth(right);
       const gap = Math.max(2, width - pad.length - leftWidth - rightWidth);
