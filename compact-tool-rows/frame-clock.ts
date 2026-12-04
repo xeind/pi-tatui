@@ -11,7 +11,12 @@ export const FRAME_MS = 40;
 /** Draws one frame; returns whether it wants the next one. */
 export type Frame = (now: number) => boolean;
 
-type Clock = { frames: Map<object, Frame>; timer: ReturnType<typeof setInterval> | undefined };
+type Clock = {
+  frames: Map<object, Frame>;
+  timer: ReturnType<typeof setInterval> | undefined;
+  /** Reads pi's screen mode, "regular" or "fullscreen"; unset until an extension has the TUI. */
+  readMode?: () => string | undefined;
+};
 
 const CLOCK = Symbol.for("pi-animations.frame-clock");
 const clock: Clock = ((globalThis as Record<symbol, Clock | undefined>)[CLOCK] ??= { frames: new Map(), timer: undefined });
@@ -63,6 +68,22 @@ export function runFrames(owner: object, frame: Frame): void {
 export function stopFrames(owner: object): void {
   clock.frames.delete(owner);
   stopIfIdle();
+}
+
+/** Tell the clock how to read pi's screen mode. The mode can change in a session, so it is read on each use. */
+export function setScreenModeSource(readMode: () => string | undefined): void {
+  clock.readMode = readMode;
+}
+
+/**
+ * Whether lines that are already in the transcript must not change any more. In regular mode pi
+ * writes into the terminal's own scrollback, and a change to a line above the window makes
+ * pi-tui clear the scrollback and write the whole transcript again: an animation there is a
+ * redraw of everything 25 times a second, and the terminal's scrollbar flickers. Rows that are
+ * still running stay near the bottom and may animate; an earlier turn's rows may not.
+ */
+export function historyIsStill(): boolean {
+  return clock.readMode?.() === "regular";
 }
 
 /** Whether the owner's frames are running. */

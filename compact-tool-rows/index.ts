@@ -13,7 +13,7 @@ import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendi
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, historyIsStill, runFrames, stopFrames } from "./frame-clock.ts";
 import {
   PANEL_ROWS,
   blend,
@@ -233,7 +233,7 @@ function tick(now: number): boolean {
   for (const [id, record] of calls) {
     const settling = record.settleUntil > 0 && record.settleUntil + 2 * FRAME_MS > now;
     // Two turns back too: a prompt sent before the last recede ended moves those rows on to the end.
-    const receding = record.turn < promptCount && record.turn >= promptCount - 2 && now - promptAt < RECEDE_MS + 2 * FRAME_MS;
+    const receding = !historyIsStill() && record.turn < promptCount && record.turn >= promptCount - 2 && now - promptAt < RECEDE_MS + 2 * FRAME_MS;
     if (record.status === "running" || settling || receding) move(id);
   }
   for (const [ownerId, children] of nestedCalls) {
@@ -444,7 +444,7 @@ const RECEDE_MS = 800;
 /** How far a finished group has receded: 0 in the current turn, easing to 1 over RECEDE_MS once the next prompt is sent. */
 function recedeAmount(records: CallRecord[], now: number): number {
   const behind = promptCount - Math.max(...records.map((r) => r.turn));
-  if (behind <= 0) return 0;
+  if (behind <= 0 || historyIsStill()) return 0;
   return behind > 1 ? 1 : Math.min(1, (now - promptAt) / RECEDE_MS);
 }
 

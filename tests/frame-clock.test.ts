@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRAME_MS, drawFrames, runFrames, runsFrames, stopFrames } from "../compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, drawFrames, historyIsStill, runFrames, runsFrames, setScreenModeSource, stopFrames } from "../compact-tool-rows/frame-clock.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
@@ -84,4 +84,14 @@ test("two copies of the module share one clock", async () => {
   stopFrames(a);
   copy.stopFrames(b);
   assert.equal(timers(), before);
+});
+
+test("history stays still in regular mode alone, and the mode is read on each use", () => {
+  let mode: string | undefined;
+  setScreenModeSource(() => mode);
+  assert.equal(historyIsStill(), false, "unknown mode: animate, as in fullscreen");
+  mode = "regular";
+  assert.equal(historyIsStill(), true);
+  mode = "fullscreen";
+  assert.equal(historyIsStill(), false);
 });

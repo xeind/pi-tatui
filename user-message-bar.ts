@@ -11,7 +11,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { TruncatedText, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
-import { FRAME_MS, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
   PROMPT_CLAMP_LINES,
@@ -112,8 +112,10 @@ export default function (pi: ExtensionAPI) {
     const amount = sendFadeAmount(now - (firstDrawn.get(this) ?? 0));
     const fading = amount < 1;
     const endedAt = completedAt.get(this);
-    const settle = endedAt === undefined ? 0 : endedAt === 1 ? 1 : barSettleAmount(now - endedAt);
-    const settling = endedAt !== undefined && endedAt !== 1 && settle < 1;
+    // Where history must stay still, the bar takes its resting colour from the start: it never changes after the send fade.
+    const still = historyIsStill();
+    const settle = still ? 1 : endedAt === undefined ? 0 : endedAt === 1 ? 1 : barSettleAmount(now - endedAt);
+    const settling = !still && endedAt !== undefined && endedAt !== 1 && settle < 1;
     const { accent, border, userMessageBg, userMessageText, dim } = theme.colors;
     const paletteKey = `${colorKey(accent)}|${colorKey(border)}|${colorKey(userMessageBg)}|${colorKey(userMessageText)}|${colorKey(dim)}`;
     const cached = drawn.get(lines);
@@ -239,6 +241,7 @@ export default function (pi: ExtensionAPI) {
     // Pi gives an extension its redraw function only through a widget, so this one draws nothing.
     ui?.setWidget(WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
+      setScreenModeSource(() => (tui as { mode?: string }).mode);
       return { render: () => [], invalidate: () => {} };
     });
   });
