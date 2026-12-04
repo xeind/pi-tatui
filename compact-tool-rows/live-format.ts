@@ -153,13 +153,9 @@ export function wirePulse(ms: number, cells: number): number {
   return Math.floor(((ms % WIRE_PASS_MS) / WIRE_PASS_MS) * cells);
 }
 
-/** Line lengths of the last `bars` lines of a file being written, as block cells against the longest of them. */
-export function writeProfile(content: string, bars: number): { cells: string; lines: number; bytes: number } {
-  const all = content.split("\n");
-  const lengths = all.slice(-bars).map((line) => line.length);
-  const longest = Math.max(1, ...lengths);
-  const cells = lengths.map((length) => meterCell(length, longest)).join("").padStart(bars, EIGHTHS[0]);
-  return { cells, lines: all.length, bytes: new TextEncoder().encode(content).length };
+/** The line count and size in bytes of a file being written. */
+export function writeSize(content: string): { lines: number; bytes: number } {
+  return { lines: content.split("\n").length, bytes: new TextEncoder().encode(content).length };
 }
 
 /** "512B", "3.2KB", "1.4MB". */

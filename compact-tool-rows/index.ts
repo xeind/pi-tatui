@@ -99,7 +99,7 @@ import {
   sparkCells,
   testCounts,
   wirePulse,
-  writeProfile,
+  writeSize,
 } from "./live-format.ts";
 
 // Each kind of call has its own colour, so rows scan by kind: run things, change things, look at
@@ -356,7 +356,6 @@ const RIBBON_CELLS = 10;
 const WIRE_CELLS = 8;
 const SPARK_BUCKETS = 10;
 const SPARK_BUCKET_MS = 1_000;
-const PROFILE_BARS = 6;
 
 /** The line redraws every frame, but the output changes far less often: count once for each snapshot pi sends. */
 const testCountCache = new WeakMap<ToolResult, { passed: number; failed: number }>();
@@ -384,8 +383,8 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
 
   const writing = kind === "edit" ? active.find((r) => r.toolName === "write" && typeof r.args.content === "string") : undefined;
   if (writing) {
-    const profile = writeProfile(String(writing.args.content), PROFILE_BARS);
-    zones.push(theme.fg("accent", profile.cells) + theme.fg("dim", `  ${profile.lines} lines · ${formatBytes(profile.bytes)}`));
+    const size = writeSize(String(writing.args.content));
+    zones.push(theme.fg("dim", `${size.lines} lines · ${formatBytes(size.bytes)}`));
   }
 
   if (kind === "command" && active.length > 0) {

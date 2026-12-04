@@ -13,7 +13,7 @@ import {
   sparkCells,
   testCounts,
   wirePulse,
-  writeProfile,
+  writeSize,
 } from "../compact-tool-rows/live-format.ts";
 
 test("output is recorded when the snapshot changes, and only then", () => {
@@ -95,11 +95,9 @@ test("the wire pulse crosses the wire and starts again", () => {
   assert.equal(wirePulse(1_200, 8), 0);
 });
 
-test("a file being written shows its last line lengths, its line count and its size", () => {
-  const profile = writeProfile("ab\nabcdefgh\n\nabcd", 6);
-  assert.equal(profile.cells, "▁▁▃█▁▅");
-  assert.equal(profile.lines, 4);
-  assert.equal(profile.bytes, 17);
+test("a file being written shows its line count and its size", () => {
+  assert.deepEqual(writeSize("ab\nabcdefgh\n\nabcd"), { lines: 4, bytes: 17 });
+  assert.deepEqual(writeSize("日本"), { lines: 1, bytes: 6 });
   assert.equal(formatBytes(512), "512B");
   assert.equal(formatBytes(3_277), "3.2KB");
   assert.equal(formatBytes(1_500_000), "1.4MB");
