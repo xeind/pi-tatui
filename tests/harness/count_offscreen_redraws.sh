@@ -9,11 +9,13 @@
 # The reasons come from ~/.pi/agent/pi-tui-debug.log, which every pi started with
 # PI_TUI_DEBUG_REDRAW=1 shares; the clear counts come from this run's write log alone.
 #
-# Usage: count_offscreen_redraws.sh [model]   (default claude-bridge/claude-sonnet-5-5)
+# Usage: count_offscreen_redraws.sh [model] [mode]
+#   model: default claude-bridge/claude-sonnet-5-5; mode: regular (default) or fullscreen
 # Needs: rex, pi. Costs two short model turns.
 set -eu
 
 MODEL=${1:-claude-bridge/claude-sonnet-5-5}
+MODE=${2:-regular}
 LOG="$HOME/.pi/agent/pi-tui-debug.log"
 WRITE_LOG=${TMPDIR:-/tmp}/pi-tui-write.log
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -23,7 +25,7 @@ CLEAR=$(printf '\033\\[3J')
 clears() { LC_ALL=C grep -o "$CLEAR" "$WRITE_LOG" | wc -l | tr -d ' '; }
 
 rm -f "$LOG" "$WRITE_LOG"
-BLOCK=$(rex run --focus=false --interactive -- env PI_TUI_DEBUG_REDRAW=1 PI_TUI_WRITE_LOG="$WRITE_LOG" pi --no-session --tui-mode regular --model "$MODEL")
+BLOCK=$(rex run --focus=false --interactive -- env PI_TUI_DEBUG_REDRAW=1 PI_TUI_WRITE_LOG="$WRITE_LOG" pi --no-session --tui-mode "$MODE" --model "$MODEL")
 sleep 10
 echo "after start: $(clears) scrollback clears"
 for turn in 1 2; do
