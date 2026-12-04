@@ -454,7 +454,7 @@ function nestedLine(call: NestedCall, place: number, last: boolean, outputPad: n
   const indent = " ".repeat(outputPad + WIDE_GLYPH_COLUMNS + 1 + 2 * (call.depth - 1));
   const head = `${indent}${theme.fg("border", last ? "└─" : "├─")} ${statusGlyph(running ? "running" : call.status === "failed" ? "failed" : "done", theme, place)} `;
   const room = Math.max(8, width - visibleWidth(head) - VERB_COLUMN - 1 - DURATION_COLUMN - 2 - outputPad);
-  const text = `${verb.padEnd(VERB_COLUMN)} ${truncateToWidth(summary, room, "…")}`;
+  const text = `${verb.padEnd(VERB_COLUMN)} ${truncatePlain(summary, room)}`;
   const left =
     head + (running ? runningText(text, now, theme, false) : `${theme.fg(call.status === "failed" ? "error" : VERB_COLOR[kind], verb.padEnd(VERB_COLUMN))} ${theme.fg("dim", text.slice(VERB_COLUMN + 1))}`);
   const gap = Math.max(2, width - outputPad - visibleWidth(left) - duration.length);
@@ -535,6 +535,11 @@ function cachedDetailLines(record: CallRecord, width: number, theme: Theme): Det
 }
 
 const ANSI_STYLE = /\x1b\[[0-9;:]*m/g;
+
+/** Plain text cut to `width` with "…". The shimmer and the finish sweep colour text one character at a time, so the reset truncateToWidth puts before the "…" would print as "[0m". */
+function truncatePlain(text: string, width: number): string {
+  return truncateToWidth(text, width, "…").replace(ANSI_STYLE, "");
+}
 
 /** The top border's text: it sweeps while the call runs, and an edit's counts land bright when it ends. */
 function boxTitle(record: CallRecord, theme: Theme, now: number): string {
@@ -769,7 +774,7 @@ class CallView implements Component {
       // The newest output line follows the command. A long command gives up to TAIL_SHARE of the room to it.
       if (live && !rowOptions().tail) live.tail = "";
       const tailWanted = live?.tail ?Math.min(visibleWidth(live.tail) + TAIL_GAP.length, Math.floor(room * TAIL_SHARE)) : 0;
-      const restText = truncateToWidth(rest, Math.max(8, room - tailWanted), "…");
+      const restText = truncatePlain(rest, Math.max(8, room - tailWanted));
       const tailRoom = room - visibleWidth(restText) - TAIL_GAP.length;
       const tail = live?.tail && tailRoom >= TAIL_MIN_COLUMNS ? truncateToWidth(live.tail, tailRoom, "…") : "";
       // After a long command, its last output line stays on the row as a summary.

@@ -1,4 +1,6 @@
-// Check: every line a row draws fits its width, also where the layout skips truncateToWidth.
+// Check: every line a row draws fits its width, also where the layout skips truncateToWidth,
+// and no style code is broken into visible text (a shimmer or sweep that colours a truncated
+// line one character at a time once printed the "[0m" of truncateToWidth's reset).
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_row_widths.ts
 import assert from "node:assert/strict";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -50,12 +52,18 @@ cases.forEach(([name, args], i) => {
 });
 const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%"];
 let bad = 0;
+let broken = 0;
 let checked = 0;
 const check = (label: string) => {
   for (let w = 8; w <= 160; w++) {
     views.forEach((v, i) => {
       for (const line of v.render(w)) {
         checked++;
+        const leftover = line.replace(/\x1b\[[0-9;:]*m/g, "").replace(/\x1b\]8;;[^\x07]*\x07/g, "");
+        if (leftover.includes("\x1b")) {
+          broken++;
+          if (broken <= 4) console.log(`${label} case ${i} width ${w}: broken style code: ${JSON.stringify(leftover)}`);
+        }
         const vw = visibleWidth(line);
         if (vw > w) {
           bad++;
@@ -73,6 +81,7 @@ cases.forEach(([name], i) => resolve(name).renderResult({ content: [{ type: "tex
 check("landing");
 await new Promise((d) => setTimeout(d, 1000));
 check("settled");
+assert.equal(broken, 0, `${broken} of ${checked} lines hold a broken style code (${mode})`);
 assert.equal(bad, 0, `${bad} of ${checked} lines are wider than their width (${mode})`);
 console.log(`ok · ${checked} lines at widths 8-160, none wider than its width (${mode})`);
 process.exit(0);
