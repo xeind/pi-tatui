@@ -3,7 +3,7 @@
 import type { ExtensionContext, Theme, ThemeBg, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { colorToOklch, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { TuiAltScreen, colorToOklch, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
 import {
@@ -525,14 +525,46 @@ export function hoverLine(view: object, line: number | undefined, redraw: () => 
   redraw();
 }
 
+function clearHoverOnPointerReport(data: string): void {
+  if (hovered && (data.startsWith("\x1b[<") || data === FOCUS_OUT)) clearHoverAfter(0);
+}
+
+// Fullscreen pi handles mouse reports in an input listener it adds before any extension's, and
+// consumes them, so ui.onTerminalInput never sees one there and the highlight outlived the
+// pointer by HOVER_IDLE_MS. Its input handler sees every report first, so watch that instead.
+// Patching the prototype covers the TUI pi builds on a switch to fullscreen; the hook lives on
+// the prototype under a global symbol so a reloaded extension replaces it instead of stacking.
+const FULLSCREEN_INPUT_HOOK = Symbol.for("pi-display.fullscreen-input-hook");
+type HookedInput = {
+  handleTerminalInput(data: string): void;
+  [FULLSCREEN_INPUT_HOOK]?: (data: string) => void;
+};
+
+function watchFullscreenInput(onInput: (data: string) => void): () => void {
+  const proto = TuiAltScreen.prototype as unknown as HookedInput;
+  if (!Object.hasOwn(proto, FULLSCREEN_INPUT_HOOK)) {
+    const original = proto.handleTerminalInput;
+    proto.handleTerminalInput = function (this: HookedInput, data: string) {
+      proto[FULLSCREEN_INPUT_HOOK]?.(data);
+      return original.call(this, data);
+    };
+  }
+  proto[FULLSCREEN_INPUT_HOOK] = onInput;
+  return () => {
+    if (proto[FULLSCREEN_INPUT_HOOK] === onInput) proto[FULLSCREEN_INPUT_HOOK] = undefined;
+  };
+}
+
 /** Clear the highlight when the pointer moves off every view. Returns the unsubscribe function. */
 export function watchPointer(ui: ExtensionContext["ui"]): () => void {
   const stop = ui.onTerminalInput((data) => {
-    if (hovered && (data.startsWith("\x1b[<") || data === FOCUS_OUT)) clearHoverAfter(0);
+    clearHoverOnPointerReport(data);
     return undefined;
   });
+  const stopFullscreen = watchFullscreenInput(clearHoverOnPointerReport);
   return () => {
     stop();
+    stopFullscreen();
     clearTimeout(leaveCheck);
     leaveCheck = undefined;
     hovered = undefined;
