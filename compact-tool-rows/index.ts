@@ -898,7 +898,8 @@ class CallView implements Component {
             targets.push({ kind: "row", id });
           }
         }
-        if (step.open === id) panel(id, record);
+        // While pi asks to approve this call, its prompt shows the whole command: the panel would repeat it.
+        if (step.open === id && id !== awaitingId) panel(id, record);
       }
     }
     if (hover !== undefined && targets[hover] && targets[hover].kind !== "panel") {
