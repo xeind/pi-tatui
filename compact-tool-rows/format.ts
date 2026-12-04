@@ -86,6 +86,27 @@ export function commandSummary(command: string): string {
 }
 
 
+/**
+ * A path cut to `width` cells, measured by `cells`, keeping its end: "…/animation-demos/README.md", then
+ * "…/README.md", then the name alone. Only a name wider than the room is cut at its end.
+ */
+export function fitPath(path: string, width: number, cells: (text: string) => number): string {
+  if (cells(path) <= width) return path;
+  const parts = path.split("/");
+  for (let from = 1; from < parts.length; from++) {
+    const tail = `…/${parts.slice(from).join("/")}`;
+    if (cells(tail) <= width) return tail;
+  }
+  const name = parts[parts.length - 1];
+  if (cells(name) <= width) return name;
+  let cut = "";
+  for (const char of name) {
+    if (cells(`${cut}${char}…`) > width) break;
+    cut += char;
+  }
+  return `${cut}…`;
+}
+
 /** "~/x" for paths under home, "x" for paths under cwd. */
 export function shortPath(path: string, cwd: string, home: string): string {
   if (cwd && path.startsWith(`${cwd}/`)) return path.slice(cwd.length + 1);

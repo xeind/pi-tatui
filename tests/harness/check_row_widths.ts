@@ -54,7 +54,13 @@ const outputs = ["日本語の出力行です日本語の出力行です日本�
 let bad = 0;
 let broken = 0;
 let checked = 0;
+// PRINT_WIDTH=40 prints every row at that width, style codes stripped, to read the layout there.
+const printWidth = Number(process.env.PRINT_WIDTH ?? 0);
 const check = (label: string) => {
+  if (printWidth) {
+    console.log(`--- ${label} at ${printWidth} columns`);
+    views.forEach((v) => v.render(printWidth).forEach((line: string) => console.log(`|${line.replace(/\x1b\[[0-9;:]*m/g, "")}|`)));
+  }
   for (let w = 8; w <= 160; w++) {
     views.forEach((v, i) => {
       for (const line of v.render(w)) {

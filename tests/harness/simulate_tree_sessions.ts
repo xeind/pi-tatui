@@ -131,7 +131,7 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   // A phone: the header keeps its count and time, and each agent's time is whole at the right edge.
   const phone = view.render(45).map(strip);
   assert.match(phone[0], new RegExp(String.raw`… +1 asking · 2\/5 done · ${time}$`), "the header's call text gives way to the count and the time");
-  assert.match(phone[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\..* ${time}$`), "a narrow row ends in its whole duration");
+  assert.match(phone[3], new RegExp(String.raw`^ ├─ [⠀-⣿] delegate  Task 2\..* ${time}$`), "a narrow row has a one-cell spinner, not the wave, and ends in its whole duration");
   assert.doesNotMatch(phone[3], /calls/, "a narrow row drops the call count");
   // The rest of this case covers the drawings that settings switch on: the spinner, the heartbeat cell, the shared row.
   applyTreeSettings({ ...DEFAULT_TREE_SETTINGS, foldFinished: true, glyph: "spinner", heartbeat: "cell" });

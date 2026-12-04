@@ -6,6 +6,7 @@ import {
   commandLine,
   commandSummary,
   describeCommand,
+  fitPath,
   withoutLeadingCd,
   diffCounts,
   durationHeat,
@@ -202,6 +203,17 @@ test("a command reads as what it does: a verb and the one thing that names it", 
   assert.equal(marked(`date '+%T'; git log -1 2>&1 | head`), "[command:date] [string:'+%T'][operator:;] [command:git] log [flag:-1] [operator:2>&1] [operator:|] [command:head]");
   assert.equal(marked(`FOO=1 make "all targets"`), "FOO=1 [command:make] [string:\"all targets\"]");
   assert.equal(VERB_COLUMN, 6, "commit and branch fit the verb column");
+});
+
+test("a path too long for its row keeps its file name: the folders go first", () => {
+  const cells = (text: string) => [...text].length;
+  const path = "lab/animation-demos/README.md";
+  assert.equal(fitPath(path, 40, cells), path, "a path that fits stays whole");
+  assert.equal(fitPath(path, 27, cells), "…/animation-demos/README.md");
+  assert.equal(fitPath(path, 20, cells), "…/README.md");
+  assert.equal(fitPath(path, 10, cells), "README.md", "the name alone, when …/ does not fit beside it");
+  assert.equal(fitPath(path, 8, cells), "README.…", "too narrow for the name: the name is cut at its end");
+  assert.equal(fitPath("src/auth.ts:10-40", 13, cells), "auth.ts:10-40", "a range stays with its file");
 });
 
 test("a leading cd is left off the shown command; the command it runs stays", () => {

@@ -355,7 +355,8 @@ function rail(last: boolean, arm: Color, above: Color | undefined, theme: Theme)
 const WAVE_CELLS = 4;
 
 /** A one-cell marker in the marker column: padded to the wave's width when working agents draw waves. */
-const marker = (glyph: string): string => (treeSettings.glyph === "wave" ? glyph + " ".repeat(WAVE_CELLS - 1) : glyph);
+/** A glyph padded to the wave's width when rows draw waves, so every agent's text starts in one column. */
+const marker = (glyph: string, wave = treeSettings.glyph === "wave"): string => (wave ? glyph + " ".repeat(WAVE_CELLS - 1) : glyph);
 
 /**
  * A working agent's wave. Its shape is the agent's own, by its place in the tree, so agents side
@@ -460,10 +461,12 @@ function agentRow(
   // A narrow pane (a phone, a small split) drops the call count and sets the duration close, so the
   // time is never cut off and the task keeps some room.
   const narrow = width < NARROW_WIDTH;
+  // A narrow pane (a phone) draws a working agent with a one-cell spinner, not the four-cell wave: its task gets the room.
+  const wave = treeSettings.glyph === "wave" && !narrow;
   const noteColumn = narrow ? 0 : NOTE_COLUMN;
   const durationText = formatDuration(ran);
   const durationColumn = narrow ? visibleWidth(durationText) : DURATION_COLUMN;
-  const fixed = 2 * record.outputPad + 5 + AGENT_COLUMN + 2 + noteColumn + durationColumn + visibleWidth(beat) + (pill ? ASKING_PILL.length - 1 : treeSettings.glyph === "wave" ? WAVE_CELLS - 1 : 0);
+  const fixed = 2 * record.outputPad + 5 + AGENT_COLUMN + 2 + noteColumn + durationColumn + visibleWidth(beat) + (pill ? ASKING_PILL.length - 1 : wave ? WAVE_CELLS - 1 : 0);
   // A working agent's row says what it does now, when that is known; a queued one says what it waits
   // for; an asking one gives its question, or points to the line under the pill that does.
   const said =
@@ -497,13 +500,13 @@ function agentRow(
         bold: true,
       })
     : state === "queued"
-      ? marker(theme.style("○", { fg: blend(theme.colors.border, theme.colors.dim, breath(now, QUEUED_BREATH_MS), "srgb") }))
-      : state === "working" && treeSettings.glyph === "wave"
+      ? marker(theme.style("○", { fg: blend(theme.colors.border, theme.colors.dim, breath(now, QUEUED_BREATH_MS), "srgb") }), wave)
+      : state === "working" && wave
         ? agentWave(place, seen, theme, now)
         : // Each agent's glyph moves in its own way, by its place in the tree, so agents working side by side are told apart.
-          marker(statusGlyph(AGENT_STATUS[state], theme, place));
+          marker(statusGlyph(AGENT_STATUS[state], theme, place), wave);
   // A failed or asking agent says so by its glyph and colour too, so the note can go when there is no room.
-  const noteText = narrow ? "" : truncateToWidth(note, NOTE_COLUMN, "…").padStart(NOTE_COLUMN);
+  const noteText = narrow ? "" : truncatePlain(note, NOTE_COLUMN).padStart(NOTE_COLUMN);
   // The call count lands bright each time it is seen to rise.
   const counted = state === "working" && seen?.pulse.countChangedAt !== undefined ? settleLevel(now - seen.pulse.countChangedAt, LANDING_MS) : 0;
   const line =
@@ -611,7 +614,7 @@ class TreeView implements Component {
           // While other agents still run, the finished ones share this row. A click lists them again.
           const arm = armColor("done", 0, theme, now);
           const text = `${row.count} agents done`;
-          lines.push(truncateToWidth(`${pad}${rail(last, arm, above, theme)} ${marker(statusGlyph("done", theme))} ${theme.fg("dim", text)} ${theme.fg("border", "· click to expand")}`, width, "…"));
+          lines.push(truncateToWidth(`${pad}${rail(last, arm, above, theme)} ${marker(statusGlyph("done", theme), treeSettings.glyph === "wave" && width >= NARROW_WIDTH)} ${theme.fg("dim", text)} ${theme.fg("border", "· click to expand")}`, width, "…"));
           targets.push({ kind: "finished" });
           above = arm;
           return;

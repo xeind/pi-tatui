@@ -66,6 +66,7 @@ import {
   callColumns,
   commandLine,
   describeCommand,
+  fitPath,
   diffCounts,
   type DiffCounts,
   errorSummary,
@@ -169,6 +170,10 @@ const NAME_COLUMN = 7;
 const ROW_INDENT = 2;
 /** Durations end at the right edge, so they line up from one line to the next. */
 const DURATION_COLUMN = 7;
+/** Below this width a row closes its gaps and drops reserved cells (agy's samples use the same cut). */
+const NARROW_ROW_WIDTH = 56;
+/** The least room a command keeps after its verb; the zone gives way first. */
+const MIN_REST_COLUMNS = 8;
 /** The usual-duration bar is left out of a pane narrower than this: it takes about 30 columns. */
 const USUAL_MIN_WIDTH = 90;
 
@@ -754,9 +759,11 @@ class CallView implements Component {
       const rest = awaiting && only?.toolName === "bash" ? commandLine(String(only.args.command ?? "")) : (live?.rest ?? words.rest);
       // A finished group of several calls keeps one square for each call, coloured by how long it took.
       const strip = rowOptions().strip && !running && records.length > 1 ? records.slice(-STRIP_CELLS).map((r) => heatText("■", r.durationMs, theme)).join("") : "";
+      // A narrow pane (a phone) spends its cells on the command: one-cell gaps, and no reserved cells.
+      const narrow = width < NARROW_ROW_WIDTH;
+      const sep = narrow ? 1 : 2;
       // A running row keeps one cell for its zone, so the silent mark appears without moving the row.
-      const zone = live?.zone || strip || (live ? " " : "");
-      const zoneWidth = zone ? visibleWidth(zone) + 2 : 0;
+      let zone = live?.zone || strip || (live && !narrow ? " " : "");
       // A failed call says how many times it has now failed this turn; its exit code is on the └ line below.
       const repeats = failed && only ? repeatFailures(only) : 1;
       const failedNote = failed
@@ -784,17 +791,21 @@ class CallView implements Component {
                 : "";
       // The running timer is right-aligned in a column as wide as it can grow ("60s/60s" for a 60 s timeout), so a
       // second digit or the finish does not move what is left of it.
-      const timerColumn = Math.max(
-        timeoutSeconds !== undefined ? visibleWidth(timeoutTimer(timeoutSeconds * 1000, timeoutSeconds, theme)) : DURATION_COLUMN,
-        visibleWidth(runningTimerText),
-      );
+      const timerColumn = narrow
+        ? visibleWidth(running ? runningTimerText : duration)
+        : Math.max(timeoutSeconds !== undefined ? visibleWidth(timeoutTimer(timeoutSeconds * 1000, timeoutSeconds, theme)) : DURATION_COLUMN, visibleWidth(runningTimerText));
       const timerShown = running ? " ".repeat(timerColumn - visibleWidth(runningTimerText)) + runningTimerText : "";
-      const room =
-        width - 2 * pad.length - WIDE_GLYPH_COLUMNS - 1 - VERB_COLUMN - 1 - visibleWidth(stat) - visibleWidth(failedNote) - timerColumn - 2 - zoneWidth;
+      const roomBeforeZone =
+        width - 2 * pad.length - WIDE_GLYPH_COLUMNS - 1 - VERB_COLUMN - 1 - visibleWidth(stat) - visibleWidth(failedNote) - timerColumn - sep;
+      // The zone goes before the command would fall under its least room; the timer always keeps its place.
+      if (zone && roomBeforeZone - visibleWidth(zone) - sep < MIN_REST_COLUMNS) zone = "";
+      const room = roomBeforeZone - (zone ? visibleWidth(zone) + sep : 0);
       // The newest output line follows the command. A long command gives up to TAIL_SHARE of the room to it.
       if (live && !rowOptions().tail) live.tail = "";
       const tailWanted = live?.tail ?Math.min(visibleWidth(live.tail) + TAIL_GAP.length, Math.floor(room * TAIL_SHARE)) : 0;
-      const restText = truncatePlain(rest, Math.max(8, room - tailWanted));
+      // One file's row keeps the file name when it is cut: "…/README.md", not "lab/animation-demos/RE…".
+      const onePath = only && (group.kind === "file" || group.kind === "edit") && !live?.rest;
+      const restText = onePath ? fitPath(rest, Math.max(8, room - tailWanted), visibleWidth) : truncatePlain(rest, Math.max(8, room - tailWanted));
       const tailRoom = room - visibleWidth(restText) - TAIL_GAP.length;
       const tail = live?.tail && tailRoom >= TAIL_MIN_COLUMNS ? truncateToWidth(live.tail, tailRoom, "…") : "";
       // After a long command, its last output line stays on the row as a summary.
@@ -862,12 +873,12 @@ class CallView implements Component {
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
-      const filled = awaiting ? answer : [zone, running ? timerShown : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join("  ");
+      const filled = awaiting ? answer : [zone, running ? timerShown : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join(" ".repeat(sep));
       // Reserved cells with nothing in them yet are not drawn: the line ends after its text.
       const right = /\S/.test(filled) ? filled : "";
       const leftWidth = visibleWidth(left);
       const rightWidth = visibleWidth(right);
-      const gap = Math.max(2, width - pad.length - leftWidth - rightWidth);
+      const gap = Math.max(sep, width - pad.length - leftWidth - rightWidth);
       const line = right ? `${left}${" ".repeat(gap)}${right}` : left;
       // The layout knows the line's width, so a line that fits skips the character-by-character truncation.
       const fits = (right ? leftWidth + gap + rightWidth : leftWidth) <= width;
