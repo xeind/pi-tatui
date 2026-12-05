@@ -1,10 +1,7 @@
 // Braille waves that tell live things apart: each agent or process keeps one shape while it runs,
 // so the shape says which one it is. Pure: drawing code adds the colour, which says the state.
 
-/** The dots of a braille cell by column, top to bottom. */
-const LEFT_DOTS = [0x01, 0x02, 0x04, 0x40];
-const RIGHT_DOTS = [0x08, 0x10, 0x20, 0x80];
-const BRAILLE_BASE = 0x2800;
+import { brailleGlyphs } from "./braille-dots.ts";
 
 /** Radians a wave advances in a second. */
 const WAVE_SPEED = 5;
@@ -70,19 +67,14 @@ export function waveGlyphs(shape: number, cells: number, now: number, reverse = 
   const { rows } = WAVE_SHAPES[waveShape(shape)];
   const phase = (now / 1000) * WAVE_SPEED;
   const cols = cells * 2;
-  return Array.from({ length: cells }, (_, cell) => {
-    const c0 = reverse ? cols - 1 - cell * 2 : cell * 2;
-    const c1 = reverse ? cols - 1 - (cell * 2 + 1) : cell * 2 + 1;
-    const left = rows(c0, phase, cols);
-    const right = rows(c1, phase, cols);
-    const bits = left.reduce((sum, row) => sum | LEFT_DOTS[row], 0) | right.reduce((sum, row) => sum | RIGHT_DOTS[row], 0);
-    return { glyph: String.fromCodePoint(BRAILLE_BASE | bits), crest: (3 - Math.min(...left, ...right)) / 3 };
-  });
+  const lit = Array.from({ length: cols }, (_, column) => rows(reverse ? cols - 1 - column : column, phase, cols));
+  const glyphs = brailleGlyphs(lit.map((rowsLit) => rowsLit.reduce((mask, row) => mask | (1 << row), 0)));
+  return glyphs.map((glyph, cell) => ({ glyph, crest: (3 - Math.min(...lit[2 * cell], ...lit[2 * cell + 1])) / 3 }));
 }
 
 /** A wave that has gone quiet: a floor of dots, the same for every shape. */
 export function flatWave(cells: number): string {
-  return String.fromCodePoint(BRAILLE_BASE | LEFT_DOTS[3] | RIGHT_DOTS[3]).repeat(cells);
+  return brailleGlyphs(new Array(cells * 2).fill(0b1000)).join("");
 }
 
 /** After this long with no activity seen, a wave lies flat. */

@@ -109,6 +109,7 @@ import {
   writeSize,
 } from "./live-format.ts";
 import { classifyGitCommand, parseGitOutcome } from "./git-diagram-format.ts";
+import { loadBrailleCanvas } from "./braille-dots.ts";
 import { rowWave } from "./wave-format.ts";
 import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "./git-diagram.ts";
 
@@ -1090,6 +1091,8 @@ function rebuild(ctx: ExtensionContext): void {
 }
 
 export default function (pi: ExtensionAPI) {
+  // Waves draw through tui's braille canvas once it loads; until then, and if it cannot, by hand.
+  void loadBrailleCanvas();
   registerSubagentTree(pi);
   registerPlanSteps(pi);
   registerThinkingLine(pi);

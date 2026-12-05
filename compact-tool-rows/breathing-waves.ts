@@ -3,6 +3,8 @@
 // and timing. Pure: a wave is `draw(t, n)`, for each of `n` dot columns a mask of the rows lit at
 // `t` seconds (bit 0 the top row, bit 3 the bottom). Two dot columns make one braille cell.
 
+import { brailleGlyphs } from "./braille-dots.ts";
+
 export type BreathingWave = {
   name: string;
   /** Seconds of the main beat. */
@@ -12,8 +14,6 @@ export type BreathingWave = {
   draw: (t: number, n: number) => number[];
 };
 
-const LEFT_DOTS = [0x01, 0x02, 0x04, 0x40];
-const RIGHT_DOTS = [0x08, 0x10, 0x20, 0x80];
 
 const frac = (x: number): number => x - Math.floor(x);
 const near = (x: number): number => Math.floor(x + 0.5);
@@ -223,14 +223,9 @@ export function waveOffset(wave: BreathingWave, place: number): number {
 /** `cells` braille cells of `wave` at `t` seconds. `crest` is how high the cell reaches, 0 to 1, for its colour. */
 export function breathingGlyphs(wave: BreathingWave, t: number, cells: number): { glyph: string; crest: number }[] {
   const cols = columnsAt(wave, t, cells);
-  return Array.from({ length: cells }, (_, i) => {
-    const left = cols[2 * i];
-    const right = cols[2 * i + 1];
-    let bits = 0;
-    for (let r = 0; r < 4; r++) bits |= (left & bit(r) ? LEFT_DOTS[r] : 0) | (right & bit(r) ? RIGHT_DOTS[r] : 0);
-    const lit = left | right;
+  return brailleGlyphs(cols).map((glyph, i) => {
+    const lit = cols[2 * i] | cols[2 * i + 1];
     // The lowest set bit is the top lit row.
-    const crest = lit ? (3 - Math.log2(lit & -lit)) / 3 : 0;
-    return { glyph: String.fromCodePoint(0x2800 | bits), crest };
+    return { glyph, crest: lit ? (3 - Math.log2(lit & -lit)) / 3 : 0 };
   });
 }

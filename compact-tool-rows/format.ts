@@ -1,4 +1,5 @@
 // Pure text and grouping logic for compact-tool-rows. No pi runtime imports, so node:test can load it.
+import { brailleGlyphs } from "./braille-dots.ts";
 import { COMMAND_VERBS, withoutLeadingCd } from "./command-format.ts";
 import { PLAN_TOOL } from "./plan-format.ts";
 
@@ -183,11 +184,8 @@ export function waveCells(
 ): { glyph: string; crest: number }[] {
   const phase = (ms / periodMs) * 2 * Math.PI;
   const height = (column: number) => (Math.sin(phase - column * columnLag) + 1) / 2;
-  return Array.from({ length: cells }, (_, cell) => {
-    const [left, right] = [height(2 * cell), height(2 * cell + 1)];
-    const glyph = String.fromCodePoint(0x2800 + WAVE_LEFT[3 - Math.round(left * 3)] + WAVE_RIGHT[3 - Math.round(right * 3)]);
-    return { glyph, crest: Math.max(left, right) };
-  });
+  const heights = Array.from({ length: cells * 2 }, (_, column) => height(column));
+  return brailleGlyphs(heights.map((h) => 1 << (3 - Math.round(h * 3)))).map((glyph, cell) => ({ glyph, crest: Math.max(heights[2 * cell], heights[2 * cell + 1]) }));
 }
 
 const ORBIT = [0x01, 0x08, 0x10, 0x20, 0x80, 0x40, 0x04, 0x02];
