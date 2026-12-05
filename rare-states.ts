@@ -2,10 +2,12 @@
 //   #15 Unified retry and backoff row + #3 Retry attempt slots (rare.retry: "row" | "slots")
 //   #16 Inline model and thinking divider (model_select, thinking_level_select)
 //   #17 Session tree branch marker (session_tree)
-//   #4 Honest context compaction fold (session_before_compact -> session_compact)
+//   #4 Honest context compaction fold (session_before_compact -> session_compact): a notice while it
+//      runs; once done, pi's collapsed compaction message is drawn as one line that folds in, then holds still
 //   #14 Compaction failed notice (session_compact_failed)
 import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { CompactionSummaryMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
@@ -13,12 +15,13 @@ import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme } from "./compact-t
 import { SETTLE_STEPS, formatDuration, runningGlyph, settleLevel } from "./compact-tool-rows/format.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
+  COMPACTION_FOLD_MS,
   DEFAULT_RARE_SETTINGS,
-  ROLL_DURATION_MS,
   type RareSettings,
   WIPE_DURATION_MS,
   brailleWipeCells,
   compactionFoldStrip,
+  compactionLine,
   dividerRule,
   formatAttempt,
   formatTokens,
@@ -26,10 +29,14 @@ import {
   parseRareSettings,
   parseRetryAfterMs,
   retrySlots,
-  rolledNumber,
 } from "./compact-tool-rows/rare-format.ts";
 
 const WIDGET = "rare-states";
+const FOLD_WIDGET = "rare-states-fold";
+/** Pi's own render of a compaction message, kept on its prototype so a reload wraps it once. */
+const COMPACTION_ORIGINAL = Symbol.for("rare-states:compaction-render");
+/** Pi's own mouse handler of a compaction message, kept the same way. */
+const COMPACTION_MOUSE_ORIGINAL = Symbol.for("rare-states:compaction-mouse");
 const NOTICE_SETTLE_MS = 300;
 const NOTICE_HOLD_MS = 5_000;
 
@@ -37,7 +44,6 @@ type RareState =
   | { kind: "none" }
   | { kind: "retry"; status: number; attempt: number; maxRetries: number | undefined; retryAt: number | undefined; since: number }
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
-  | { kind: "compacted"; tokensBefore: number | undefined; tokensAfter: number | undefined; durationMs: number; since: number }
   | { kind: "compaction-failed"; detail: string; since: number }
   | { kind: "model-divider"; label: string; since: number }
   | { kind: "branch-marker"; label: string; since: number };
@@ -74,6 +80,49 @@ export default function (pi: ExtensionAPI) {
   let currentModel = "";
   let currentThinking = "";
   let retryAttempt = 0;
+  const foldOwner = {};
+  let redraw: (() => void) | undefined;
+  /** The after count and end time of each compaction this pi process saw, by its before count. */
+  const compactions = new Map<number, { tokensAfter: number | undefined; at: number }>();
+
+  // Pi draws a collapsed compaction as a padded box ("[compaction] Compacted from 42k tokens") and has
+  // no hook for it, so its render is wrapped: collapsed, it is one line, "─── ✓ 42k → 11k tok ───",
+  // whose sides close in from the edges for COMPACTION_FOLD_MS after the compaction, then hold still.
+  // Expanded (ctrl+o), pi draws the summary as before.
+  type CompactionView = { expanded?: boolean; message?: { tokensBefore?: number } };
+  type Render = (this: CompactionView, width: number) => string[];
+  const compactionPrototype = CompactionSummaryMessageComponent?.prototype as unknown as Record<PropertyKey, unknown> | undefined;
+  const compactionOriginal = (compactionPrototype?.[COMPACTION_ORIGINAL] ?? compactionPrototype?.render) as Render | undefined;
+  const compactionWrapper: Render = function (width) {
+    const rawTheme = ui?.theme;
+    if (!rawTheme || this.expanded || !compactionOriginal) return (compactionOriginal as Render).call(this, width);
+    const theme = rowTheme(rawTheme);
+    const before = this.message?.tokensBefore;
+    const seen = before !== undefined ? compactions.get(before) : undefined;
+    const { label, side } = compactionLine(before, seen?.tokensAfter, seen ? Date.now() - seen.at : Infinity, width);
+    const [mark, ...rest] = [...label];
+    const rule = theme.fg("border", "─".repeat(side));
+    const lead = " ".repeat(Math.max(0, Math.floor((width - 2 * side - label.length - 2) / 2)));
+    return [truncateToWidth(`${lead}${rule} ${theme.fg("success", mark)}${theme.fg("dim", rest.join(""))} ${rule}`, width, "…")];
+  };
+  if (compactionPrototype && compactionOriginal) {
+    compactionPrototype[COMPACTION_ORIGINAL] = compactionOriginal;
+    compactionPrototype.render = compactionWrapper;
+  }
+  // Pi's box opens on a click through a child laid out under its padding; the one line has no such child,
+  // so while it is collapsed a left click on it opens the summary here, as pi's own click does.
+  type MouseEvent = { type?: string; button?: string };
+  type HandleMouse = (this: CompactionView & { setExpanded?: (expanded: boolean) => void }, event: MouseEvent) => unknown;
+  const mouseOriginal = (compactionPrototype?.[COMPACTION_MOUSE_ORIGINAL] ?? compactionPrototype?.handleMouse) as HandleMouse | undefined;
+  const mouseWrapper: HandleMouse = function (event) {
+    if (this.expanded || !ui?.theme || event.type !== "click" || event.button !== "left") return mouseOriginal?.call(this, event);
+    this.setExpanded?.(true);
+    return { handled: true };
+  };
+  if (compactionPrototype && mouseOriginal) {
+    compactionPrototype[COMPACTION_MOUSE_ORIGINAL] = mouseOriginal;
+    compactionPrototype.handleMouse = mouseWrapper;
+  }
 
   const clearDismiss = () => {
     clearTimeout(dismissTimer);
@@ -129,32 +178,12 @@ export default function (pi: ExtensionAPI) {
     }
 
     if (state.kind === "compacting") {
-      const strip = compactionFoldStrip(since, false);
+      const strip = compactionFoldStrip(since);
       const before = formatTokens(state.tokensBefore);
       const tail = [before ? `${before} tokens` : "", formatDuration(since)].filter(Boolean).join(" · ");
       return [
         truncateToWidth(
           ` ${theme.fg("accent", runningGlyph(now, 0))} ${theme.fg("text", "Compacting")}  ${theme.fg("accent", strip)}  ${theme.fg("dim", tail)}`,
-          width,
-          "…",
-        ),
-      ];
-    }
-
-    if (state.kind === "compacted") {
-      const strip = compactionFoldStrip(since, true);
-      const before = formatTokens(state.tokensBefore);
-      // 0 Change #13 (Number rolls to its new value): roll token count from before -> after over 360 ms ease-out.
-      const shownAfter =
-        state.tokensBefore !== undefined && state.tokensAfter !== undefined
-          ? rolledNumber(state.tokensBefore, state.tokensAfter, since)
-          : state.tokensAfter;
-      const after = formatTokens(shownAfter);
-      const size = before && after ? `${after} / ${before}` : before ? `from ${before}` : "";
-      const col = glow > 0 ? blend(theme.colors.success, emphasisColor(theme), glow) : theme.colors.success;
-      return [
-        truncateToWidth(
-          ` ${theme.style("✓", { fg: col, bold: glow > 0.3 })} ${theme.fg("accent", "Compacted")}  ${theme.fg("dim", strip)}  ${theme.fg("text", size)} ${theme.fg("dim", `· ${formatDuration(state.durationMs)}`)}`,
           width,
           "…",
         ),
@@ -213,7 +242,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     // G2: auto-dismiss uses one setTimeout; frames stop once the notice's animation finishes (~400 ms).
-    if (state.kind === "compacted" || state.kind === "model-divider" || state.kind === "branch-marker") {
+    if (state.kind === "model-divider" || state.kind === "branch-marker") {
       const waitMs = Math.max(0, NOTICE_HOLD_MS - (Date.now() - state.since));
       dismissTimer = setTimeout(() => {
         dismissTimer = undefined;
@@ -222,13 +251,11 @@ export default function (pi: ExtensionAPI) {
       }, waitMs);
     }
     const animMs =
-      state.kind === "compacted"
-        ? ROLL_DURATION_MS + FRAME_MS
-        : state.kind === "model-divider" || state.kind === "branch-marker"
-          ? WIPE_DURATION_MS + FRAME_MS
-          : state.kind === "compaction-failed"
-            ? NOTICE_SETTLE_MS + FRAME_MS
-            : Infinity;
+      state.kind === "model-divider" || state.kind === "branch-marker"
+        ? WIPE_DURATION_MS + FRAME_MS
+        : state.kind === "compaction-failed"
+          ? NOTICE_SETTLE_MS + FRAME_MS
+          : Infinity;
     runFrames(owner, (now) => {
       requestRender?.();
       if (state.kind === "none") return false;
@@ -243,6 +270,11 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
+    // Pi gives an extension its redraw function only through a widget, so this one draws nothing.
+    ui?.setWidget(FOLD_WIDGET, (tui) => {
+      redraw = () => tui.requestRender();
+      return { render: () => [], invalidate: () => {} };
+    });
     maxRetries = readMaxRetries();
     loadRareSettings();
     retryAttempt = 0;
@@ -253,6 +285,18 @@ export default function (pi: ExtensionAPI) {
   });
   pi.on("session_shutdown", () => {
     stopFrames(owner);
+    stopFrames(foldOwner);
+    ui?.setWidget(FOLD_WIDGET, undefined);
+    redraw = undefined;
+    // After a reload the newer instance's wrapper is in place; leave it.
+    if (compactionPrototype && compactionPrototype.render === compactionWrapper) {
+      compactionPrototype.render = compactionPrototype[COMPACTION_ORIGINAL];
+      delete compactionPrototype[COMPACTION_ORIGINAL];
+    }
+    if (compactionPrototype && compactionPrototype.handleMouse === mouseWrapper) {
+      compactionPrototype.handleMouse = compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
+      delete compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
+    }
     clearDismiss();
     state = { kind: "none" };
     activeCompaction = undefined;
@@ -262,7 +306,7 @@ export default function (pi: ExtensionAPI) {
     requestRender = undefined;
   });
   pi.on("input", () => {
-    if (state.kind === "compaction-failed" || state.kind === "compacted" || state.kind === "model-divider" || state.kind === "branch-marker") {
+    if (state.kind === "compaction-failed" || state.kind === "model-divider" || state.kind === "branch-marker") {
       setState(activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" });
     }
   });
@@ -299,17 +343,18 @@ export default function (pi: ExtensionAPI) {
     };
     setState({ kind: "compacting", ...activeCompaction });
   });
-  pi.on("session_compact", (_event, ctx) => {
-    const tokensBefore = activeCompaction?.tokensBefore;
-    const durationMs = activeCompaction ? Date.now() - activeCompaction.since : 0;
+  pi.on("session_compact", (event, ctx) => {
+    // The transcript's compaction line says what happened; the notice above the editor goes.
+    const entry = (event as { compactionEntry?: { tokensBefore?: number } }).compactionEntry;
+    const tokensBefore = entry?.tokensBefore ?? activeCompaction?.tokensBefore;
     activeCompaction = undefined;
     const usage = (ctx as { getContextUsage?: () => { tokens?: number } | undefined }).getContextUsage?.();
-    setState({
-      kind: "compacted",
-      tokensBefore,
-      tokensAfter: usage?.tokens,
-      durationMs,
-      since: Date.now(),
+    const at = Date.now();
+    if (tokensBefore !== undefined) compactions.set(tokensBefore, { tokensAfter: usage?.tokens, at });
+    setState({ kind: "none" });
+    runFrames(foldOwner, (now) => {
+      redraw?.();
+      return now - at <= COMPACTION_FOLD_MS + FRAME_MS;
     });
   });
   pi.on("session_compact_failed", (event) => {

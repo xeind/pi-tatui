@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  COMPACTION_FOLD_MS,
   DEFAULT_RARE_SETTINGS,
-  ROLL_DURATION_MS,
+  compactionLine,
   WIPE_DURATION_MS,
   brailleWipeCells,
   compactionFoldStrip,
@@ -13,8 +14,24 @@ import {
   parseRareSettings,
   parseRetryAfterMs,
   retrySlots,
-  rolledNumber,
 } from "../compact-tool-rows/rare-format.ts";
+
+test("the compaction line folds in from both edges within 300 ms, then holds still", () => {
+  assert.ok(COMPACTION_FOLD_MS <= 300, "product motion ends by 300 ms");
+  const at = (ms: number, width = 60) => compactionLine(42_100, 11_400, ms, width);
+  assert.equal(at(0).label, "✓ 42k → 11k tok");
+  const start = at(0);
+  const end = at(COMPACTION_FOLD_MS);
+  assert.equal(end.side, 3, "at rest each side is three cells: ─── ✓ 42k → 11k tok ───");
+  assert.ok(start.side > end.side, "it starts wider and closes in");
+  assert.ok(2 * start.side + start.label.length + 2 <= 60, "the first frame still fits the width");
+  // Ease-out: most of the distance is covered in the first half.
+  const half = at(COMPACTION_FOLD_MS / 2).side;
+  assert.ok(start.side - half > (start.side - end.side) / 2, `ease-out (${start.side} → ${half} → ${end.side})`);
+  for (const ms of [COMPACTION_FOLD_MS, 400, 5_000]) assert.deepEqual(at(ms), end, `still at ${ms} ms`);
+  assert.equal(compactionLine(42_100, undefined, 0, 60).label, "✓ compacted from 42k tok", "history has no after count");
+  assert.equal(compactionLine(42_100, 11_400, 0, 12).side, 3, "too narrow to fold: drawn at rest");
+});
 
 test("parseRareSettings reads rare.retry and reports bad entries without dropping defaults", () => {
   assert.deepEqual(parseRareSettings('{"rare":{"retry":"slots"}}'), { rare: { retry: "slots" }, problems: [] });
@@ -45,11 +62,10 @@ test("formatAttempt and retrySlots reflect current attempt and optional maxRetri
   assert.deepEqual(retrySlots(2, undefined), ["failed", "active"]);
 });
 
-test("compactionFoldStrip compresses shaded blocks while running and lands dense core when done (#4)", () => {
-  assert.equal(compactionFoldStrip(0, false), "░▒▓██▓▒░");
-  assert.equal(compactionFoldStrip(400, false), " ▒▓██▓▒ ");
-  assert.equal(compactionFoldStrip(800, false), "  ▓██▓  ");
-  assert.equal(compactionFoldStrip(0, true), "  ████  ");
+test("compactionFoldStrip compresses shaded blocks while compacting (#4)", () => {
+  assert.equal(compactionFoldStrip(0), "░▒▓██▓▒░");
+  assert.equal(compactionFoldStrip(400), " ▒▓██▓▒ ");
+  assert.equal(compactionFoldStrip(800), "  ▓██▓  ");
   assert.equal(formatTokens(184_200), "184k");
   assert.equal(formatTokens(420), "420");
   assert.equal(formatTokens(undefined), "");
@@ -59,13 +75,6 @@ test("dividerRule fills width cleanly around model and branch labels (#16, #17)"
   const r = dividerRule("sonnet-4-6 · medium", 40);
   assert.equal(r.left.length + r.label.length + r.right.length, 40);
   assert.equal(r.label, " sonnet-4-6 · medium ");
-});
-
-test("rolledNumber eases out from start to target over ROLL_DURATION_MS (0 Change #13)", () => {
-  assert.equal(rolledNumber(142_000, 38_000, 0), 142_000);
-  const mid = rolledNumber(142_000, 38_000, ROLL_DURATION_MS / 2);
-  assert.ok(mid < 80_000 && mid > 38_000);
-  assert.equal(rolledNumber(142_000, 38_000, ROLL_DURATION_MS), 38_000);
 });
 
 test("brailleWipeCells sweeps a 2-cell braille edge across the label over WIPE_DURATION_MS (0 Change #19)", () => {

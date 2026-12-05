@@ -78,11 +78,9 @@ export function retrySlots(attempt: number, maxRetries: number | undefined): Ret
 }
 
 /**
- * Honest compaction fold strip (card #4): shaded blocks compress inward while compacting (no fake percentage),
- * and settle to a dense core once done.
+ * Honest compaction fold strip (card #4): shaded blocks compress inward while compacting (no fake percentage).
  */
-export function compactionFoldStrip(elapsedMs: number, done: boolean): string {
-  if (done) return "  ████  ";
+export function compactionFoldStrip(elapsedMs: number): string {
   const period = 1_600;
   const phase = (Math.sin((elapsedMs / period) * 2 * Math.PI - Math.PI / 2) + 1) / 2; // 0..1
   if (phase < 0.33) return "░▒▓██▓▒░";
@@ -90,21 +88,33 @@ export function compactionFoldStrip(elapsedMs: number, done: boolean): string {
   return "  ▓██▓  ";
 }
 
+/** How long the compaction line folds in: under the 300 ms cap of ui-craft motion.md §4. */
+export const COMPACTION_FOLD_MS = 280;
+/** Cells of rule on each side of the compaction line once it is still. */
+const FOLD_REST_SIDE = 3;
+
+/**
+ * The compaction line, `elapsedMs` after the compaction ended: its label and how many rule cells
+ * stand on each side. The sides start at the edges of `width` and close in, easing out, to
+ * FOLD_REST_SIDE cells by COMPACTION_FOLD_MS; from then on the line is still. Without an after count
+ * (a compaction drawn from history) the label says what it was compacted from.
+ */
+export function compactionLine(before: number | undefined, after: number | undefined, elapsedMs: number, width: number): { label: string; side: number } {
+  const from = formatTokens(before);
+  const to = formatTokens(after);
+  const label = from && to ? `✓ ${from} → ${to} tok` : from ? `✓ compacted from ${from} tok` : "✓ compacted";
+  const widest = Math.floor((width - [...label].length - 2) / 2);
+  if (widest <= FOLD_REST_SIDE) return { label, side: FOLD_REST_SIDE };
+  const progress = Math.min(1, Math.max(0, elapsedMs / COMPACTION_FOLD_MS));
+  const eased = 1 - (1 - progress) ** 4;
+  return { label, side: Math.round(widest - (widest - FOLD_REST_SIDE) * eased) };
+}
+
 /** Build a centered-left horizontal divider rule of `width` columns around `label`. */
 export function dividerRule(label: string, width: number, lead = "────"): { left: string; label: string; right: string } {
   const padded = ` ${label.trim()} `;
   const rem = Math.max(2, width - lead.length - padded.length);
   return { left: lead, label: padded, right: "─".repeat(rem) };
-}
-
-/** Duration of rare number roll (#13, motion.md §4 rare tier: 360 ms ease-out). */
-export const ROLL_DURATION_MS = 360;
-
-/** Ease-out cubic integer roll from `from` to `to` over `durationMs` (card #13). */
-export function rolledNumber(from: number, to: number, elapsedMs: number, durationMs = ROLL_DURATION_MS): number {
-  const part = Math.min(1, Math.max(0, elapsedMs / durationMs));
-  const eased = 1 - (1 - part) ** 3;
-  return Math.round(from + (to - from) * eased);
 }
 
 /** Duration of braille wiper edge reveal (#19, motion.md §4 rare tier: 320 ms ease-out). */
