@@ -521,7 +521,7 @@ function rowLine(record: CallRecord, place: number, width: number, theme: Theme,
   const fixed =
     2 * record.outputPad + ROW_INDENT + 2 + NAME_COLUMN + DURATION_COLUMN + (location ? visibleWidth(location) + 2 : 0) + visibleWidth(stat);
   const summaryWidth = Math.max(8, width - fixed);
-  const summaryText = truncateToWidth(summary, summaryWidth, "…");
+  const summaryText = truncatePlain(summary, summaryWidth);
   const fill = " ".repeat(Math.max(0, summaryWidth - visibleWidth(summaryText)));
   const elapsedMs = elapsed(record, now);
   const duration = (running ? formatRunningDuration(elapsedMs) : formatDuration(elapsedMs)).padStart(DURATION_COLUMN);
