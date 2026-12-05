@@ -31,6 +31,7 @@ import {
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
 import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
+import { breathingGlyphs, roleWave, waveOffset } from "./breathing-waves.ts";
 import { flatWave, waveGlyphs, waveIsQuiet } from "./wave-format.ts";
 import {
   BEAT_ENDS_MS,
@@ -360,14 +361,18 @@ const WAVE_CELLS = 4;
 const marker = (glyph: string, wave = treeSettings.glyph === "wave"): string => (wave ? glyph + " ".repeat(WAVE_CELLS - 1) : glyph);
 
 /**
- * A working agent's wave. Its shape is the agent's own, by its place in the tree, so agents side
- * by side are told apart. Its colour is the state, the same for every agent: accent while active,
- * a flat warning floor once nothing has been seen from the agent for a while.
+ * A working agent's wave. Its shape is its role's (breathing-waves.ts); a role with no wave of its
+ * own takes a shape by its place in the tree. `wavePlace` counts the earlier agents with the same
+ * wave, which run a golden fraction of a period ahead, so none move in lockstep. Its colour is the
+ * state, the same for every agent: accent while active, a flat warning floor once nothing has been
+ * seen from the agent for a while.
  */
-function agentWave(place: number, seen: Watched | undefined, theme: Theme, now: number): string {
+function agentWave(agent: string | undefined, place: number, wavePlace: number, seen: Watched | undefined, theme: Theme, now: number): string {
   if (waveIsQuiet(seen?.pulse.beats.at(-1), now)) return theme.style(flatWave(WAVE_CELLS), { fg: blend(theme.colors.dim, theme.colors.warning, 0.75, "srgb") });
-  return waveGlyphs(place, WAVE_CELLS, now)
-    .map(({ glyph, crest }) => theme.style(glyph, { fg: blend(theme.colors.dim, theme.colors.accent, 0.45 + 0.55 * crest, "srgb") }))
+  const role = roleWave(agent);
+  const cells = role ? breathingGlyphs(role, now / 1000 + waveOffset(role, wavePlace), WAVE_CELLS) : waveGlyphs(place, WAVE_CELLS, now);
+  return cells
+    .map(({ glyph, crest }) => theme.style(glyph, { fg: blend(theme.colors.dim, theme.colors.accent, 0.35 + 0.65 * crest, "srgb") }))
     .join("");
 }
 
@@ -437,6 +442,7 @@ function agentRow(
   state: AgentState,
   task: string,
   place: number,
+  wavePlace: number,
   rails: string,
   seen: Watched | undefined,
   question: string,
@@ -503,7 +509,7 @@ function agentRow(
     : state === "queued"
       ? marker(theme.style("○", { fg: blend(theme.colors.border, theme.colors.dim, breath(now, QUEUED_BREATH_MS), "srgb") }), wave)
       : state === "working" && wave
-        ? agentWave(place, seen, theme, now)
+        ? agentWave(call.agent, place, wavePlace, seen, theme, now)
         : // Each agent's glyph moves in its own way, by its place in the tree, so agents working side by side are told apart.
           marker(statusGlyph(AGENT_STATUS[state], theme, place), wave);
   // A failed or asking agent says so by its glyph and colour too, so the note can go when there is no room.
@@ -626,7 +632,9 @@ class TreeView implements Component {
         const task = taskOf(record.args, call.key);
         const arm = armColor(state, index, theme, now);
         const question = state === "asking" ? questionOf(call, workflow) : "";
-        lines.push(agentRow(call, state, task, index, rail(last, arm, above, theme), seen?.get(call.key), question, record, width, theme, now));
+        const wave = roleWave(call.agent);
+        const wavePlace = wave ? calls.slice(0, index).filter((other) => roleWave(other.agent) === wave).length : 0;
+        lines.push(agentRow(call, state, task, index, wavePlace, rail(last, arm, above, theme), seen?.get(call.key), question, record, width, theme, now));
         above = arm;
         targets.push({ kind: "row", key: call.key });
         if (question && treeSettings.asking === "pill") {

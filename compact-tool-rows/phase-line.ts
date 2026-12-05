@@ -7,6 +7,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
+import { breathingGlyphs, thinkingWave } from "./breathing-waves.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
 import {
   ABORT_SETTLE_MS,
@@ -25,6 +26,8 @@ import {
 
 const WIDGET = "phase-line";
 const RAIL_WIDTH = 48;
+/** Below this many columns the thinking strip takes 8 cells, not 10. */
+const STRIP_NARROW_WIDTH = 56;
 
 let phaseSettings: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
 let currentPhase: AgentPhase = "idle";
@@ -112,7 +115,14 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const labelCol = level > 0 ? blend(theme.colors.text, emphasisColor(theme), level / SETTLE_STEPS) : theme.colors.text;
     const elapsed = formatRunningDuration(since);
     const labelStyled = theme.style(vis.label, { fg: labelCol, bold: level >= SETTLE_STEPS / 2 });
-    const left = vis.glyph ? ` ${theme.style(vis.glyph, { fg: glyphBase })} ${labelStyled}` : ` ${labelStyled}`;
+    // Thinking breathes at the pace of pi's thinking level, in every style.
+    const strip = currentPhase === "thinking" ? thinkingWave(pi.getThinkingLevel()) : undefined;
+    const mark = strip
+      ? breathingGlyphs(strip, now / 1000, width < STRIP_NARROW_WIDTH ? 8 : 10)
+          .map(({ glyph, crest }) => theme.style(glyph, { fg: blend(theme.colors.dim, theme.colors.accent, 0.35 + 0.65 * crest, "srgb") }))
+          .join("")
+      : vis.glyph && theme.style(vis.glyph, { fg: glyphBase });
+    const left = mark ? ` ${mark} ${labelStyled}` : ` ${labelStyled}`;
     if (style === "rail") {
       const target = Math.min(width - 1, RAIL_WIDTH);
       const gap = Math.max(2, target - visibleWidth(left) - elapsed.length);
