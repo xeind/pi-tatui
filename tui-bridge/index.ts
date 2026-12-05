@@ -1,138 +1,154 @@
-// tui-bridge: draws with Vercel Labs' tui (its cells, braille canvas and springs) inside pi.
+// tui-bridge: draws with Vercel Labs' tui (cells, braille canvas, springs) inside pi. The API other
+// extensions call is in widget.ts; this extension adds /tui, a gallery that tests it on pi-display's
+// own animations.
 //
-// pi owns the screen through pi-tui; tui only paints into an off-screen cell buffer, which this
-// turns into styled lines and hands to pi-tui like any other component. Each line is measured
-// again with pi-tui and cut to its width, since the two libraries keep their own width tables.
-// Colours come from pi's theme (accent), so the user's theme and colour settings apply.
-//
-// /tui-demo toggles a one-row breathing wave above the editor: a braille sine drawn on tui's
-// canvas, its height following a tui spring that eases between a calm and a deep breath.
-// If tui cannot load, the command says so and nothing else in pi changes.
+// /tui toggles the gallery above the editor. Each running-row wave shows twice: as pi-display
+// draws it, and through tui's canvas, where a spring eases its height down to a resting floor and
+// back every few seconds (what a finished row could do instead of stopping in one frame). Below
+// them, a comet drawn with Codixel (sprites/comet-16x4.png), in blocks and in braille, in the
+// theme's colours, and a meter that a transition fills. A second column shows the breathing waves:
+// each agent role's rail and each thinking level's strip, in braille dots.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { fileURLToPath } from "node:url";
+import { rowWave, waveGlyphs } from "../pi-display/compact-tool-rows/wave-format.ts";
+import { waveCells } from "../pi-display/compact-tool-rows/format.ts";
+import { ROLE_WAVES, THINKING_WAVES, breathingGlyphs } from "../pi-display/compact-tool-rows/breathing-waves.ts";
+import { registerGitPush } from "./git-push.ts";
+import { registerSweep } from "./sweep.ts";
+import { type Paint, type Pixels, type TuiWidget, drawPixels, mix, readSheet, tuiWidget } from "./widget.ts";
 
-type Tui = typeof import("tui");
-const WIDGET = "tui-bridge-demo";
-const FRAME_MS = 40;
-const PACKED = 0x80000000;
-const RGB = 0x1000000;
-const CLUSTER = 0x80000000;
+const WIDGET = "tui-bridge-gallery";
+const LABEL = 22;
+const CELLS = 3;
+/** Where the breathing waves start: a second column, right of the row waves and the comet. */
+const BREATHING_X = 57;
+const BREATHING_LABEL = 12;
+const COMET = fileURLToPath(new URL("./sprites/comet-16x4.png", import.meta.url));
 
-/** A packed style id's text colour, 0xrrggbb: 5 bits a channel, as tui's own `packedColor` unpacks it. */
-function packedForeground(id: number): number {
-  const value = (id >>> 15) & 0x7fff;
-  const channel = (bits: number) => (bits << 3) | (bits >> 2);
-  return (channel((value >> 10) & 0x1f) << 16) | (channel((value >> 5) & 0x1f) << 8) | channel(value & 0x1f);
+const KINDS: [string, string, string?][] = [
+  ["run, build", "command", "run"],
+  ["test", "command", "test"],
+  ["push, gh pr", "command", "push"],
+  ["pull, fetch, web", "command", "pull"],
+  ["commit, branch", "command", "commit"],
+  ["read, find, edit", "file"],
+];
+
+/** The dot rows lit in each of a braille glyph's two columns, 0 the top. */
+function dotRows(glyph: string): [number[], number[]] {
+  const bits = (glyph.codePointAt(0) ?? 0x2800) - 0x2800;
+  const left = [0x01, 0x02, 0x04, 0x40];
+  const right = [0x08, 0x10, 0x20, 0x80];
+  return [[0, 1, 2, 3].filter((row) => bits & left[row]), [0, 1, 2, 3].filter((row) => bits & right[row])];
 }
 
-/** The colour of style `id` as 0xrrggbb, or -1 for the terminal's default. */
-function foreground(id: number, styles: ReturnType<Tui["createStyles"]>): number {
-  if ((id & PACKED) !== 0) return packedForeground(id);
-  const value = styles.foregrounds[id] ?? -1;
-  return value >= RGB ? value - RGB : -1;
+/** The glyphs pi-display draws for a kind of work at `now`. */
+function rowGlyphs(kind: string, verb: string | undefined, now: number): { glyph: string; crest: number }[] {
+  const wave = rowWave(kind, verb);
+  return wave ? waveGlyphs(wave.shape, CELLS, now, wave.reverse) : waveCells(now, CELLS);
 }
 
-/** Each row of a tui cell buffer as a line pi-tui can print: runs of one colour, truecolor SGR. */
-export function cellsToLines(cells: ReturnType<Tui["createCells"]>, styles: ReturnType<Tui["createStyles"]>): string[] {
-  const lines: string[] = [];
-  for (let y = 0; y < cells.rows; y++) {
-    let line = "";
-    let current = -2;
-    for (let x = 0; x < cells.columns; x++) {
-      const index = y * cells.columns + x;
-      if (cells.widths[index] === 0) continue;
-      const code = cells.chars[index];
-      const char = (code & CLUSTER) !== 0 ? (cells.clusters[code & ~CLUSTER] ?? " ") : String.fromCodePoint(code);
-      const color = foreground(cells.styles[index], styles);
-      if (color !== current) {
-        line += color < 0 ? "\x1b[39m" : `\x1b[38;2;${(color >> 16) & 255};${(color >> 8) & 255};${color & 255}m`;
-        current = color;
-      }
-      line += char;
-    }
-    lines.push(`${line}\x1b[39m`);
-  }
-  return lines;
-}
+function gallery(paint: Paint, height: ReturnType<Paint["tui"]["createSpring"]>, fill: ReturnType<Paint["tui"]["createTransition"]>, comet: Pixels[] | undefined): void {
+  const { tui, frame, colors } = paint;
+  const now = Date.now();
+  const text = (y: number, value: string, color = colors.dim) => tui.text(frame, 1, y, value, { fg: `#${color.toString(16).padStart(6, "0")}` });
+  const crestColor = (crest: number) => mix(colors.dim, colors.accent, 0.45 + 0.55 * crest);
 
-/** The theme's accent as 0xrrggbb, read from the colour pi's theme writes for it. */
-function accentOf(ctx: ExtensionContext): number {
-  const sample = ctx.ui.theme.fg("accent", "x");
-  const match = /38;2;(\d+);(\d+);(\d+)/.exec(sample);
-  return match ? (Number(match[1]) << 16) | (Number(match[2]) << 8) | Number(match[3]) : 0x85a8da;
-}
-
-export default async function (pi: ExtensionAPI) {
-  const lib = (await import("tui").catch(() => undefined)) as Tui | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
-  let shownCtx: ExtensionContext | undefined;
-
-  const hide = () => {
-    clearInterval(timer);
-    timer = undefined;
-    shownCtx?.ui.setWidget(WIDGET, undefined);
-    shownCtx = undefined;
-  };
-
-  const show = (ctx: ExtensionContext, tuiLib: Tui) => {
-    const styles = tuiLib.createStyles();
-    const canvas = tuiLib.createCanvas("braille");
-    const spring = tuiLib.createSpring(0.3);
-    const accent = accentOf(ctx);
-    const started = Date.now();
-    shownCtx = ctx;
-    ctx.ui.setWidget(WIDGET, (tui) => {
-      timer ??= setInterval(() => tui.requestRender(), FRAME_MS);
-      return {
-        invalidate() {},
-        render(width: number): string[] {
-          // A throw in a widget's render crashes all of pi (seen once: "frame.animate is not a function"),
-          // so any tui failure takes down only this demo, and says so.
-          try {
-            return draw(width);
-          } catch (error) {
-            queueMicrotask(() => {
-              hide();
-              ctx.ui.notify(`tui-bridge: the demo stopped: ${(error as Error).message}`, "warning");
-            });
-            return [];
-          }
-        },
-      };
-      function draw(width: number): string[] {
-          const columns = Math.max(4, Math.min(24, width - 4));
-          const cells = tuiLib.createCells(columns, 1);
-          canvas.resize(columns, 1);
-          const now = Date.now();
-          // A breath every 4 s: the spring eases the wave's height toward deep, then back to calm.
-          const target = Math.sin(((now - started) / 4000) * 2 * Math.PI) > 0 ? 1 : 0.25;
-          if (spring.target !== target) spring.to(target);
-          // tui's spring asks its frame for the next one while it moves; pi's interval already redraws.
-          spring.update({ time: now - started, animate: () => {} } as never);
-          const mid = (canvas.height - 1) / 2;
-          let previous: [number, number] | undefined;
-          for (let x = 0; x < canvas.width; x++) {
-            const y = mid - Math.sin(x / 3 - (now - started) / 450) * mid * spring.value;
-            if (previous) canvas.line(previous[0], previous[1], x, Math.round(y), accent);
-            previous = [x, Math.round(y)];
-          }
-          tuiLib.drawCanvas({ cells, styles } as never, { x: 0, y: 0, columns, rows: 1 }, canvas);
-          const line = `  ${cellsToLines(cells, styles)[0]} ${ctx.ui.theme.fg("dim", "tui canvas · spring")}`;
-          return [visibleWidth(line) > width ? truncateToWidth(line, width, "") : line];
-      }
+  // Rest for 1.5 s in every 4 s: the spring carries the wave down to its floor and back up.
+  height.to(now % 4000 < 2500 ? 1 : 0);
+  height.update(frame);
+  text(0, "wave".padEnd(LABEL) + "pi-display  tui canvas + spring", colors.muted);
+  KINDS.forEach(([label, kind, verb], index) => {
+    const y = index + 1;
+    text(y, label.padEnd(LABEL));
+    const glyphs = rowGlyphs(kind, verb, now);
+    glyphs.forEach(({ glyph, crest }, cell) => tui.text(frame, 1 + LABEL + cell, y, glyph, { fg: `#${crestColor(crest).toString(16).padStart(6, "0")}` }));
+    const canvas = tui.createCanvas("braille");
+    canvas.resize(CELLS, 1);
+    glyphs.forEach(({ glyph }, cell) => {
+      dotRows(glyph).forEach((rows, half) => {
+        for (const row of rows) {
+          const lifted = 3 - Math.round((3 - row) * height.value);
+          canvas.set(cell * 2 + half, lifted, crestColor((3 - lifted) / 3));
+        }
+      });
     });
+    tui.drawCanvas(frame, { x: 1 + LABEL + 12, y, columns: CELLS, rows: 1 }, canvas);
+  });
+
+  const top = KINDS.length + 2;
+  text(top, "codixel comet".padEnd(LABEL) + "blocks, 16x4 px", colors.muted);
+  text(top + 3, "codixel comet".padEnd(LABEL) + "braille, same frames", colors.muted);
+  if (comet) {
+    const pixels = comet[Math.floor(now / 50) % comet.length];
+    drawPixels(paint, pixels, "blocks", { x: 1 + LABEL, y: top + 1, tint: [colors.border, colors.accent] });
+    drawPixels(paint, pixels, "braille", { x: 1 + LABEL, y: top + 4, tint: [colors.border, colors.accent] });
+  } else text(top + 1, `${" ".repeat(LABEL)}no sprite: run sprites/make_comet_sprite.cjs`, colors.warning);
+
+  // A step every 0.8 s, eased by a 600 ms transition: a real progress bar, such as a push's.
+  const step = Math.floor(now / 800) % 9;
+  if (step === 0 && fill.target === 1) fill.set(0);
+  fill.to(step / 8);
+  fill.update(frame);
+  text(top + 6, "meter + transition".padEnd(LABEL));
+  tui.drawMeter(frame, { x: 1 + LABEL, y: top + 6, columns: 16, rows: 1 }, fill.value);
+  // The breathing waves pi-display draws: each agent role's 4-cell rail and each thinking level's strip.
+  const at = now / 1000;
+  const dots = (x: number, y: number, glyphs: { glyph: string; crest: number }[]) =>
+    glyphs.forEach(({ glyph, crest }, cell) => tui.text(frame, x + cell, y, glyph, { fg: `#${mix(colors.dim, colors.accent, 0.35 + 0.65 * crest).toString(16).padStart(6, "0")}` }));
+  const label = (y: number, value: string, color = colors.dim) => tui.text(frame, BREATHING_X, y, value, { fg: `#${color.toString(16).padStart(6, "0")}` });
+  label(0, "agent role".padEnd(BREATHING_LABEL) + "rail", colors.muted);
+  ROLE_WAVES.forEach((wave, index) => {
+    label(index + 1, wave.name.padEnd(BREATHING_LABEL));
+    dots(BREATHING_X + BREATHING_LABEL, index + 1, breathingGlyphs(wave, at, 4));
+  });
+  const levels = ROLE_WAVES.length + 1;
+  label(levels, "thinking".padEnd(BREATHING_LABEL) + "strip", colors.muted);
+  THINKING_WAVES.forEach((wave, index) => {
+    label(levels + index + 1, wave.name.padEnd(BREATHING_LABEL));
+    dots(BREATHING_X + BREATHING_LABEL, levels + index + 1, breathingGlyphs(wave, at, 10));
+  });
+
+  // The waves never rest, so the gallery asks for every frame.
+  frame.animate();
+}
+
+export default function (pi: ExtensionAPI) {
+  registerGitPush(pi);
+  registerSweep(pi);
+  let shown: TuiWidget | undefined;
+
+  const open = async (ctx: ExtensionContext) => {
+    let comet: Pixels[] | undefined;
+    try {
+      comet = readSheet(COMET, 16);
+    } catch {
+      comet = undefined;
+    }
+    let springs: { height: ReturnType<Paint["tui"]["createSpring"]>; fill: ReturnType<Paint["tui"]["createTransition"]> } | undefined;
+    shown = await tuiWidget(
+      ctx,
+      WIDGET,
+      (paint) => {
+        springs ??= { height: paint.tui.createSpring(1, { stiffness: 120, damping: 14 }), fill: paint.tui.createTransition(0, { duration: 600 }) };
+        gallery(paint, springs.height, springs.fill, comet);
+      },
+      { rows: Math.max(KINDS.length + 9, ROLE_WAVES.length + THINKING_WAVES.length + 2) },
+    );
+    if (!shown) ctx.ui.notify("tui-bridge: the tui package did not load; nothing changed.", "warning");
   };
 
-  pi.registerCommand("tui-demo", {
-    description: "Toggle a breathing wave drawn with Vercel Labs' tui (canvas + spring), above the editor",
+  pi.registerCommand("tui", {
+    description: "Toggle the tui-bridge gallery: pi-display's waves through tui's canvas, the breathing waves, a Codixel sprite, a meter",
     handler: async (_args, ctx) => {
-      if (!lib) {
-        ctx.ui.notify("tui-bridge: the tui package did not load; nothing changed.", "warning");
-        return;
-      }
-      if (timer || shownCtx) hide();
-      else show(ctx, lib);
+      if (shown) {
+        shown.close();
+        shown = undefined;
+      } else await open(ctx);
     },
   });
-  pi.on("session_shutdown", hide);
+  pi.on("session_shutdown", () => {
+    shown?.close();
+    shown = undefined;
+  });
 }
