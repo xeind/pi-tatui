@@ -8,8 +8,8 @@
 //   1    finish the oldest running call      2  fail it      3  stream an output line into it
 //   s    toggle the running style (sweep / breathe)          g  toggle grouping of commands
 //   Ctrl+C quits with exit 0.
-// The screen: one line per row the views draw, then a footer `rows=N` on line N (0-based). A row
-// wider than the terminal wraps and pushes the footer down, which the spec checks.
+// The screen: one line per row the views draw, then a footer `rows=N cols=W` on line N (0-based), W the
+// width drawn for. A row wider than the terminal wraps and pushes the footer down, which the spec checks.
 //
 // Usage: node --import ./register.mjs fuzz_rows_host.ts     (Bombadil runs it; see bombadil-rows.spec.ts)
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -111,7 +111,7 @@ function draw(): void {
   const shown = out.slice(Math.max(0, out.length - height + 1));
   const offset = out.length - shown.length;
   lastLines = lastLines.map((entry) => ({ ...entry, first: entry.first - offset }));
-  process.stdout.write(`\x1b[H\x1b[2J${[...shown.map((line) => `${line}\x1b[0m`), `rows=${shown.length}`].join("\r\n")}`);
+  process.stdout.write(`\x1b[H\x1b[2J${[...shown.map((line) => `${line}\x1b[0m`), `rows=${shown.length} cols=${width}`].join("\r\n")}`);
 }
 
 function click(row: number): void {

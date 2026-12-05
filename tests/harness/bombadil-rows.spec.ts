@@ -16,15 +16,22 @@ const screen = extract((state) => Array.from({ length: state.grid.size.rows }, (
 export const noVisibleStyleCodes = always(() => (screen.current ?? []).every((row) => !/\[[0-9;]*m/.test(row)));
 
 /**
- * P2: no row wraps. The host writes `rows=N` on line N, right after its N rows; a row wider than the
- * terminal wraps onto a second line and pushes the footer below line N.
+ * P2: no row wraps. The host writes `rows=N cols=W` on line N, right after its N rows; a row wider than
+ * the terminal wraps onto a second line and pushes the footer below line N. A frame drawn for another
+ * width is not judged: right after a resize the terminal reflows the old frame before the host redraws
+ * (2026-12-05: a 115-column frame reflowed to 79 columns read as a wrap).
  */
+const frame = extract((state) => {
+  for (let at = 0; at < state.grid.size.rows; at++) {
+    const footer = /^rows=(\d+) cols=(\d+)\s*$/.exec(state.grid.rowText(at));
+    if (footer) return { at, count: Number(footer[1]), current: Number(footer[2]) === state.grid.size.columns };
+  }
+  return undefined;
+});
 export const noRowWraps = always(
   next(() => {
-    const rows = screen.current ?? [];
-    const at = rows.findIndex((row) => /^rows=\d+\s*$/.test(row));
-    if (at === -1) return true;
-    return Number(rows[at].trim().slice(5)) === at;
+    const drawn = frame.current;
+    return !drawn?.current || drawn.count === drawn.at;
   }),
 );
 

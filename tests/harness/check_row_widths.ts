@@ -7,6 +7,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { rgbColor, visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
 import { applyRowSettings } from "../../compact-tool-rows/drawing.ts";
+import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-format.ts";
 
 initTheme("nightingale");
 const c = (r: number, g: number, b: number) => rgbColor(r, g, b);
@@ -27,6 +28,8 @@ const emit = (n: string, e: any) => handlers.get(n)?.forEach((f) => f(e, ctx));
 emit("session_start", {});
 const mode = process.argv[2] ?? "default";
 if (mode === "all") applyRowSettings({ groupCommands: true, running: "breathe", output: "both", finish: "full", tail: true, strip: true, tests: "ribbon" } as any);
+// The fuzz host's settings: running groups sweep and show their stage marks at the right edge.
+if (mode === "sweep") applyRowSettings({ ...DEFAULT_ROW_SETTINGS, groupCommands: true, running: "sweep" });
 const resolve = (tool: string) => resolvers.reduceRight((next, r) => () => r(tool, next), () => undefined)();
 const cases: [string, any][] = [
   ["bash", { command: "echo 日本語のコマンドです 日本語のコマンドです 日本語のコマンドです" }],
@@ -38,9 +41,13 @@ const cases: [string, any][] = [
   ["edit", { path: "/tmp/🎉/auth.ts" }],
   ["grep", { pattern: "\t日本\t", path: "/tmp" }],
   ["bash", { command: "git push upstream-日本語-remote-with-a-long-name main" }],
+  // Two commands with nothing between them: one group row (Bombadil's noRowWraps, 2026-12-05).
+  ["bash", { command: "sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth\\(' subagent-tree.ts" }],
+  ["bash", { command: "gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'" }],
 ];
+const grouped = new Set([9]);
 const content: any[] = [];
-cases.forEach(([name, args], i) => content.push({ type: "toolCall", id: `c${i}`, name, arguments: args }, { type: "text", text: "between" }));
+cases.forEach(([name, args], i) => content.push({ type: "toolCall", id: `c${i}`, name, arguments: args }, ...(grouped.has(i) ? [] : [{ type: "text", text: "between" }])));
 emit("message_start", { message: { role: "assistant", content: [] } });
 emit("message_update", { message: { role: "assistant", content } });
 const views: any[] = [];
@@ -50,7 +57,7 @@ cases.forEach(([name, args], i) => {
   views[i] = resolve(name).renderCall(args, theme, contexts[i]);
   emit("tool_execution_start", { toolCallId: `c${i}` });
 });
-const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%"];
+const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%", "150: const a = 1", "ok"];
 let bad = 0;
 let broken = 0;
 // pi-tui measures a tab as 3 cells, but a terminal moves to the next tab stop (up to 8), so a raw tab
