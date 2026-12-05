@@ -78,7 +78,7 @@ for (const id of Object.keys(tools)) emit("tool_execution_start", { toolCallId: 
 const leader = views.get("a");
 const show = () => leader.render(100).map(strip);
 console.log(show().join("\n"));
-assert.match(show()[0], /^ [⠀-⣿]{3} run    3 commands · seq 1 40/, "running calls keep their one word, after a three-cell wave");
+assert.match(show()[0], /^ [⠀-⣿]{3} run    3 commands · seq /, "running calls keep their one word, after a three-cell wave");
 
 const finish = (id: Id, text: string, isError: boolean, details?: unknown) =>
   resolve(tools[id]).renderResult({ content: [{ type: "text", text }], details }, { expanded: false, isPartial: false }, theme, {
@@ -95,7 +95,7 @@ finish("e", "ok", false, { diff: "-old\n+new" });
 let lines = show();
 console.log(lines.join("\n"));
 assert.equal(views.get("b").render(100).length, 0, "later calls of a run draw nothing");
-assert.match(lines[0], /^   ⣿ run    3 commands · seq 1 40 · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and for its first frames a full cell where the cross will be; its verb where the running verb was");
+assert.match(lines[0], /^   ⣿ run    3 commands · seq · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and for its first frames a full cell where the cross will be; its verb where the running verb was");
 assert.match(lines[1], /└ false · exit 1/, "the failed call says why under its group");
 // A call that has just ended shows a full cell for its first frames, then its mark.
 assert.match(lines[2], /⣿ read   notes.txt  /);

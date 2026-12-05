@@ -47,13 +47,13 @@ const shapeIndex = (name: string): number => WAVE_SHAPES.findIndex((shape) => sh
  */
 export function rowWave(kind: string, verb?: string, gitOp?: string): { shape: number; reverse: boolean } | undefined {
   const [helix, comet, ribbon, pulse] = ["helix", "comet", "ribbon", "pulse"].map(shapeIndex);
-  if (kind === "web") return { shape: comet, reverse: true };
+  if (kind === "web" || verb === "fetch") return { shape: comet, reverse: true };
   if (kind === "file" || kind === "search" || kind === "edit") return { shape: ribbon, reverse: false };
   if (verb === "push" || gitOp === "pr") return { shape: comet, reverse: false };
   if (verb === "pull") return { shape: comet, reverse: true };
   if (verb === "commit" || verb === "branch" || gitOp === "rebase") return { shape: helix, reverse: false };
   if (verb === "test") return { shape: pulse, reverse: false };
-  if (verb === "read" || verb === "find" || verb === "check" || verb === "stage") return { shape: ribbon, reverse: false };
+  if (verb === "read" || verb === "list" || verb === "find" || verb === "check" || verb === "stage") return { shape: ribbon, reverse: false };
   return undefined;
 }
 

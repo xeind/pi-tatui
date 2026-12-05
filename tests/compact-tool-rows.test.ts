@@ -176,13 +176,13 @@ test("a command reads as what it does: a verb and the one thing that names it", 
     [`npm test`, "test | npm test"],
     [`gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'`, "run | simulate_tree_sessions.ts"],
     [`python3 -I label_icon_samples.py`, "run | label_icon_samples.py"],
-    [`sleep 30 && gh pr checks 412 --watch`, "run | sleep 30 && gh pr checks 412 --watch | shell"],
-    [`date '+%T'; cd ~/.agents && git log -1`, "run | date '+%T'; cd ~/.agents && git log -1 | shell"],
-    [`ls -la`, "run | ls -la | shell"],
+    [`sleep 30 && gh pr checks 412 --watch`, "run | gh pr checks"],
+    [`date '+%T'; cd ~/.agents && git log -1`, "check | git log · date"],
+    [`ls -la`, "list | ."],
     [`git diff pi/packages/pi-display/compact-tool-rows/index.ts`, "check | git diff index.ts"],
     [`git status --short && echo --- && git diff --stat`, "check | git status · diff"],
     [`./.agents/verify.sh 2>&1 | tail -25`, "run | verify.sh"],
-    [`rex session rename pi-display-flicker`, "run | rex session rename pi-display-flicker | shell"],
+    [`rex session rename pi-display-flicker`, "run | rex session rename"],
   ];
   for (const [command, expected] of cases) assert.equal(read(command), expected, command);
   // Each part that names something carries its role, so the row can colour it from the theme.
@@ -199,11 +199,56 @@ test("a command reads as what it does: a verb and the one thing that names it", 
   assert.equal(marked(`git diff x/index.ts`), "[command:git] diff [file:index.ts]");
   assert.equal(marked(`git status --short && echo --- && git diff --stat`), "[command:git] status · diff", "git is the command, as zsh colours it; the subcommand is an argument");
   // A shell line is marked the way zsh-syntax-highlighting reads it: commands, flags, strings, separators, redirections.
-  assert.equal(marked(`ls -la lab`), "[command:ls] [flag:-la] lab");
-  assert.equal(marked(`sleep 30 && gh pr checks 412`), "[command:sleep] 30 [operator:&&] [command:gh] pr checks 412");
-  assert.equal(marked(`date '+%T'; git log -1 2>&1 | head`), "[command:date] [string:'+%T'][operator:;] [command:git] log [flag:-1] [redirect:2>&1] [operator:|] [command:head]");
-  assert.equal(marked(`FOO=1 make "all targets"`), "FOO=1 [command:make] [string:\"all targets\"]");
+  assert.equal(marked(`echo -n lab`), "[command:echo] [flag:-n] lab");
+  assert.equal(marked(`sleep 30 && echo pr checks 412`), "[command:sleep] 30 [operator:&&] [command:echo] pr checks 412");
+  assert.equal(marked(`echo '+%T'; sleep -1 2>&1 | head`), "[command:echo] [string:'+%T'][operator:;] [command:sleep] [flag:-1] [redirect:2>&1] [operator:|] [command:head]");
+  assert.equal(marked(`FOO=1 echo "all targets"`), "FOO=1 [command:echo] [string:\"all targets\"]");
   assert.equal(VERB_COLUMN, 6, "commit and branch fit the verb column");
+});
+
+test("a line with steps nothing names still names what it can", () => {
+  const read = (command: string) => {
+    const view = describeCommand(command);
+    return `${view.verb} | ${view.text}${view.shell ? " | shell" : ""}`;
+  };
+  // Real lines from pi sessions, 2026-12-02 to 12-05; before, each showed as raw shell.
+  const cases: [string, string][] = [
+    // An unknown step is its program and up to two subcommands; known steps keep their names.
+    [`rex session rename pi-display-breathing-waves`, "run | rex session rename"],
+    [`rex session rename pi-display-wrap-bug; cd pi/packages/pi-display && git status --short . | head -40; git log --oneline -5`, "check | git status · log · rex session rename"],
+    [`gtimeout 30 agy models 2>&1 | head -30`, "run | agy models"],
+    [`git -C /Users/demo/.agents/pi/animation-demos ls-files --full-name | rg -i changelog`, "run | git ls-files"],
+    // Leading VAR=$(…) assignments go, as cd does.
+    [`B=$(cat /tmp/breathing-pane); rex capture -b $B --trim 2>&1 | grep -v '^\\s*$' | tail -2`, "run | rex capture"],
+    [`D=~/.pi/agent/npm/node_modules/pi-durable-subagents/dist/ui; sed -n 55,92p $D/cards.js`, "read | cards.js 55-92"],
+    // Noise steps go, as echo does: sleep, mkdir -p, rm of a temporary file, a cd in the middle.
+    [`sleep 2; rex --help 2>&1 | grep -iE "read|capture|output|screen" | head`, "run | rex"],
+    [`cd ~/.agents && git push 2>&1 | tail -2; git status -sb | head -1; git status --short; rm -rf /tmp/commit-split`, "push | origin"],
+    [`mkdir -p ~/Documents/archive/rex && ls -A ~/Documents/archive/rex`, "list | rex"],
+    // A loop is named by its body.
+    [`cd ~/.agents/pi/packages/pi-display/tests/harness && for w in 100 79 50; do PRINT_WIDTH=$w gtimeout 60 node --import ./register.mjs check_row_widths.ts sweep 2>&1 | grep -E "^--- running" | head -2; done`, "run | loop · check_row_widths.ts"],
+    [`for i in $(seq 1 12); do echo "compiled $i modules"; sleep 0.4; done`, `run | for i in $(seq 1 12); do echo "compiled $i modules"; sleep 0.4; done | shell`],
+    // New verbs.
+    [`cd /Users/demo/.agents/pi/packages/pi-display/tests/harness && ls; head -30 check_row_widths.ts`, "list | . · read check_row_widths.ts"],
+    [`wc -l ~/.agents/skills/ui-craft/references/motion.md ~/.agents/skills/ui-craft/references/motion-review.md`, "read | 2 files"],
+    [`cat ~/.config/app/CLAUDE.md; wc -l ~/.config/app/*.lua; rg -n -i "copy|mode\\(" ~/.config/app/*.lua`, "read | CLAUDE.md · app/*.lua · find copy|mode\\("],
+    [`jq -r '.packages[]' ~/.pi/agent/settings.json; ls ~/.agents/pi-extensions; rg -l '▌' ~/.agents/pi-extensions --glob '!node_modules' | head`, "read | settings.json · list pi-extensions · find ▌"],
+    [`cd ~/.agents/skills/ui-craft/references && sed -n '7,122p;144,150p;186,190p;228,251p' motion.md`, "read | motion.md"],
+    [`command find ~ -maxdepth 4 -type d -iname '*dashboard*' -not -path '*/Library/*' -not -path '*/node_modules/*' 2>/dev/null`, "find | *dashboard*"],
+    [`curl -sL https://antigravity.google/docs/faq | rg -o -i ".{0,300}third-party UI.{0,300}" | head -3`, "fetch | antigravity.google/docs/faq"],
+    [`gh api repos/vercel-labs/tui/contents/packages/tui/src/cells/cells.ts --jq .content | base64 -d | sed -n 1,32p`, "fetch | vercel-labs/tui/contents/packages/tui/src/cells/cells.ts"],
+    [`ps -o pid,etime,command -p 76167 | cut -c1-200`, "check | ps"],
+    [`kill 24099 24101 2>/dev/null; sleep 3; lsof -iTCP:5173 -sTCP:LISTEN -n -P | tail -1; ps -p 24099,24101 -o pid= | wc -l`, "stop | 2 processes · lsof"],
+    [`cd /Users/demo/dev/sample-app-in-rust/rust && cargo build 2>&1 | rg "^(error|warning)" -A12 | head -80`, "build | cargo build"],
+    [`python3 -I -c 'import sys; print(sys.version)'`, "run | inline python"],
+    [`cd /Users/demo/dev/sample-repo && rm scripts/probe_keys_case.sh && sh .agents/verify.sh 2>&1 | tail -1 && git status --short && git diff`, "delete | probe_keys_case.sh"],
+    // A step the line runs twice is named once.
+    [`cd /Users/demo/dev/sample-repo && sh .agents/verify.sh 2>&1 | tail -1; rex config check >/dev/null; git status --short; git status --short`, "run | verify.sh · check git status · rex config check"],
+    // A line where every step is noise stays a shell line: there is nothing to name.
+    [`sleep 3 && echo done`, "run | sleep 3 && echo done | shell"],
+  ];
+  assert.deepEqual(cases.map(([command]) => read(command)), cases.map(([, expected]) => expected));
+  assert.equal(VERB_COLUMN, 6, "the new verbs fit the verb column");
 });
 
 test("a path too long for its row keeps its file name: the folders go first", () => {

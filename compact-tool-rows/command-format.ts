@@ -14,7 +14,7 @@ export type Span = { from: number; to: number; role: Role };
 export type CommandView = { verb: string; text: string; shell: boolean; spans: Span[] };
 
 /** Every verb describeCommand gives; the row's verb column is as wide as the longest. */
-export const COMMAND_VERBS = ["push", "commit", "branch", "stage", "pull", "test", "read", "find", "check", "run"] as const;
+export const COMMAND_VERBS = ["push", "commit", "branch", "build", "stage", "pull", "delete", "stop", "test", "read", "list", "find", "fetch", "check", "run"] as const;
 type Verb = (typeof COMMAND_VERBS)[number];
 
 type Part = { text: string; role?: Role };
@@ -22,10 +22,20 @@ type Part = { text: string; role?: Role };
 /** One step of a command line, understood: higher `rank` names the line when steps differ. */
 type Step = { verb: Verb; parts: Part[]; rank: number };
 
-const RANK: Record<Verb, number> = { push: 6, commit: 5, branch: 4, test: 4, stage: 3, pull: 3, read: 2, find: 2, check: 1, run: 1 };
+const RANK: Record<Verb, number> = { push: 6, commit: 5, branch: 4, build: 4, test: 4, stage: 3, pull: 3, delete: 3, stop: 3, read: 2, list: 2, find: 2, fetch: 2, check: 1, run: 1 };
 
-/** A step that only prints a separator or a note (`echo ---`): understood, and left off the row. */
+/**
+ * A step that only prints, waits or makes way (`echo ---`, `sleep 2`, `mkdir -p out`, `rm -f /tmp/x`, a `cd`
+ * in the middle, `VAR=$(…)`): understood, and left off the row.
+ */
 const NOISE: Step = { verb: "run", parts: [], rank: -1 };
+const NOISE_PROGRAMS = new Set(["echo", "printf", "sleep", ":", "true", "done", "cd"]);
+
+/** The rank of a step named only by its program (`rex capture`): below every step this knows. */
+const PROGRAM_RANK = 0;
+
+/** Leading `VAR=$(…)` assignments: one level of nested parentheses inside. */
+const LEADING_SUBSTITUTION = /^\s*[A-Za-z_]\w*=\$\((?:[^()]|\([^()]*\))*\)\s*/;
 
 const LEADING_CD = /^\s*cd\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|]+)\s*(?:&&|;)\s*/;
 
@@ -36,10 +46,11 @@ export function withoutLeadingCd(command: string): string {
   return rest;
 }
 
-/** The parts of `line` between top-level separators (outside quotes): `&&`, `||` and `;`, or `|` alone. */
+/** The parts of `line` between top-level separators (outside quotes and `$( … )`): `&&`, `||` and `;`, or `|` alone. */
 function splitOutsideQuotes(line: string, pipes: boolean): string[] {
   const parts: string[] = [];
   let quote = "";
+  let depth = 0;
   let from = 0;
   for (let at = 0; at < line.length; at++) {
     const char = line[at];
@@ -49,6 +60,9 @@ function splitOutsideQuotes(line: string, pipes: boolean): string[] {
       continue;
     }
     if (char === "'" || char === '"') quote = char;
+    else if (char === "(") depth++;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    else if (depth > 0) continue;
     else if (!pipes && (line.startsWith("&&", at) || line.startsWith("||", at))) {
       parts.push(line.slice(from, at));
       from = at + 2;
@@ -71,6 +85,8 @@ function words(step: string): string[] {
 }
 
 const basename = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? path;
+/** A file's name, or for a glob its folder too: `rex/*.lua`. */
+const fileName = (path: string) => (basename(path).includes("*") ? path.split("/").slice(-2).join("/") : basename(path));
 const WRAPPERS = new Set(["env", "time", "nice", "command", "exec", "sudo", "nohup"]);
 const REDIRECT = /^(\d*>>?|&>>?|<|\d*>&\d*)(.*)$/;
 
@@ -113,7 +129,7 @@ const step = (verb: Verb, ...parts: (Part | string)[]): Step => ({
   parts: parts.map((part) => (typeof part === "string" ? { text: part } : part)),
   rank: RANK[verb],
 });
-const file = (path: string): Part => ({ text: basename(path), role: "file" });
+const file = (path: string): Part => ({ text: fileName(path), role: "file" });
 
 /** Files as named parts: one by its name, several as "N files". */
 function files(paths: string[]): Part[] {
@@ -167,28 +183,93 @@ function gitStep(args: string[]): Step | undefined {
     case "remote":
       return step("check", ...gitWords(sub));
     default:
-      return undefined;
+      return sub ? programStep(["git", sub]) : undefined;
   }
 }
 
 const SCRIPT = /\.(ts|mts|js|mjs|cjs|py|sh)$/;
 const TEST_RUNNERS = new Set(["pytest", "vitest", "jest"]);
 
-/** One step understood, or undefined when it is not a command this knows. */
-function describeStep(text: string): Step | undefined {
-  const all = commandWords(text);
+/**
+ * A step named by its program and up to two subcommands (`rex capture`, `gh pr checks`), or undefined
+ * when its first word is not a program name (`[`, `if`, `$x`, `f()`).
+ */
+function programStep(all: string[]): Step | undefined {
   const program = basename(all[0] ?? "");
+  if (!/^[A-Za-z0-9][\w.+-]*$/.test(program)) return undefined;
+  const subcommands: string[] = [];
+  for (const word of all.slice(1)) {
+    if (subcommands.length === 2 || !/^[a-z][a-z0-9-]*$/.test(word)) break;
+    subcommands.push(word);
+  }
+  return { verb: "run", parts: [{ text: program, role: "command" }, ...(subcommands.length ? [{ text: ` ${subcommands.join(" ")}` }] : [])], rank: PROGRAM_RANK };
+}
+
+const TEMPORARY = /^(\/tmp\/|\/private\/tmp\/|\$\{?TMPDIR)/;
+
+/** One step understood: by what it does, else by its program; undefined when it names no program. */
+function describeStep(text: string): Step | undefined {
+  let rest = text;
+  for (let match = LEADING_SUBSTITUTION.exec(rest); match; match = LEADING_SUBSTITUTION.exec(rest)) rest = rest.slice(match[0].length);
+  const all = commandWords(rest);
+  if (all.length === 0) return NOISE;
+  return knownStep(all) ?? programStep(all);
+}
+
+/** A step this knows by what it does, or undefined. */
+function knownStep(all: string[]): Step | undefined {
+  const program = basename(all[0]);
   const args = all.slice(1);
   if (program === "git") return gitStep(args);
-  if (program === "echo" || program === "printf") return NOISE;
-  if (program === "sed") {
-    const range = args.includes("-n") ? operands(args, ["-e"]).find((arg) => /^\d+,\d+p$/.test(arg)) : undefined;
-    const path = operands(args, ["-e"]).filter((arg) => arg !== range).pop();
-    return range && path ? step("read", file(path), ` ${range.slice(0, -1).replace(",", "-")}`) : undefined;
+  if (NOISE_PROGRAMS.has(program)) return NOISE;
+  if (program === "mkdir" && args.includes("-p")) return NOISE;
+  if (program === "rm") {
+    const paths = operands(args);
+    if (paths.length === 0) return undefined;
+    return paths.every((path) => TEMPORARY.test(path)) ? NOISE : step("delete", ...files(paths));
   }
-  if (program === "cat" || program === "head" || program === "tail") {
-    const path = operands(args, ["-n", "-c"]).pop();
-    return path ? step("read", file(path)) : undefined;
+  if (program === "sed") {
+    // sed -n prints what it is told to: a read. Without -n it rewrites its input, which is not a read.
+    if (!args.includes("-n")) return undefined;
+    const range = args.find((arg) => /^\d+,\d+p$/.test(arg));
+    // The script is the first operand, unless -e gave it.
+    const paths = operands(args, ["-e"]).slice(args.includes("-e") ? 0 : 1);
+    const path = paths.pop();
+    if (!path) return undefined;
+    return range ? step("read", file(path), ` ${range.slice(0, -1).replace(",", "-")}`) : step("read", file(path));
+  }
+  if (program === "cat" || program === "head" || program === "tail" || program === "wc" || program === "stat") {
+    const paths = operands(args, ["-n", "-c", "-f"]);
+    if (paths.length === 0) return undefined;
+    return program === "wc" || program === "stat" ? step("read", ...files(paths)) : step("read", file(paths[paths.length - 1]));
+  }
+  if (program === "jq") {
+    const [, ...paths] = operands(args, ["--arg", "--argjson", "--indent"]);
+    return paths.length ? step("read", ...files(paths)) : undefined;
+  }
+  if (program === "ls" || program === "du") {
+    const paths = operands(args, ["-d"]);
+    return paths.length ? step("list", ...files(paths)) : step("list", ".");
+  }
+  if (program === "find") {
+    const at = args.findIndex((arg) => /^-i?(name|path)$/.test(arg));
+    if (at >= 0 && args[at + 1]) return step("find", { text: args[at + 1], role: "pattern" });
+    const start = args.find((arg) => !arg.startsWith("-"));
+    return start ? step("find", file(start)) : undefined;
+  }
+  if (program === "curl" || program === "wget") {
+    const url = args.find((arg) => /^https?:\/\//.test(arg));
+    return url ? step("fetch", url.replace(/^https?:\/\//, "").replace(/[?#].*$/, "")) : undefined;
+  }
+  if (program === "gh" && args[0] === "api") {
+    const [path] = operands(args.slice(1), ["--jq", "-q", "-H", "--header", "-X", "--method", "-f", "-F", "--field", "--raw-field"]);
+    return path ? step("fetch", path.replace(/^\/?repos\//, "")) : undefined;
+  }
+  if (program === "ps" || program === "pgrep") return step("check", { text: program, role: "command" });
+  if (program === "kill" || program === "pkill") {
+    const targets = operands(args, ["-s"]);
+    if (targets.length === 0) return undefined;
+    return step("stop", targets.length === 1 ? targets[0] : `${targets.length} processes`);
   }
   if (program === "rg" || program === "grep") {
     const valued = ["-e", "-g", "-t", "-T", "-A", "-B", "-C", "-m", "-f", "--glob", "--type", "--max-count"];
@@ -203,11 +284,19 @@ function describeStep(text: string): Step | undefined {
     return step("test", `${program} test`);
   }
   if ((program === "cargo" || program === "go") && args[0] === "test") return step("test", `${program} test`);
+  if (["npm", "pnpm", "yarn", "bun"].includes(program) && (args[0] === "build" || (args[0] === "run" && args[1] === "build"))) {
+    return step("build", `${program} build`);
+  }
+  if ((program === "cargo" || program === "go") && args[0] === "build") return step("build", `${program} build`);
   if (TEST_RUNNERS.has(program)) {
     const target = operands(args)[0];
     return target ? step("test", file(target)) : step("test", program);
   }
   if (["node", "python", "python3", "tsx", "bun", "deno", "bash", "sh", "zsh"].includes(program)) {
+    // Code given on the command line: the language names it; the code is one click away.
+    if (args.includes(program.startsWith("python") || ["bash", "sh", "zsh"].includes(program) ? "-c" : "-e") || args.includes("--eval")) {
+      return step("run", `inline ${program.replace(/\d+$/, "")}`);
+    }
     const script = operands(args, ["--import", "--require", "-r", "-m"]).find((arg) => SCRIPT.test(arg));
     return script ? step("run", file(script)) : undefined;
   }
@@ -259,21 +348,36 @@ function assemble(parts: Part[]): { text: string; spans: Span[] } {
 
 /**
  * What a command line does: the step that matters most names it ("commit" and its subject), steps
- * with the same verb add their text, and a read or a check adds the other reads and checks. A line
- * with any step this does not know stays a shell line, so nothing it does is hidden.
+ * with the same verb add their text, a read or a check adds the other reads and checks, and a step
+ * known only by its program adds that name. A loop is named by its body. A line with a step that
+ * names no program, or with nothing but noise, stays a shell line.
  */
 export function describeCommand(command: string): CommandView {
   const line = withoutLeadingCd(command.trim());
-  const described = splitOutsideQuotes(line, false).map(describeStep);
+  let loop = false;
+  const described = splitOutsideQuotes(line, false).map((text) => {
+    const head = /^(for|while|until)\s/.exec(text);
+    if (head) loop = true;
+    return head ? NOISE : describeStep(text.replace(/^do\s+/, ""));
+  });
   const steps = described.filter((one) => one !== NOISE);
   if (steps.length === 0 || steps.some((one) => one === undefined)) return { verb: "run", text: line, shell: true, spans: shellSpans(line) };
   const known = steps as Step[];
   const main = known.reduce((best, one) => (one.rank > best.rank ? one : best));
   const commit = known.find((one) => one.verb === "commit");
   if (main.verb === "push" && commit) return { verb: "push", shell: false, ...assemble([...commit.parts, { text: " → " }, ...main.parts]) };
-  const parts = [...main.parts];
+  const parts = [...(loop ? [{ text: "loop · " }] : []), ...main.parts];
+  // A step the line runs twice (`git status; …; git status`) is named once.
+  const named = new Set<string>();
+  const first = (one: Step) => {
+    const text = `${one.verb} ${one.parts.map((part) => part.text).join("")}`;
+    if (named.has(text)) return false;
+    named.add(text);
+    return true;
+  };
+  first(main);
   for (const one of known) {
-    if (one === main) continue;
+    if (one === main || one.rank === PROGRAM_RANK || !first(one)) continue;
     if (one.verb === main.verb) {
       // A second git check drops its "git ": "git status · diff".
       const [first, second, ...rest] = one.parts;
@@ -281,5 +385,7 @@ export function describeCommand(command: string): CommandView {
       parts.push({ text: " · " }, ...(dropGit ? [{ ...second, text: second.text.trimStart() }, ...rest] : one.parts));
     } else if (main.rank <= RANK.read && one.rank <= RANK.read) parts.push({ text: ` · ${one.verb} ` }, ...one.parts);
   }
+  // Steps known only by their program come last: what the line does first, then what else it runs.
+  for (const one of known) if (one !== main && one.rank === PROGRAM_RANK && first(one)) parts.push({ text: " · " }, ...one.parts);
   return { verb: main.verb, shell: false, ...assemble(parts) };
 }

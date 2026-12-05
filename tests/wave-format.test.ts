@@ -62,7 +62,8 @@ test("a running row's wave says what kind of work runs: out, in, history, a chec
   assert.equal(name(rowWave("command", "branch")), "helix");
   assert.equal(name(rowWave("command", "run", "rebase")), "helix");
   assert.equal(name(rowWave("command", "test")), "pulse");
-  for (const verb of ["read", "find", "check", "stage"]) assert.equal(name(rowWave("command", verb)), "ribbon", verb);
+  assert.equal(name(rowWave("command", "fetch")), "comet <-", "curl and gh api bring data in, as a web fetch does");
+  for (const verb of ["read", "list", "find", "check", "stage"]) assert.equal(name(rowWave("command", verb)), "ribbon", verb);
   for (const kind of ["file", "search", "edit"]) assert.equal(name(rowWave(kind)), "ribbon", kind);
   assert.equal(name(rowWave("command", "run")), "default", "any other command keeps the running wave");
   assert.equal(name(rowWave("command")), "default", "a group of commands keeps it too");
