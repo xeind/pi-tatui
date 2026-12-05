@@ -7,6 +7,8 @@
 // All colours come from rowTheme(theme) + blend(..., "srgb") + emphasisColor(theme); zero RGB literals.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
+import { brailleGlyphs } from "./braille-dots.ts";
 import { blend, emphasisColor } from "./drawing.ts";
 import type { GitCommandSpec, GitOutcome } from "./git-diagram-format.ts";
 
@@ -123,6 +125,74 @@ function travelWire(length: number, now: number, theme: Theme, reverse = false, 
   return out;
 }
 
+/** A push or pull wire in braille dots: a floor of dots on the cells' third row, lifted where the pulse is. */
+const WIRE_FLOOR = 0b0100;
+const WIRE_LIFT = 0b0010;
+/** The landing is replayed from the finish in steps this long, the size of a frame at 60 fps. */
+const LANDING_STEP_MS = 16;
+
+function dotWire(cells: number, mask: (dot: number) => number, color: (cell: number) => Color, theme: Theme): string {
+  return brailleGlyphs(Array.from({ length: cells * 2 }, (_, dot) => mask(dot)))
+    .map((glyph, cell) => styled(theme, color(cell), glyph))
+    .join("");
+}
+
+/**
+ * The running wire in dots: a two-dot-high pulse slides along the floor half a cell at a time, on
+ * today's period, and lights the cells it passes from border to accent. `reverse` runs it right to left.
+ */
+function travelDots(cells: number, now: number, theme: Theme, reverse: boolean): string {
+  const dots = cells * 2;
+  const pos = ((now % WIRE_PERIOD_MS) / WIRE_PERIOD_MS) * (dots + 7.2) - 2.4;
+  const along = (dot: number) => (reverse ? dots - 1 - dot : dot);
+  const glow = (cell: number) => Math.max(...[2 * cell, 2 * cell + 1].map((dot) => Math.exp(-((along(dot) - pos) ** 2) / 5)));
+  return dotWire(cells, (dot) => WIRE_FLOOR | (Math.abs(along(dot) - pos) < 1.5 ? WIRE_LIFT : 0), (cell) => blend(theme.colors.border, theme.colors.accent, glow(cell), "srgb"), theme);
+}
+
+/**
+ * Where a dot wire's landing is `settleMs` after the command finished: `head` is how many dots the
+ * fill has crossed, `tip` how far the end dot has landed, 0 to 1. A tui spring carries the fill and a
+ * tui transition lands the tip; both are replayed from the finish on each draw, so a frame depends
+ * only on its time, whenever pi draws it. From GIT_DIAGRAM_SETTLE_MS on it is at rest.
+ */
+function dotLanding(dots: number, settleMs: number): { head: number; tip: number } {
+  const tui = loadedTui();
+  if (!tui || settleMs >= GIT_DIAGRAM_SETTLE_MS) return { head: dots, tip: 1 };
+  const head = tui.createSpring(0, { stiffness: 320, damping: 30 });
+  const tip = tui.createTransition(0, { duration: TIP_LANDING_MS });
+  const frame = paintFrame(tui, tui.createCells(1, 1), tui.createStyles());
+  head.to(dots);
+  for (let time = 0; ; time = Math.min(settleMs, time + LANDING_STEP_MS)) {
+    frame.time = time;
+    head.update(frame);
+    if (head.value >= dots - 1) tip.to(1);
+    tip.update(frame);
+    if (time >= settleMs) break;
+  }
+  return { head: head.value, tip: tip.value };
+}
+/** How long the end dot takes to land once the fill is a dot from it: the fill gets there at about 175 ms, so the tip is still by 275 ms. */
+const TIP_LANDING_MS = 100;
+
+/** The landed wire in dots: behind the fill's head the floor eases from accent to success; ahead of it, border. */
+function landDots(cells: number, landing: { head: number; tip: number }, theme: Theme, reverse: boolean): string {
+  const { border, accent, success } = theme.colors;
+  return dotWire(
+    cells,
+    () => WIRE_FLOOR,
+    (cell) => {
+      const behind = landing.head - (2 * (reverse ? cells - 1 - cell : cell) + 1);
+      return behind <= 0 ? border : blend(blend(accent, success, Math.min(1, behind / 4), "srgb"), success, landing.tip, "srgb");
+    },
+    theme,
+  );
+}
+
+/** The end dot of a dot wire: a pending circle until the fill reaches it, then a dot that eases from accent to `restColor`. */
+function landedTipDot(landing: { tip: number }, restColor: Color, theme: Theme): string {
+  return landing.tip > 0 ? styled(theme, blend(theme.colors.accent, restColor, landing.tip, "srgb"), "●") : pendingDot(theme);
+}
+
 function landWire(length: number, restColor: Color, settleMs: number, theme: Theme, char = "─", reverse = false): string {
   const { border, accent, syntaxType } = theme.colors;
   const emphasis = emphasisColor(theme);
@@ -208,6 +278,8 @@ export function renderGitDiagram(
   const ind = narrow ? "  " : "      ";
   const st = running ? -1 : settleMs * LANDING_SPEED;
   const out = outcome ?? { kind: "ok" };
+  // With tui loaded, push and pull wires draw in braille dots with a spring landing; without it, as box lines.
+  const dotted = loadedTui() !== undefined;
   const branch = out.branch || spec.branch || "main";
   // The row above already names the remote ("push  origin main"), and the branch when it was given.
   const showBranch = !spec.branch;
@@ -248,7 +320,7 @@ export function renderGitDiagram(
     const srcDots = narrow ? "●──●" : "●──●──●";
     const wireLen = narrow ? 3 : 5;
     if (running) {
-      const wire = travelWire(wireLen, now, theme, false, "━");
+      const wire = dotted ? travelDots(wireLen, now, theme, false) : travelWire(wireLen, now, theme, false, "━");
       const r1 = narrow
         ? `${ind}${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}`
         : `${ind}${branchLead}${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}`;
@@ -277,8 +349,11 @@ export function renderGitDiagram(
       const r2 = narrow ? `${ind}${detail}` : `${ind}      ${detail}`;
       return [fit(r1, width), fit(r2, width)];
     }
-    const okWire = landWire(wireLen, success, st, theme) + landDot("▸", success, st - wireLen * WIRE_CELL_MS, theme);
-    const landedTip = landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
+    const landing = dotLanding(wireLen * 2, settleMs);
+    const okWire = dotted
+      ? landDots(wireLen, landing, theme, false) + styled(theme, landing.head >= wireLen * 2 - 0.5 ? success : border, "▸")
+      : landWire(wireLen, success, st, theme) + landDot("▸", success, st - wireLen * WIRE_CELL_MS, theme);
+    const landedTip = dotted ? landedTipDot(landing, success, theme) : landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
     const r1 = narrow
       ? `${ind}${styled(theme, border, srcDots)} ${okWire} ${landedTip}`
       : `${ind}${branchLead}${styled(theme, border, srcDots)} ${okWire} ${landedTip}`;
@@ -293,7 +368,7 @@ export function renderGitDiagram(
     const srcDots = narrow ? "●──●" : "●──●──●";
     const wireLen = narrow ? 3 : 5;
     if (running) {
-      const wire = travelWire(wireLen, now, theme, true, "━");
+      const wire = dotted ? travelDots(wireLen, now, theme, true) : travelWire(wireLen, now, theme, true, "━");
       const r1 = narrow
         ? `${ind}${pendingDot(theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}`
         : `${ind}${branchLead}${pendingDot(theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}`;
@@ -318,8 +393,11 @@ export function renderGitDiagram(
       const r2 = `${ind}${flashAlert("▌", error, st, theme)} ${styled(theme, error, `✗ ${out.note ?? "fetch failed"}`)}`;
       return [fit(r1, width), fit(r2, width)];
     }
-    const okWire = landDot("◂", success, st - wireLen * WIRE_CELL_MS, theme) + landWire(wireLen, success, st, theme, "─", true);
-    const landedTip = landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
+    const landing = dotLanding(wireLen * 2, settleMs);
+    const okWire = dotted
+      ? styled(theme, landing.head >= wireLen * 2 - 0.5 ? success : border, "◂") + landDots(wireLen, landing, theme, true)
+      : landDot("◂", success, st - wireLen * WIRE_CELL_MS, theme) + landWire(wireLen, success, st, theme, "─", true);
+    const landedTip = dotted ? landedTipDot(landing, success, theme) : landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
     const r1 = narrow
       ? `${ind}${landedTip} ${okWire} ${styled(theme, border, srcDots)}`
       : `${ind}${branchLead}${landedTip} ${okWire} ${styled(theme, border, srcDots)}`;

@@ -8,6 +8,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { classifyGitCommand, parseGitOutcome } from "../../compact-tool-rows/git-diagram-format.ts";
 import { renderGitDiagram } from "../../compact-tool-rows/git-diagram.ts";
 import { rowTheme } from "../../compact-tool-rows/drawing.ts";
+import { loadBrailleCanvas } from "../../compact-tool-rows/braille-dots.ts";
 import { homedir } from "node:os";
 
 // Pi's live theme is not a public export, so it is read from the installed release.
@@ -15,6 +16,8 @@ const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases
 
 initTheme("nightingale");
 const theme = rowTheme(piTheme);
+// pi loads tui as pi-display starts; push and pull wires draw in dots once it has. BOX=1 records without it.
+if (process.env.BOX !== "1") await loadBrailleCanvas();
 const op = process.argv[2] ?? "push";
 const width = Number(process.argv[3] ?? 74);
 
