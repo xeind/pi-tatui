@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WAVE_SHAPES, flatWave, waveGlyphs, waveIsQuiet, waveShape } from "../compact-tool-rows/wave-format.ts";
+import { WAVE_SHAPES, flatWave, rowWave, waveGlyphs, waveIsQuiet, waveShape } from "../compact-tool-rows/wave-format.ts";
 
 const frame = (shape: number, now: number, cells = 4) => waveGlyphs(shape, cells, now).map((cell) => cell.glyph).join("");
 /** Two seconds of a shape, a frame every 40 ms. */
@@ -50,4 +50,20 @@ test("a quiet wave lies flat, and an agent never seen active is not quiet", () =
   assert.equal(waveIsQuiet(undefined, 99_000), false);
   assert.equal(waveIsQuiet(10_000, 39_999), false);
   assert.equal(waveIsQuiet(10_000, 40_000), true);
+});
+
+test("a running row's wave says what kind of work runs: out, in, history, a check, or quick local work", () => {
+  const name = (wave: ReturnType<typeof rowWave>) => (wave ? `${WAVE_SHAPES[wave.shape].name}${wave.reverse ? " <-" : ""}` : "default");
+  assert.equal(name(rowWave("command", "push")), "comet");
+  assert.equal(name(rowWave("command", "run", "pr")), "comet", "gh pr sends to the remote");
+  assert.equal(name(rowWave("command", "pull")), "comet <-");
+  assert.equal(name(rowWave("web")), "comet <-", "a fetch brings data in");
+  assert.equal(name(rowWave("command", "commit")), "helix");
+  assert.equal(name(rowWave("command", "branch")), "helix");
+  assert.equal(name(rowWave("command", "run", "rebase")), "helix");
+  assert.equal(name(rowWave("command", "test")), "pulse");
+  for (const verb of ["read", "find", "check", "stage"]) assert.equal(name(rowWave("command", verb)), "ribbon", verb);
+  for (const kind of ["file", "search", "edit"]) assert.equal(name(rowWave(kind)), "ribbon", kind);
+  assert.equal(name(rowWave("command", "run")), "default", "any other command keeps the running wave");
+  assert.equal(name(rowWave("command")), "default", "a group of commands keeps it too");
 });

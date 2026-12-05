@@ -28,26 +28,6 @@ export type GitOutcome = {
 
 const GIT_CHAIN_SEP = /\s*(?:&&|;)\s*/;
 
-/** Map each git operation to one of the 6 catalogue wave shapes in wave-format.ts. */
-export function gitWaveForOp(op: GitOpKind): { shape: number; reverse: boolean } {
-  switch (op) {
-    case "commit":
-      return { shape: 0, reverse: false }; // swell (filled wave)
-    case "push":
-      return { shape: 2, reverse: false }; // comet ->
-    case "pull":
-      return { shape: 2, reverse: true }; // comet <-
-    case "branch":
-      return { shape: 3, reverse: false }; // ribbon
-    case "rebase":
-      return { shape: 1, reverse: false }; // helix
-    case "chained":
-      return { shape: 4, reverse: false }; // pulse (ekg)
-    case "pr":
-      return { shape: 5, reverse: false }; // voice (center eq)
-  }
-}
-
 function classifySingle(segment: string): GitCommandSpec | undefined {
   const trimmed = segment.trim();
   const ghPr = /^gh\s+pr\s+(create|merge|edit|ready|view)\b(.*)$/.exec(trimmed);

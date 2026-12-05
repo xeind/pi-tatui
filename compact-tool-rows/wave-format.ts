@@ -37,6 +37,26 @@ export const WAVE_SHAPES: { name: string; rows: WaveShape }[] = [
   { name: "voice", rows: (column, phase) => { const level = Math.abs(Math.sin(phase * 0.9 - column * 0.7)); return level < 0.35 ? [2] : level < 0.7 ? [1, 2] : [0, 1, 2, 3]; } },
 ];
 
+const shapeIndex = (name: string): number => WAVE_SHAPES.findIndex((shape) => shape.name === name);
+
+/**
+ * The wave a running tool row draws, by what the call does: data going out (comet →), data coming
+ * in (comet ←), history being written (helix), a check of health (pulse), or quick local work (ribbon).
+ * Undefined keeps the default running wave. `verb` is describeCommand's, `gitOp` the git diagram's;
+ * a group of several commands has neither and keeps the default.
+ */
+export function rowWave(kind: string, verb?: string, gitOp?: string): { shape: number; reverse: boolean } | undefined {
+  const [helix, comet, ribbon, pulse] = ["helix", "comet", "ribbon", "pulse"].map(shapeIndex);
+  if (kind === "web") return { shape: comet, reverse: true };
+  if (kind === "file" || kind === "search" || kind === "edit") return { shape: ribbon, reverse: false };
+  if (verb === "push" || gitOp === "pr") return { shape: comet, reverse: false };
+  if (verb === "pull") return { shape: comet, reverse: true };
+  if (verb === "commit" || verb === "branch" || gitOp === "rebase") return { shape: helix, reverse: false };
+  if (verb === "test") return { shape: pulse, reverse: false };
+  if (verb === "read" || verb === "find" || verb === "check" || verb === "stage") return { shape: ribbon, reverse: false };
+  return undefined;
+}
+
 /**
  * The shape of the agent or process at `place`: it keeps it for as long as it runs. Shape alone
  * tells agents apart; every wave takes the same state colour.

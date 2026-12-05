@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyGitCommand, gitWaveForOp, parseGitOutcome } from "../compact-tool-rows/git-diagram-format.ts";
-import { waveGlyphs } from "../compact-tool-rows/wave-format.ts";
+import { classifyGitCommand, parseGitOutcome } from "../compact-tool-rows/git-diagram-format.ts";
+import { rowWave, waveGlyphs } from "../compact-tool-rows/wave-format.ts";
 
 test("classifyGitCommand maps all seven git operations and skips read-only commands", () => {
   assert.equal(classifyGitCommand("git commit -m 'fix: dot pitch'")?.op, "commit");
@@ -22,9 +22,10 @@ test("classifyGitCommand maps all seven git operations and skips read-only comma
   assert.equal(classifyGitCommand("npm run test"), undefined);
 });
 
-test("gitWaveForOp gives push and pull opposite directions", () => {
-  const push = gitWaveForOp("push");
-  const pull = gitWaveForOp("pull");
+test("push and pull waves run in opposite directions", () => {
+  const push = rowWave("command", "push");
+  const pull = rowWave("command", "pull");
+  if (!push || !pull) throw new Error("push and pull have their own wave");
   assert.equal(push.shape, pull.shape);
   assert.equal(push.reverse, false);
   assert.equal(pull.reverse, true);

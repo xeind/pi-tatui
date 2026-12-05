@@ -107,7 +107,8 @@ import {
   wirePulse,
   writeSize,
 } from "./live-format.ts";
-import { classifyGitCommand, gitWaveForOp, parseGitOutcome } from "./git-diagram-format.ts";
+import { classifyGitCommand, parseGitOutcome } from "./git-diagram-format.ts";
+import { rowWave } from "./wave-format.ts";
 import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "./git-diagram.ts";
 
 // Each kind of call has its own colour, so rows scan by kind: run things, change things, look at
@@ -881,7 +882,7 @@ class CallView implements Component {
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
       const glyph = awaiting
         ? " ".repeat(WIDE_GLYPH_COLUMNS - 1) + theme.style("▲", { fg: blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * ((Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2), "srgb") })
-        : wideStatusGlyph(state, theme, live?.silent, level, recede, gitSpec ? gitWaveForOp(gitSpec.op) : undefined);
+        : wideStatusGlyph(state, theme, live?.silent, level, recede, rowWave(group.kind, view?.verb, gitSpec?.op));
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;

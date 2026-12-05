@@ -185,7 +185,7 @@ assert.equal(agentRows.length, AGENTS, `the tree draws ${AGENTS} agent rows:\n${
 const runningLines = runningViews.map((view) => view.render(WIDTH).map(strip));
 for (const lines of runningLines) {
   assert.equal(lines.length, 1, `each running call draws one row: ${JSON.stringify(lines)}`);
-  assert.match(lines[0], /^ [⠀-⣿]{3} run /, "a running row starts with a braille wave");
+  assert.match(lines[0], /^ [⠀-⣿]{3} [a-z]+ +\S/, "a running row starts with a braille wave, then its verb");
 }
 const finishedLines = groups.finishedRows.render(WIDTH).map(strip);
 assert.equal(finishedLines.length, FINISHED, "each finished call draws one row");
