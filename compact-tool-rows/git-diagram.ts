@@ -18,18 +18,21 @@ const STAGGER_MS = 90;
 const WIRE_CELL_MS = 40;
 const FLASH_DUR_MS = 740;
 const WIRE_PERIOD_MS = 1_300;
-const DOT_BREATH_MS = 1_300;
-const TEXT_BREATH_MS = 2_000;
 const NARROW_WIDTH = 56;
+/**
+ * The landing timings above are drawn this many times faster, so the slowest landing (an alert flash,
+ * 730 ms at 1×) is still by 292 ms: product motion stays under 300 ms (ui-craft motion.md §4) on a
+ * command run many times a day.
+ */
+const LANDING_SPEED = 2.5;
 
 /** Maximum time (ms) a git diagram stays animated after a command finishes. */
-export const GIT_DIAGRAM_SETTLE_MS = MATERIALIZE_MS + SETTLE_MS + STAGGER_MS * 2 + 55;
+export const GIT_DIAGRAM_SETTLE_MS = Math.ceil(FLASH_DUR_MS / LANDING_SPEED);
 
 const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
 const easeOutCubic = (t: number) => 1 - (1 - clamp01(t)) ** 3;
 const easeInOutSine = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(t));
 const easeOutQuart = (t: number) => 1 - (1 - clamp01(t)) ** 4;
-const sinePulse = (now: number, periodMs: number) => (Math.sin((now / periodMs) * 2 * Math.PI) + 1) / 2;
 
 function mix3(a: Color, b: Color, c: Color, t: number): Color {
   const u = clamp01(t);
@@ -40,27 +43,25 @@ function styled(theme: Theme, color: Color, text: string, bold = false): string 
   return theme.style(text, bold ? { fg: color, bold: true } : { fg: color });
 }
 
-function breatheStatus(text: string, now: number, theme: Theme): string {
-  const col = blend(theme.colors.dim, theme.colors.accent, 0.55 * sinePulse(now, TEXT_BREATH_MS), "srgb");
-  return styled(theme, col, text);
+// While a command runs, only the wire moves: its status text and its target dot hold still, so one
+// thing on the row says "in progress". The text names what was run, never a phase git has not printed.
+function statusText(text: string, theme: Theme): string {
+  return styled(theme, theme.colors.dim, text);
 }
 
-function pendingDot(now: number, theme: Theme, periodMs = DOT_BREATH_MS): string {
-  return styled(theme, blend(theme.colors.border, theme.colors.accent, sinePulse(now, periodMs), "srgb"), "○");
+function pendingDot(theme: Theme): string {
+  return styled(theme, theme.colors.border, "○");
 }
 
 /**
- * Damped in-place alert flash for conflicts, rejections, failures, and forced updates.
- * Two calm beats (~1.6 Hz, below the 2 Hz cap) decaying smoothly to rest — never a forward sweep.
+ * In-place alert flash for conflicts, rejections, failures, and forced updates: one flash from the
+ * emphasis colour that eases to the alert colour — never a forward sweep.
  */
 function flashAlert(glyph: string, alertColor: Color, settleMs: number, theme: Theme): string {
   if (settleMs < 0) return styled(theme, theme.colors.border, glyph);
   if (settleMs >= FLASH_DUR_MS) return styled(theme, alertColor, glyph);
   const u = settleMs / FLASH_DUR_MS;
-  // Two damped beats: peaks near u = 0.08 and u = 0.52, settling cleanly to 0 at u = 1.0
-  const envelope = (1 - u) ** 1.35;
-  const beat = Math.pow(Math.abs(Math.cos(u * Math.PI * 1.5)), 1.6);
-  const k = clamp01(envelope * (0.35 + 0.65 * beat));
+  const k = clamp01((1 - u) ** 1.35);
   const col = blend(alertColor, emphasisColor(theme), k * 0.85, "srgb");
   return styled(theme, col, glyph, k > 0.45);
 }
@@ -205,18 +206,21 @@ export function renderGitDiagram(
   const refColor = syntaxKeyword ?? text;
   const narrow = width < NARROW_WIDTH;
   const ind = narrow ? "  " : "      ";
-  const st = running ? -1 : settleMs;
+  const st = running ? -1 : settleMs * LANDING_SPEED;
   const out = outcome ?? { kind: "ok" };
   const branch = out.branch || spec.branch || "main";
-  const remoteRef = spec.branch ? `${spec.remote}/${spec.branch}` : `${spec.remote}/${branch}`;
+  // The row above already names the remote ("push  origin main"), and the branch when it was given.
+  const showBranch = !spec.branch;
+  const branchLead = showBranch ? `${styled(theme, refColor, branch)}  ` : "";
+  const branchNote = (note: string) => (showBranch ? `${branch} · ${note}` : note);
 
   if (spec.op === "commit") {
     const hist = narrow ? "●" : "●──●";
     const subInd = narrow ? "   " : "      ";
     if (running) {
       const wire = travelWire(2, now, theme, false, "─");
-      const r1 = `${ind}${styled(theme, border, hist)}${wire}${pendingDot(now, theme, 1_200)}  ${styled(theme, refColor, branch)}`;
-      const r2 = `${ind}${subInd}${styled(theme, border, "╰─")} ${breatheStatus("committing…", now, theme)}`;
+      const r1 = `${ind}${styled(theme, border, hist)}${wire}${pendingDot(theme)}  ${styled(theme, refColor, branch)}`;
+      const r2 = `${ind}${subInd}${styled(theme, border, "╰─")} ${statusText("committing…", theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "error") {
@@ -246,19 +250,18 @@ export function renderGitDiagram(
     if (running) {
       const wire = travelWire(wireLen, now, theme, false, "━");
       const r1 = narrow
-        ? `${ind}${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(now, theme)}  ${styled(theme, dim, remoteRef)}`
-        : `${ind}${styled(theme, refColor, branch)}  ${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(now, theme)}  ${styled(theme, dim, remoteRef)}`;
-      const r2 = narrow
-        ? `${ind}${styled(theme, refColor, branch)} · ${breatheStatus(spec.op === "chained" ? "pushing…" : "writing objects…", now, theme)}`
-        : `${ind}      ${breatheStatus(spec.op === "chained" ? "committing & pushing…" : "writing objects…", now, theme)}`;
+        ? `${ind}${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}`
+        : `${ind}${branchLead}${styled(theme, accent, srcDots)} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}`;
+      const status = spec.op === "chained" ? "committing & pushing…" : "pushing…";
+      const r2 = narrow ? `${ind}${statusText(branchNote(status), theme)}` : `${ind}      ${statusText(status, theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "rejected" || out.kind === "error") {
       // In-place error flash on broken wire & gutter (never a forward sweep)
       const broken = narrow ? "─✗─" : "──✗───";
       const r1 = narrow
-        ? `${ind}${styled(theme, text, srcDots)} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, "○")}  ${styled(theme, dim, remoteRef)}`
-        : `${ind}${styled(theme, refColor, branch)}  ${styled(theme, text, srcDots)} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, "○")}  ${styled(theme, dim, remoteRef)}`;
+        ? `${ind}${styled(theme, text, srcDots)} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, "○")}`
+        : `${ind}${branchLead}${styled(theme, text, srcDots)} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, "○")}`;
       const r2 = `${ind}${flashAlert("▌", error, st, theme)} ${styled(theme, error, `✗ ${out.note ?? "rejected"}`)}`;
       return [fit(r1, width), fit(r2, width)];
     }
@@ -266,8 +269,8 @@ export function renderGitDiagram(
       // In-place warning flash on ▲ wire and tip (caution, not a green sweep)
       const warnWire = narrow ? "─▲▸" : "──▲──▸";
       const r1 = narrow
-        ? `${ind}${styled(theme, warning, srcDots)} ${flashAlert(warnWire, warning, st, theme)} ${flashAlert("●", warning, st, theme)}  ${styled(theme, refColor, remoteRef)}`
-        : `${ind}${styled(theme, refColor, branch)}  ${styled(theme, warning, srcDots)} ${flashAlert(warnWire, warning, st, theme)} ${flashAlert("●", warning, st, theme)}  ${styled(theme, refColor, remoteRef)}`;
+        ? `${ind}${styled(theme, warning, srcDots)} ${flashAlert(warnWire, warning, st, theme)} ${flashAlert("●", warning, st, theme)}`
+        : `${ind}${branchLead}${styled(theme, warning, srcDots)} ${flashAlert(warnWire, warning, st, theme)} ${flashAlert("●", warning, st, theme)}`;
       const detail = out.range && !narrow
         ? `${styled(theme, warning, "▲ forced update")} ${styled(theme, dim, `· ${out.range}`)}`
         : `${styled(theme, warning, "▲ forced")} ${styled(theme, dim, `· ${branch}`)}`;
@@ -277,10 +280,10 @@ export function renderGitDiagram(
     const okWire = landWire(wireLen, success, st, theme) + landDot("▸", success, st - wireLen * WIRE_CELL_MS, theme);
     const landedTip = landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
     const r1 = narrow
-      ? `${ind}${styled(theme, border, srcDots)} ${okWire} ${landedTip}  ${styled(theme, refColor, remoteRef)}`
-      : `${ind}${styled(theme, refColor, branch)}  ${styled(theme, border, srcDots)} ${okWire} ${landedTip}  ${styled(theme, refColor, remoteRef)}`;
+      ? `${ind}${styled(theme, border, srcDots)} ${okWire} ${landedTip}`
+      : `${ind}${branchLead}${styled(theme, border, srcDots)} ${okWire} ${landedTip}`;
     const detail = narrow
-      ? `${branch} · ${out.note ?? "fast-forward"}`
+      ? branchNote(out.note ?? "fast-forward")
       : out.range ? `${out.range} · ${out.note ?? "fast-forward"}` : (out.note ?? "fast-forward");
     const r2 = narrow ? `${ind}${styled(theme, dim, detail)}` : `${ind}      ${styled(theme, dim, detail)}`;
     return [fit(r1, width), fit(r2, width)];
@@ -292,11 +295,10 @@ export function renderGitDiagram(
     if (running) {
       const wire = travelWire(wireLen, now, theme, true, "━");
       const r1 = narrow
-        ? `${ind}${pendingDot(now, theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}  ${styled(theme, dim, remoteRef)}`
-        : `${ind}${styled(theme, refColor, branch)}  ${pendingDot(now, theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}  ${styled(theme, dim, remoteRef)}`;
-      const r2 = narrow
-        ? `${ind}${styled(theme, refColor, branch)} · ${breatheStatus(spec.isPull ? "receiving…" : "fetching…", now, theme)}`
-        : `${ind}      ${breatheStatus(spec.isPull ? "receiving objects…" : "fetching remote refs…", now, theme)}`;
+        ? `${ind}${pendingDot(theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}`
+        : `${ind}${branchLead}${pendingDot(theme)} ${styled(theme, accent, "◂")}${wire} ${styled(theme, accent, srcDots)}`;
+      const status = spec.isPull ? "pulling…" : "fetching…";
+      const r2 = narrow ? `${ind}${statusText(branchNote(status), theme)}` : `${ind}      ${statusText(status, theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "merge") {
@@ -305,24 +307,24 @@ export function renderGitDiagram(
       const botRail = narrow ? "╰──○──╯" : "╰──○──○──╯";
       const botPad = narrow ? "" : "   ";
       const r1 = `${ind}${mergeFusionRail(topRail, accent, success, border, st, theme)}${landDot("◆", success, st - topRail.length * 24, theme)}  ${styled(theme, refColor, branch)}`;
-      const r2 = `${ind}${botPad}${mergeFusionRail(botRail, refColor, success, border, st, theme)}  ${styled(theme, dim, remoteRef)}`;
+      const r2 = `${ind}${botPad}${mergeFusionRail(botRail, refColor, success, border, st, theme)}  ${styled(theme, dim, "merged")}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "error") {
       const broken = narrow ? "─✗─" : "──✗───";
       const r1 = narrow
-        ? `${ind}${styled(theme, border, "○")} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, srcDots)}  ${styled(theme, dim, remoteRef)}`
-        : `${ind}${styled(theme, refColor, branch)}  ${styled(theme, border, "○")} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, srcDots)}`;
+        ? `${ind}${styled(theme, border, "○")} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, srcDots)}`
+        : `${ind}${branchLead}${styled(theme, border, "○")} ${flashAlert(broken, error, st, theme)} ${styled(theme, border, srcDots)}`;
       const r2 = `${ind}${flashAlert("▌", error, st, theme)} ${styled(theme, error, `✗ ${out.note ?? "fetch failed"}`)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     const okWire = landDot("◂", success, st - wireLen * WIRE_CELL_MS, theme) + landWire(wireLen, success, st, theme, "─", true);
     const landedTip = landDot("●", success, st - wireLen * WIRE_CELL_MS - 55, theme);
     const r1 = narrow
-      ? `${ind}${landedTip} ${okWire} ${styled(theme, border, srcDots)}  ${styled(theme, refColor, remoteRef)}`
-      : `${ind}${styled(theme, refColor, branch)}  ${landedTip} ${okWire} ${styled(theme, border, srcDots)}  ${styled(theme, refColor, remoteRef)}`;
+      ? `${ind}${landedTip} ${okWire} ${styled(theme, border, srcDots)}`
+      : `${ind}${branchLead}${landedTip} ${okWire} ${styled(theme, border, srcDots)}`;
     const detail = narrow
-      ? `${branch} · ${out.note ?? "synced"}`
+      ? branchNote(out.note ?? "synced")
       : out.range ? `${out.range} · ${out.note ?? "synced"}` : (out.note ?? "synced");
     const r2 = narrow ? `${ind}${styled(theme, dim, detail)}` : `${ind}      ${styled(theme, dim, detail)}`;
     return [fit(r1, width), fit(r2, width)];
@@ -334,11 +336,11 @@ export function renderGitDiagram(
     if (running) {
       const arm = travelWire(2, now, theme, false, "─");
       const r1 = `${ind}${styled(theme, border, parent)}  ${styled(theme, dim, "HEAD")}`;
-      const r2 = `${ind}${forkPad}${styled(theme, border, "╰")}${arm}${pendingDot(now, theme)}  ${styled(theme, refColor, branch)}`;
+      const r2 = `${ind}${forkPad}${styled(theme, border, "╰")}${arm}${pendingDot(theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     const r1 = `${ind}${styled(theme, border, parent)}  ${styled(theme, dim, "base")}`;
-    const r2 = `${ind}${forkPad}${landWire(1, border, st, theme, "╰")}${landWire(2, success, st - 40, theme)}${landDot("●", success, st - 120, theme)}  ${styled(theme, refColor, branch)}`;
+    const r2 = `${ind}${forkPad}${landWire(1, border, st, theme, "╰")}${landWire(2, success, st - 40, theme)}${landDot("●", success, st - 120, theme)}`;
     return [fit(r1, width), fit(r2, width)];
   }
 
@@ -351,8 +353,8 @@ export function renderGitDiagram(
         const topWire = travelWire(narrow ? 4 : 6, now, theme, false, "─");
         const botArm = travelWire(2, now + 180, theme, false, "─");
         const r1 = narrow
-          ? `${ind}${styled(theme, border, "○")}${topWire}${styled(theme, border, "─")}${pendingDot(now, theme)}  ${styled(theme, refColor, "HEAD")}`
-          : `${ind}${styled(theme, border, "○──○──")}${topWire}${pendingDot(now, theme)}  ${styled(theme, refColor, "HEAD")}  ${styled(theme, accent, "merging…")}`;
+          ? `${ind}${styled(theme, border, "○")}${topWire}${styled(theme, border, "─")}${pendingDot(theme)}  ${styled(theme, refColor, "HEAD")}`
+          : `${ind}${styled(theme, border, "○──○──")}${topWire}${pendingDot(theme)}  ${styled(theme, refColor, "HEAD")}  ${statusText("merging…", theme)}`;
         const r2 = narrow
           ? `${ind}${styled(theme, border, "╰──○")}${botArm}${styled(theme, border, "╯")}  ${styled(theme, refColor, branch)}`
           : `${ind}   ${styled(theme, border, "╰──○──○")}${botArm}${styled(theme, border, "╯")}  ${styled(theme, refColor, branch)}`;
@@ -361,8 +363,8 @@ export function renderGitDiagram(
       const base = narrow ? "○" : "○──○";
       const w1 = travelWire(2, now, theme, false, "─");
       const w2 = travelWire(2, now + 400, theme, false, "─");
-      const r1 = `${ind}${styled(theme, border, base)}${w1}${pendingDot(now, theme)}${w2}${pendingDot(now + 400, theme)}  ${styled(theme, refColor, branch)}`;
-      const r2 = `${ind}${botPad}${styled(theme, border, "╰──○──○")}  ${breatheStatus("replaying…", now, theme)}`;
+      const r1 = `${ind}${styled(theme, border, base)}${w1}${pendingDot(theme)}${w2}${pendingDot(theme)}  ${styled(theme, refColor, branch)}`;
+      const r2 = `${ind}${botPad}${styled(theme, border, "╰──○──○")}  ${statusText("rebasing…", theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "conflict") {
@@ -390,10 +392,10 @@ export function renderGitDiagram(
   const prWireLen = narrow ? 3 : 4;
   if (running) {
     const wire = travelWire(prWireLen, now, theme, false, "─");
-    const r1 = `${ind}${styled(theme, border, "●──●")} ${wire}${styled(theme, accent, "▸")} ${pendingDot(now, theme)}  ${styled(theme, text, prTag)}`;
+    const r1 = `${ind}${styled(theme, border, "●──●")} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}  ${styled(theme, text, prTag)}`;
     const r2 = narrow
-      ? `${ind}${breatheStatus(spec.isMerge ? "merging PR…" : "updating PR…", now, theme)}`
-      : `${ind}      ${breatheStatus(spec.isMerge ? "merging pull request…" : "updating pull request…", now, theme)}`;
+      ? `${ind}${statusText(spec.isMerge ? "merging PR…" : "updating PR…", theme)}`
+      : `${ind}      ${statusText(spec.isMerge ? "merging pull request…" : "updating pull request…", theme)}`;
     return [fit(r1, width), fit(r2, width)];
   }
   if (out.kind === "error") {
