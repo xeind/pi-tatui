@@ -51,6 +51,7 @@ import {
   watchPointer,
   truncatePlain,
   roleSegments,
+  expandTabs,
   type Segment,
 } from "./drawing.ts";
 import { footerParts, shownSlice } from "./box-format.ts";
@@ -944,9 +945,9 @@ class CallView implements Component {
       lines[hover] = theme.bg("selectedBg", lines[hover]);
     }
     this.cacheKey = key;
-    this.cache = lines;
+    this.cache = expandTabs(lines);
     this.targets = targets;
-    return lines;
+    return this.cache;
   }
 
   handleMouse(event: TuiMouseEvent) {
@@ -1046,7 +1047,7 @@ function openDetail(id: string): void {
           bodyHeight = Math.max(3, Math.min(total, Math.floor(tui.terminal.rows * 0.8) - 2));
           top = following ? Math.max(0, total - bodyHeight) : Math.max(0, Math.min(top, total - bodyHeight));
           const range = total > bodyHeight ? ` · ${top + 1}-${Math.min(total, top + bodyHeight)} of ${total}` : "";
-          return detailBox(record, width, bodyHeight, false, top, `↑↓ scroll · esc close${range}`, rows, Date.now()).lines;
+          return expandTabs(detailBox(record, width, bodyHeight, false, top, `↑↓ scroll · esc close${range}`, rows, Date.now()).lines);
         },
         handleInput(data: string) {
           if (keybindings.matches(data, "tui.select.cancel") || keybindings.matches(data, "tui.select.confirm") || data === "q") {

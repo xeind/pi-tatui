@@ -53,6 +53,9 @@ cases.forEach(([name, args], i) => {
 const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%"];
 let bad = 0;
 let broken = 0;
+// pi-tui measures a tab as 3 cells, but a terminal moves to the next tab stop (up to 8), so a raw tab
+// widens the row past its measured width (Bombadil, 2026-12-05: a find row's "278ms" wrapped to "s").
+let tabs = 0;
 let checked = 0;
 // PRINT_WIDTH=40 prints every row at that width, style codes stripped, to read the layout there.
 const printWidth = Number(process.env.PRINT_WIDTH ?? 0);
@@ -65,6 +68,7 @@ const check = (label: string) => {
     views.forEach((v, i) => {
       for (const line of v.render(w)) {
         checked++;
+        if (line.includes("\t")) tabs++;
         const leftover = line.replace(/\x1b\[[0-9;:]*m/g, "").replace(/\x1b\]8;;[^\x07]*\x07/g, "");
         if (leftover.includes("\x1b")) {
           broken++;
@@ -88,6 +92,7 @@ check("landing");
 await new Promise((d) => setTimeout(d, 1000));
 check("settled");
 assert.equal(broken, 0, `${broken} of ${checked} lines hold a broken style code (${mode})`);
+assert.equal(tabs, 0, `${tabs} of ${checked} lines hold a raw tab, which a terminal draws wider than it was measured (${mode})`);
 assert.equal(bad, 0, `${bad} of ${checked} lines are wider than their width (${mode})`);
 console.log(`ok · ${checked} lines at widths 8-160, none wider than its width (${mode})`);
 process.exit(0);

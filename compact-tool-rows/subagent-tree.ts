@@ -27,6 +27,7 @@ import {
   type StatusState,
   rowTheme,
   truncatePlain,
+  expandTabs,
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
 import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
@@ -659,9 +660,9 @@ class TreeView implements Component {
       lines[hover] = theme.bg("selectedBg", lines[hover]);
     }
     this.cacheKey = key;
-    this.cache = lines;
+    this.cache = expandTabs(lines);
     this.targets = targets;
-    return lines;
+    return this.cache;
   }
 
   handleMouse(event: TuiMouseEvent) {

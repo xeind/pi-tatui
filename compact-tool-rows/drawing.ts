@@ -467,6 +467,14 @@ export const PANEL_ROWS = 14;
 
 /** Nerd Font unfold_more and unfold_less (U+F054F, U+F054E): a panel that shows part of its lines, or all of them. */
 /**
+ * Lines with each tab written as the three spaces pi-tui measures it as. A terminal draws a raw tab to
+ * the next tab stop, up to eight cells, so a line holding one is wider than its measured width and wraps.
+ */
+export function expandTabs(lines: string[]): string[] {
+  return lines.some((line) => line.includes("\t")) ? lines.map((line) => line.replace(/\t/g, "   ")) : lines;
+}
+
+/**
  * Plain text cut to `width` with "…", padded to `width` when `pad`. The shimmer, the finish sweep and the
  * landing colour text one character at a time, so the reset truncateToWidth puts before the "…" would print as "[0m".
  */
