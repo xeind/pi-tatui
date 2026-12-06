@@ -10,7 +10,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { phaseLineShown } from "./phase-line.ts";
-import { COLOR_SETTINGS_PATH, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, shimmer, statusGlyph } from "./drawing.ts";
+import { COLOR_SETTINGS_PATH, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, settleLevel } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import {
@@ -158,7 +158,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
       const cells = progressCells(steps, planSettings.progress, now, width - visibleWidth(count) - 16);
       const lead = cells ? `${cells.map((cell) => cellText(cell, theme)).join(planSettings.progress === "pips" ? " " : "")}  ` : `${theme.fg("dim", "⋮")} `;
       // The phase line says what the agent is doing; with it on screen the plan does not say it again.
-      const activity = agentRunning && !phaseLineShown() ?` · ${shimmer(activityText([...toolsRunning.values()].pop()), now, theme)}` : "";
+      const activity = agentRunning && !phaseLineShown() ?` · ${sweepText(activityText([...toolsRunning.values()].pop()), now, theme)}` : "";
       const open = listOpen ?? planSettings.list === "steps";
       const current = currentStep(steps);
       if (!open && current) {

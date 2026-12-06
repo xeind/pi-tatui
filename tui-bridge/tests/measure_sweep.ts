@@ -6,7 +6,8 @@
 // 2. Cost of one row on each path, at 80 and 160 columns: p50, p95, max over 3,000 frames.
 import { performance } from "node:perf_hooks";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
-import { rowTheme, runningText, shimmer, truncatePlain } from "../../pi-display/compact-tool-rows/drawing.ts";
+import { rowTheme, runningText, shimmer, sweepText, truncatePlain } from "../../pi-display/compact-tool-rows/drawing.ts";
+import { SETTLE_STEPS } from "../../pi-display/compact-tool-rows/format.ts";
 import { loadTui } from "../paint-frame.ts";
 import { SWEEP_SAMPLES, sweepLines, sweepWithShimmer, sweepWithTui } from "../sweep.ts";
 
@@ -101,6 +102,37 @@ for (let width = 8; width <= 160; width += 3) {
   }
 }
 console.log(`rows: ${rowInks} characters of runningText() equal shimmer(); ${throughTui} of ${51 * 140 * ROW_SAMPLES.length} rows drawn through tui (the decomposed accent keeps shimmer())`);
+
+// 1c. The subagent tree's and the plan line's sweep: sweepText() against shimmer(), on the texts they
+// draw (an agent's action, a cut task, a plan step's activity). And a running row's lift: the
+// characters it does not lift keep shimmer()'s ink, and a lift that has ended changes nothing.
+const TREE_SAMPLES = ["reading session.ts", "running gh pr checks 412 --watch", "editing 🎉/auth.ts", "日本語のタスクを読んでいます", "cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch"];
+let treeInks = 0;
+let liftInks = 0;
+for (let width = 8; width <= 160; width += 3) {
+  for (let frame = 0; frame < 140; frame++) {
+    const now = 1_000_000 + frame * 22;
+    for (const text of TREE_SAMPLES) {
+      const cut = truncatePlain(text, width);
+      const swept = inks(shimmer(cut, now, theme));
+      const drawn = inks(sweepText(cut, now, theme));
+      const differ = swept.findIndex((ink, i) => ink !== drawn[i]);
+      if (differ >= 0 || swept.length !== drawn.length) failures.push(`sweepText at ${width}, ${now} ms, character ${differ}: shimmer ${swept[differ]} · sweepText ${drawn[differ]}`);
+      treeInks += swept.length;
+      // Lift every other character half way, and none: only the lifted ones may differ.
+      const changed = [...cut].map((_, i) => i % 2 === 0);
+      const lifted = inks(sweepText(cut, now, theme, { changed, level: SETTLE_STEPS / 2 }));
+      if (lifted.length !== swept.length) failures.push(`lift at ${width}: ${lifted.length} characters, not ${swept.length}`);
+      lifted.forEach((ink, i) => {
+        if (!changed[i] && ink !== swept[i]) failures.push(`lift at ${width}, ${now} ms, character ${i} was not lifted but changed: ${swept[i]} · ${ink}`);
+      });
+      const ended = inks(sweepText(cut, now, theme, { changed, level: 0 }));
+      if (ended.some((ink, i) => ink !== swept[i])) failures.push(`lift at ${width}, ${now} ms: an ended lift still changes the ink`);
+      liftInks += lifted.length;
+    }
+  }
+}
+console.log(`tree and plan: ${treeInks} characters of sweepText() equal shimmer(); lift: ${liftInks} characters, only the lifted ones differ`);
 
 // 2. Cost of one row per path.
 const stats = (samples: number[]) => {

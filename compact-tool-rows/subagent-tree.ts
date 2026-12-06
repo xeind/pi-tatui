@@ -22,8 +22,8 @@ import {
   hoverLine,
   hoveredLine,
   panelNote,
-  shimmer,
   statusGlyph,
+  sweepText,
   type StatusState,
   rowTheme,
   truncatePlain,
@@ -496,7 +496,7 @@ function agentRow(
         ? // The action lands bright when it changes and settles to dim; an agent that stays on one action stays flat.
           // Only what differs from the action before lights up: "reading auth.ts" to "reading session.ts" keeps "reading" still.
           landingCells(summary, changedCharacters(seen.actionBefore, summary), seen.actionAt === undefined ? 0 : settleLevel(now - seen.actionAt, LANDING_MS), theme)
-        : shimmer(summary, now, theme);
+        : sweepText(summary, now, theme);
   // A queued agent's circle brightens and dims slowly in place; nothing else on its row moves.
   const pulse = breath(now, ASKING_ARM_MS);
   const glyph = pill
