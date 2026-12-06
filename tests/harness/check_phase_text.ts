@@ -1,15 +1,19 @@
-// Check the phase line's text motion (T4 of lab/animation-demos/tui-text-motion-brief.md) and its tools
-// wave. A fake pi steps through thinking, writing, tools (a test, a read beside it, a push, a command
-// with no wave of its own), waiting with three reasons, back to tools, and a stop, on a fake clock. Each
-// style (swap, glyphs, rail) is drawn every 20 ms at widths 8-160 by this phase-line.ts and by the one
-// at git HEAD, and checked:
-//   - no line wider than its width, no split style code, no style code shown as text;
-//   - the same words as HEAD's in every frame, after the mark: the motion only colours;
-//   - before tui has loaded, the same bytes as HEAD's outside the tools phase, whose mark is new;
-//   - once tui has loaded, a label eases only its changed words and a reason only its changed characters;
-//   - in the tools phase, the mark is the newest running tool's row wave, or the thinking strip.
+// Check the phase line and the working status it puts on pi's editor border (T4, T4b and T4c of
+// lab/animation-demos). A fake pi steps through thinking, writing, tools (a test, a read beside it, a
+// push, a command with no wave of its own), waiting with three reasons, back to tools, a plan step and
+// back, and a stop, on a fake clock. Each style is drawn every 20 ms at widths 8-160 and checked:
+//   - thinking, writing, tools and a plan step draw no row; pi's spinner is hidden and the working
+//     message is the state's 6-cell wave, its word and the timer, the wave as stateWave() draws it;
+//   - while waiting the working message is empty, and after the turn pi's spinner and message are back;
+//   - waiting and stopped keep their row: no line wider than its width, no split style code, no style
+//     code shown as text, and the same words as the phase-line.ts at git HEAD after the mark. Stopped
+//     draws the same bytes as HEAD's before tui loads; waiting's mark is the 6-cell ekg;
+//   - once tui has loaded, a word on the border eases only its changed words and a reason only its
+//     changed characters;
+//   - with the "off" style the border keeps pi's spinner, and a plan step still reaches pi's message.
 // Usage, from this folder: node --import ./register.mjs check_phase_text.ts [--print]
-// --print shows each change at 80 and 40 columns, 20 ms after it, with ^ under the characters still easing.
+// --print shows each change, 20 ms after it: the border's working status, or the row at 80 and 40
+// columns, with ^ under the characters still easing.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,21 +21,28 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { loadTui } from "../../../tui-bridge/paint-frame.ts";
-import { THINKING_WAVES, breathingGlyphs } from "../../compact-tool-rows/breathing-waves.ts";
-import { toolWave } from "../../compact-tool-rows/phase-format.ts";
-import { waveGlyphs } from "../../compact-tool-rows/wave-format.ts";
+import { THINKING_WAVES } from "../../compact-tool-rows/breathing-waves.ts";
+import { type BorderState, stateToken, stateWave, toolWave } from "../../compact-tool-rows/phase-format.ts";
+import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
 import * as current from "../../compact-tool-rows/phase-line.ts";
+import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
+
+/** One tick of the shared frame clock, at the fake time: the frames pi would draw now. */
+const tick = () => drawFrames((globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames, Date.now());
 
 type PhaseLine = typeof current;
 type Line = { render(width: number): string[] };
+type Style = "swap" | "glyphs" | "rail" | "off";
 
 const ROWS = fileURLToPath(new URL("../../compact-tool-rows/", import.meta.url));
-const STYLES = ["swap", "glyphs", "rail"] as const;
-/** The thinking level the fake pi reports, so the strip a tool without a wave falls back to. */
-const MEDIUM_STRIP = THINKING_WAVES[1];
+const STYLES: Style[] = ["swap", "glyphs", "rail"];
+/** The thinking level the fake pi reports. */
+const LEVEL = THINKING_WAVES[1].name;
+const PLAN_STEP = "Fix the flaky retry test 2/4";
 const STEP_MS = 20;
 const END_MS = 4_400;
-/** [at ms, what happens, the event or activity it sends]. */
+type Send = { event(name: string, data?: unknown): void; activity(asking: number): void; plan(text: string | undefined): void };
+/** [at ms, what happens, the event it sends]. */
 const SCRIPT: [number, string, (send: Send) => void][] = [
   [0, "thinking", (s) => s.event("agent_start")],
   [400, "writing", (s) => s.event("message_update", { assistantMessageEvent: { type: "text_delta" } })],
@@ -44,9 +55,35 @@ const SCRIPT: [number, string, (send: Send) => void][] = [
   [2_000, "reason: Run npm build?", (s) => s.event("ui_prompt_start", { title: "Run npm build?" })],
   [2_600, "reason: subagent asked", (s) => s.activity(1)],
   [3_200, "back to tools", (s) => s.activity(0)],
+  [3_400, "plan step", (s) => s.plan(PLAN_STEP)],
+  [3_600, "plan step ends", (s) => s.plan(undefined)],
   [3_800, "stopped", (s) => s.event("agent_settled", { aborted: true })],
 ];
-type Send = { event(name: string, data?: unknown): void; activity(asking: number): void };
+/** The calls each tool event starts, by script label. */
+const CALLS: Record<string, [string, Record<string, unknown>]> = {
+  "tools: npm test": ["bash", { command: "npm test" }],
+  "tools: read beside it": ["read", { path: "a.ts" }],
+  "tools: git push": ["bash", { command: "git push origin main" }],
+  "tools: make, no wave": ["bash", { command: "make" }],
+};
+
+/** What the script shows at `ms`: a border state with its word and wave, or a row. */
+function expected(ms: number): { state: BorderState; word: string; tool: ReturnType<typeof toolWave> } | "waiting" | "stopped" {
+  if (ms >= 3_800) return "stopped";
+  if (ms >= 1_400 && ms < 3_200) return "waiting";
+  if (ms < 400) return { state: "thinking", word: "Thinking", tool: undefined };
+  if (ms < 900) return { state: "writing", word: "Writing", tool: undefined };
+  const running: string[] = [];
+  for (const [at, what] of SCRIPT) {
+    if (at > ms) break;
+    if (CALLS[what]) running.push(what);
+    if (what === "tools: read ends") running.splice(running.indexOf("tools: read beside it"), 1);
+  }
+  const newest = running[running.length - 1];
+  const tool = newest ? toolWave(...CALLS[newest]) : undefined;
+  if (ms >= 3_400 && ms < 3_600) return { state: "plan", word: PLAN_STEP, tool };
+  return { state: "tools", word: "Running tools", tool };
+}
 
 // pi's theme module, from the release hooks.mjs resolves pi's packages to.
 const { initTheme, theme } = await import(
@@ -64,15 +101,19 @@ writeFileSync(join(scratch, "phase-line.ts"), headSource.replace(/from "\.\/([^"
 const today = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;
 rmSync(scratch, { recursive: true });
 
-/** Start a phase line module on a fake pi; returns its widget and the way to send it events. */
-function start(module: PhaseLine, style: (typeof STYLES)[number]): { line: () => Line | undefined; send: Send; stop: () => void } {
+/** pi's working status as the fake ui last set it: hidden spinner or not, and the message. */
+type Working = { hidden: boolean; message: string | undefined; calls: number };
+
+/** Start a phase line module on a fake pi; returns its row, its working status and the way to send it events. */
+function start(module: PhaseLine, style: Style): { line: () => Line | undefined; working: Working; send: Send; stop: () => void } {
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => void)[]>();
   const listeners: ((data: unknown) => void)[] = [];
   let line: Line | undefined;
+  const working: Working = { hidden: false, message: undefined, calls: 0 };
   const pi = {
     on: (name: string, handler: (event: unknown, ctx: unknown) => void) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     events: { on: (_name: string, listener: (data: unknown) => void) => (listeners.push(listener), () => {}) },
-    getThinkingLevel: () => MEDIUM_STRIP.name,
+    getThinkingLevel: () => LEVEL,
   };
   const ctx = {
     hasUI: true,
@@ -81,16 +122,25 @@ function start(module: PhaseLine, style: (typeof STYLES)[number]): { line: () =>
       setWidget: (_key: string, factory: ((tui: unknown, t: unknown) => Line) | undefined) => {
         line = factory?.({ requestRender: () => {} }, theme);
       },
+      setWorkingIndicator: (options?: { frames?: string[] }) => {
+        working.hidden = options?.frames?.length === 0;
+        working.calls++;
+      },
+      setWorkingMessage: (message?: string) => {
+        working.message = message;
+        working.calls++;
+      },
     },
   };
   module.registerPhaseLine(pi as never);
   const send: Send = {
     event: (name, data = {}) => handlers.get(name)?.forEach((handler) => handler(data, ctx)),
     activity: (asking) => listeners.forEach((listener) => listener({ asking })),
+    plan: (text) => ("setPlanStepText" in module ? module.setPlanStepText(text) : undefined),
   };
   send.event("session_start");
   module.applyPhaseSettings({ style });
-  return { line: () => line, send, stop: () => send.event("session_shutdown") };
+  return { line: () => line, working, send, stop: () => send.event("session_shutdown") };
 }
 
 const SGR = /\x1b\[[0-9;:]*m/g;
@@ -112,14 +162,15 @@ const easing = (moving: string, rest: string) => {
   const [a, b] = [inked(moving), inked(rest)];
   return a.map(({ character, ink }, i) => (character !== " " && b[i]?.character === character && b[i].ink !== ink ? "^" : " ")).join("").trimEnd();
 };
+const codesProblem = (line: string) => (plain(line).includes("\x1b") ? "a split style code" : /\[[0-9;]*m/.test(plain(line)) ? "a style code as text" : "");
 
 const failures: string[] = [];
 let frames = 0;
 let lines = 0;
-let marksChecked = 0;
+let borders = 0;
 
 /** Draw one style through both modules; `tuiReady` says which comparison applies. */
-function run(style: (typeof STYLES)[number], tuiReady: boolean): void {
+function run(style: Style, tuiReady: boolean): void {
   const base = clock;
   const mine = start(current, style);
   const head = start(today, style);
@@ -132,30 +183,48 @@ function run(style: (typeof STYLES)[number], tuiReady: boolean): void {
       next++;
     }
     frames++;
+    const want = expected(ms);
+    const where = `${style}${tuiReady ? "" : " (no tui)"} ${ms} ms`;
+    // The phase line's frame tick puts the working status on pi's border; render() is a row redraw.
+    tick();
+    const message = mine.working.message ?? "";
+    if (typeof want === "object") {
+      if (mine.line()?.render(80).length) failures.push(`${where}: a row while ${want.state}`);
+      if (!mine.working.hidden) failures.push(`${where}: pi's spinner shows while ${want.state}`);
+      const glyphs = stateGlyphs(stateWave(want.state, LEVEL, want.tool), clock / 1000).map(({ glyph }) => glyph).join("");
+      const [wave = "", ...rest] = plain(message).split(" ");
+      if (wave !== glyphs) failures.push(`${where}: border wave ${wave}, want ${glyphs}`);
+      if (!rest.join(" ").startsWith(want.word)) failures.push(`${where}: border word ${JSON.stringify(rest.join(" "))}, want ${want.word}`);
+      if (codesProblem(message)) failures.push(`${where}: ${codesProblem(message)} on the border`);
+      // At rest the word has the theme's own codes for its token (text is the terminal's default colour).
+      const wordChanged = Math.max(...[0, 400, 900, 3_400, 3_600].filter((at) => at <= ms));
+      const token = stateToken(want.state, LEVEL) as Parameters<typeof theme.fg>[0];
+      if (ms - wordChanged >= 240 && !message.includes(theme.fg(token, want.word))) failures.push(`${where}: the resting word is not in the theme's ${stateToken(want.state, LEVEL)} codes`);
+      borders++;
+    } else if (want === "waiting" && (mine.working.message !== "" || !mine.working.hidden)) {
+      failures.push(`${where}: the border shows ${JSON.stringify(plain(message))} while waiting`);
+    } else if (want === "stopped" && (mine.working.hidden || mine.working.message !== undefined)) {
+      failures.push(`${where}: pi's spinner and message are not back after the turn`);
+    }
+    if (typeof want === "object") continue;
     for (let width = 8; width <= 160; width++) {
       const ours = mine.line()?.render(width) ?? [];
       const theirs = head.line()?.render(width) ?? [];
       lines += ours.length;
-      const where = `${style}${tuiReady ? "" : " (no tui)"} ${ms} ms width ${width}`;
       for (const l of ours) {
-        if (visibleWidth(l) > width) failures.push(`${where}: ${visibleWidth(l)} columns: ${plain(l)}`);
-        if (plain(l).includes("\x1b")) failures.push(`${where}: a split style code`);
-        if (/\[[0-9;]*m/.test(plain(l))) failures.push(`${where}: a style code as text`);
+        if (visibleWidth(l) > width) failures.push(`${where} width ${width}: ${visibleWidth(l)} columns: ${plain(l)}`);
+        if (codesProblem(l)) failures.push(`${where} width ${width}: ${codesProblem(l)}`);
       }
-      // In the tools phase the mark is wider than HEAD's, so the words are cut sooner: they must start HEAD's full line.
-      const tools = (ms >= 900 && ms < 1_400) || (ms >= 3_200 && ms < 3_800);
-      if (tools) {
+      if (want === "waiting") {
+        // The ekg is 6 cells where HEAD drew one ▲, so the words are cut sooner: they must start HEAD's full line.
         const shown = plain(ours[0] ?? "").replace(/^ [^\p{L}\s]+ ?/u, " ").replace(/ +/g, " ").replace(/…$/, "").trimEnd();
-        const full = words(head.line()?.render(160)[0] ?? "");
-        if (!full.startsWith(shown)) failures.push(`${where}: tools words ${JSON.stringify(shown)} do not start HEAD's ${JSON.stringify(full)}`);
-      } else if (ours.map(words).join("\n") !== theirs.map(words).join("\n")) failures.push(`${where}: other words than HEAD's: ${ours.map(plain)} / ${theirs.map(plain)}`);
-      if (!tuiReady && !tools && ours.join("\n") !== theirs.join("\n")) failures.push(`${where}: other bytes than HEAD's without tui`);
-      if (tools && width >= 20) {
+        if (!words(head.line()?.render(160)[0] ?? "").startsWith(shown)) failures.push(`${where} width ${width}: waiting words ${JSON.stringify(shown)}`);
         const mark = plain(ours[0] ?? "").split(" ")[1] ?? "";
-        const cells = width < 56 ? 8 : 10;
-        const want = toolsMark(ms, cells, clock);
-        if (want !== undefined) marksChecked++;
-        if (want !== undefined && mark !== want) failures.push(`${where}: tools mark ${mark}, want ${want}`);
+        const ekg = stateGlyphs(EKG, clock / 1000).map(({ glyph }) => glyph).join("");
+        if (width >= 24 && mark !== ekg) failures.push(`${where} width ${width}: waiting mark ${mark}, want ${ekg}`);
+      } else {
+        if (ours.map(words).join("\n") !== theirs.map(words).join("\n")) failures.push(`${where} width ${width}: other words than HEAD's`);
+        if (!tuiReady && ours.join("\n") !== theirs.join("\n")) failures.push(`${where} width ${width}: other bytes than HEAD's without tui`);
       }
     }
   }
@@ -163,40 +232,37 @@ function run(style: (typeof STYLES)[number], tuiReady: boolean): void {
   head.stop();
 }
 
-/** The tools mark at `ms` into the script: the newest running tool's row wave, or the medium thinking strip. */
-function toolsMark(ms: number, cells: number, now: number): string | undefined {
-  const running: string[] = [];
-  for (const [at, what] of SCRIPT) {
-    if (at > ms) break;
-    if (what.startsWith("tools: ") && what !== "tools: read ends") running.push(what);
-    if (what === "tools: read ends") running.splice(running.indexOf("tools: read beside it"), 1);
-  }
-  const newest = running[running.length - 1];
-  const glyphs = (wave: ReturnType<typeof toolWave>) => (wave ? waveGlyphs(wave.shape, cells, now, wave.reverse) : breathingGlyphs(MEDIUM_STRIP, now / 1000, cells));
-  const calls: Record<string, [string, Record<string, unknown>]> = {
-    "tools: npm test": ["bash", { command: "npm test" }],
-    "tools: read beside it": ["read", { path: "a.ts" }],
-    "tools: git push": ["bash", { command: "git push origin main" }],
-    "tools: make, no wave": ["bash", { command: "make" }],
-  };
-  if (!newest || ms >= 3_200) return undefined;
-  return glyphs(toolWave(...calls[newest])).map(({ glyph }) => glyph).join("");
+/** With the "off" style: pi keeps its spinner, and a plan step reaches its message as plain text. */
+function runOff(): void {
+  const mine = start(current, "off");
+  mine.send.event("agent_start");
+  mine.send.event("message_update", { assistantMessageEvent: { type: "text_delta" } });
+  if (mine.working.hidden || mine.working.message !== undefined) failures.push("off: the border status changed");
+  mine.send.plan(PLAN_STEP);
+  if (mine.working.message !== PLAN_STEP || mine.working.hidden) failures.push(`off: the plan step reached pi as ${JSON.stringify(mine.working.message)}`);
+  mine.send.plan(undefined);
+  if (mine.working.message !== undefined) failures.push("off: pi's message is not back after the plan step");
+  mine.stop();
 }
 
-/** At `width` columns, 20 ms after each change: the line, and ^ under what still eases. */
-function show(style: (typeof STYLES)[number], width = 80): string[] {
+/** 20 ms after each change: the border's working status, or the row at `width`, and ^ under what still eases. */
+function show(style: Style, width = 80): string[] {
   const out: string[] = [];
   const base = clock;
   const mine = start(current, style);
   let next = 0;
+  const text = (at: number) => {
+    tick();
+    return typeof expected(at) === "object" ? `─ ${mine.working.message ?? ""} ─` : (mine.line()?.render(width)[0] ?? "");
+  };
   for (const [at, what] of SCRIPT) {
     clock = base + at;
     while (next < SCRIPT.length && SCRIPT[next][0] <= at) SCRIPT[next++][2](mine.send);
     clock = base + at + 20;
-    const moving = mine.line()?.render(width)[0] ?? "";
-    // At rest: one waiting-mark pulse (1.8 s) later, so only easing differs; no later event is sent yet.
+    const moving = text(at);
+    // At rest: one waiting-mark sweep (1.8 s) later, so only easing differs; no later event is sent yet.
     clock = base + at + 20 + 1_800;
-    const rest = mine.line()?.render(width)[0] ?? "";
+    const rest = text(at);
     out.push(`${String(at).padStart(5)} ms ${what.padEnd(24)}|${plain(moving)}`, `${" ".repeat(33)}|${easing(moving, rest)}`);
   }
   mine.stop();
@@ -206,17 +272,20 @@ function show(style: (typeof STYLES)[number], width = 80): string[] {
 for (const style of STYLES) run(style, false);
 if (!(await loadTui())) failures.push("tui did not load: run npm install in pi/packages/tui-bridge");
 for (const style of STYLES) run(style, true);
+runOff();
 
-// Once tui has loaded: writing -> tools eases both words of "Running tools"; a reason that keeps
-// "Run npm " eases only "build?"; and nothing eases after 300 ms.
+// Once tui has loaded: writing -> tools eases both words of "Running tools" on the border; a reason
+// that keeps "Run npm " eases only "build?".
 const swap = show("swap");
 const marks = (label: string) => swap[swap.findIndex((l) => l.includes(label)) + 1] ?? "";
 const after = (label: string) => swap[swap.findIndex((l) => l.includes(label))] ?? "";
 const easedText = (label: string) => [...after(label).slice(after(label).indexOf("|") + 1)].filter((_, i) => marks(label).slice(34)[i] === "^").join("");
 if (easedText("tools: npm test") !== "Runningtools") failures.push(`swap: tools eased "${easedText("tools: npm test")}", want "Runningtools"`);
 if (easedText("Run npm build?") !== "build?") failures.push(`swap: the reason eased "${easedText("Run npm build?")}", want "build?"`);
-if (print) for (const width of [80, 40]) for (const style of STYLES) console.log(`-- ${style}, ${width} columns\n${show(style, width).join("\n")}`);
+if (print) for (const width of [80, 40]) console.log(`-- swap, rows at ${width} columns\n${show("swap", width).join("\n")}`);
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames, ${lines} lines at widths 8-160 in 3 styles, before and after tui loads; same words as HEAD's, same bytes without tui outside tools; ${marksChecked} tools marks match the running tool's wave`);
+console.log(
+  `${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames in 3 styles, before and after tui loads: ${borders} border statuses with the state's wave and word, ${lines} row lines at widths 8-160 with HEAD's words; the off style leaves pi's spinner`,
+);
 process.exit(failures.length ? 1 : 0);

@@ -3,7 +3,9 @@
 import { describeCommand } from "./command-format.ts";
 import { callKind, changedCharacters, commandLine, runningGlyph } from "./format.ts";
 import { classifyGitCommand } from "./git-diagram-format.ts";
-import { rowWave } from "./wave-format.ts";
+import { type BreathingWave, THINKING_WAVES, thinkingWave } from "./breathing-waves.ts";
+import { COMET_WAKE, shapeWave } from "./state-waves.ts";
+import { WAVE_SHAPES, rowWave } from "./wave-format.ts";
 
 export const PHASE_STYLES = ["off", "swap", "glyphs", "rail"] as const;
 export type PhaseStyle = (typeof PHASE_STYLES)[number];
@@ -100,6 +102,37 @@ export function toolWave(toolName: string, args: Record<string, unknown> | undef
   if (toolName !== "bash") return rowWave(callKind(toolName));
   const command = commandLine(String(args?.command ?? ""));
   return rowWave("command", describeCommand(command).verb, classifyGitCommand(command)?.op);
+}
+
+/** A working state drawn on the editor border: the phase, or the plan step that takes its place. */
+export type BorderState = "thinking" | "writing" | "tools" | "plan";
+
+/** The border state of `phase`; undefined for the states that keep a row (waiting, stopped) and idle. */
+export function borderState(phase: AgentPhase, planStep: string | undefined): BorderState | undefined {
+  if (phase !== "thinking" && phase !== "writing" && phase !== "tools") return undefined;
+  return planStep ? "plan" : phase;
+}
+
+/**
+ * The theme token of a border state's colour. Phases are categories here, like tool verbs: thinking
+ * takes pi's colour for the thinking level, writing text, tools mdLink, a plan step accent.
+ */
+export function stateToken(state: BorderState, thinkingLevel: string): string {
+  if (state === "thinking") return `thinking${thinkingLevel.charAt(0).toUpperCase()}${thinkingLevel.slice(1)}`;
+  return state === "writing" ? "text" : state === "tools" ? "mdLink" : "accent";
+}
+
+const shapeNamed = (name: string): number => WAVE_SHAPES.findIndex((shape) => shape.name === name);
+
+/**
+ * The wave of a border state: the thinking level's strip, the newest running tool's row wave (comet
+ * when its row keeps the default), comet wake for writing, ribbon for a plan step.
+ */
+export function stateWave(state: BorderState, thinkingLevel: string, tool: ReturnType<typeof toolWave>): BreathingWave {
+  if (state === "thinking") return thinkingWave(thinkingLevel) ?? THINKING_WAVES[1];
+  if (state === "writing") return COMET_WAKE;
+  if (state === "plan") return shapeWave(shapeNamed("ribbon"));
+  return tool ? shapeWave(tool.shape, tool.reverse) : shapeWave(shapeNamed("comet"));
 }
 
 /** What eases in when text changes: each word with a changed character (labels), or each changed character (reasons). */

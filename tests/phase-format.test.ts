@@ -8,11 +8,16 @@ import {
   parsePhaseSettings,
   phaseFromStreamEvent,
   phaseVisual,
+  borderState,
   shouldDrawPhase,
+  stateToken,
+  stateWave,
   toolWave,
   waitingAppearProgress,
 } from "../compact-tool-rows/phase-format.ts";
-import { rowWave } from "../compact-tool-rows/wave-format.ts";
+import { WAVE_SHAPES, rowWave } from "../compact-tool-rows/wave-format.ts";
+import { COMET_WAKE, EKG, STATE_CELLS, ekgGlow, shapeWave, stateGlyphs } from "../compact-tool-rows/state-waves.ts";
+import { thinkingWave } from "../compact-tool-rows/breathing-waves.ts";
 
 test("parsePhaseSettings reads phase.style (default swap) and reports bad entries without dropping defaults", () => {
   assert.deepEqual(DEFAULT_PHASE_SETTINGS, { style: "swap" });
@@ -100,6 +105,66 @@ test("toolWave picks the wave the tool's running row draws", () => {
   // No wave of its own: the phase line falls back to the breathing strip.
   assert.equal(toolWave("bash", { command: "make" }), undefined);
   assert.equal(toolWave("bash", undefined), undefined);
+});
+
+test("borderState: thinking, writing and tools go on the border, a plan step takes their place, the rest keep a row", () => {
+  assert.equal(borderState("thinking", undefined), "thinking");
+  assert.equal(borderState("writing", undefined), "writing");
+  assert.equal(borderState("tools", undefined), "tools");
+  assert.equal(borderState("tools", "Fix the flaky retry test 2/4"), "plan");
+  assert.equal(borderState("thinking", "Fix it 1/2"), "plan");
+  for (const phase of ["waiting", "aborted", "idle"] as const) assert.equal(borderState(phase, "Fix it 1/2"), undefined);
+});
+
+test("stateToken gives each state its colour, thinking by pi's level", () => {
+  assert.equal(stateToken("thinking", "medium"), "thinkingMedium");
+  assert.equal(stateToken("thinking", "xhigh"), "thinkingXhigh");
+  assert.equal(stateToken("writing", "medium"), "text");
+  assert.equal(stateToken("tools", "medium"), "mdLink");
+  assert.equal(stateToken("plan", "medium"), "accent");
+});
+
+test("stateWave: the level's strip, the running tool's row wave or comet, comet wake, ribbon", () => {
+  const name = (index: number) => WAVE_SHAPES[index].name;
+  assert.equal(stateWave("thinking", "high", undefined), thinkingWave("high"));
+  assert.equal(stateWave("thinking", "off", undefined).name, "medium");
+  assert.equal(stateWave("writing", "medium", undefined), COMET_WAKE);
+  assert.equal(stateWave("plan", "medium", undefined).name, "ribbon");
+  assert.equal(stateWave("tools", "medium", undefined).name, "comet");
+  const test = toolWave("bash", { command: "npm test" });
+  assert.equal(stateWave("tools", "medium", test).name, test && name(test.shape));
+});
+
+test("state waves: 6 cells, and no cell changes more than 4 times a second", () => {
+  for (const wave of [COMET_WAKE, EKG, shapeWave(0), shapeWave(2, true), shapeWave(3)]) {
+    let last: string[] | undefined;
+    const changes = new Array(STATE_CELLS).fill(0);
+    for (let ms = 0; ms < 4_000; ms += 10) {
+      const glyphs = stateGlyphs(wave, ms / 1000).map(({ glyph }) => glyph);
+      assert.equal(glyphs.length, STATE_CELLS);
+      glyphs.forEach((glyph, i) => last && glyph !== last[i] && changes[i]++);
+      last = glyphs;
+    }
+    for (const count of changes) assert.ok(count <= 16, `${wave.name}: a cell changed ${count} times in 4 s`);
+  }
+});
+
+test("comet wake: a floor before the crest, then a crest two dots high with a wake behind it", () => {
+  const bottom = 1 << 3;
+  assert.deepEqual(COMET_WAKE.draw(0, 12), new Array(12).fill(bottom));
+  // At 0.16 s the head is on column 0: its top two rows; column 1 is fading in at one dot.
+  const columns = COMET_WAKE.draw(0.16, 12);
+  assert.equal(columns[0], (1 << 0) | (1 << 1));
+  assert.equal(columns[1], 1 << 2);
+  assert.equal(columns[5], bottom);
+});
+
+test("ekg: the trace stays still and the light sweeps", () => {
+  const trace = stateGlyphs(EKG, 0).map(({ glyph }) => glyph).join("");
+  for (const t of [0.3, 0.9, 1.5]) assert.equal(stateGlyphs(EKG, t).map(({ glyph }) => glyph).join(""), trace);
+  const brightest = (t: number) => ekgGlow(t, 12).indexOf(Math.max(...ekgGlow(t, 12)));
+  assert.ok(brightest(0.9) > brightest(0), "the light moves right");
+  for (const { level } of stateGlyphs(EKG, 0.4)) assert.ok(level > 0 && level <= 1);
 });
 
 test("changeRuns eases whole changed words in a label, and still words keep still", () => {

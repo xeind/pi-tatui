@@ -9,7 +9,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { phaseLineShown } from "./phase-line.ts";
+import { phaseLineShown, setPlanStepText } from "./phase-line.ts";
 import { COLOR_SETTINGS_PATH, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, settleLevel } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
@@ -187,7 +187,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     const progress = planProgress(steps);
     const message = merged ? `${current.step.title} ${current.place}${progress.failed ? ` · ${progress.failed} failed` : ""}` : undefined;
     if (message !== workingMessage) {
-      ui?.setWorkingMessage(message);
+      setPlanStepText(message);
       workingMessage = message;
     }
     const shown = !merged && steps.length > 0 && (agentRunning || !planFinished(steps));
