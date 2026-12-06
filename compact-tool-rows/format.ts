@@ -1,4 +1,5 @@
 // Pure text and grouping logic for compact-tool-rows. No pi runtime imports, so node:test can load it.
+import { loadedTui } from "../../tui-bridge/paint-frame.ts";
 import { brailleGlyphs } from "./braille-dots.ts";
 import { COMMAND_VERBS, withoutLeadingCd } from "./command-format.ts";
 import { PLAN_TOOL } from "./plan-format.ts";
@@ -244,12 +245,14 @@ export const SETTLE_STEPS = 8;
 
 /**
  * How bright text that changed `sinceMs` ago still is: SETTLE_STEPS at the change, easing out to 0
- * at `spanMs`. It falls fast at first, so the text is readable in its own colour early.
+ * at `spanMs` on tui's ease-out curve (its own copy until tui has loaded). It falls fast at first,
+ * so the text is readable in its own colour early.
  */
 export function settleLevel(sinceMs: number, spanMs: number): number {
   if (sinceMs <= 0) return SETTLE_STEPS;
   if (sinceMs >= spanMs) return 0;
-  return Math.round((1 - sinceMs / spanMs) ** 3 * SETTLE_STEPS);
+  const easeOut = loadedTui()?.easeOut ?? ((t: number) => 1 - (1 - t) ** 3);
+  return Math.round((1 - easeOut(sinceMs / spanMs)) * SETTLE_STEPS);
 }
 
 /** "21ms", "1.5s", "12s", "3m 05s". Empty without a duration. */

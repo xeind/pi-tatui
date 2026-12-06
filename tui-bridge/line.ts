@@ -1,7 +1,7 @@
 // tui's cells as lines pi-tui prints. Imports only pi-tui, so pi-display's drawing code can use it
 // without loading tui-bridge's widget.
-import { backgroundAnsi, foregroundAnsi, indexedColor, rgbColor } from "@earendil-works/pi-tui";
-import type { TerminalColorMode } from "@earendil-works/pi-tui";
+import { backgroundAnsi, colorToRgb, foregroundAnsi, indexedColor, rgbColor } from "@earendil-works/pi-tui";
+import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
 import type { Tui } from "./paint-frame.ts";
 
 type Cells = ReturnType<Tui["createCells"]>;
@@ -10,8 +10,16 @@ type Styles = ReturnType<Tui["createStyles"]>;
 const PACKED = 0x80000000;
 const RGB = 0x1000000;
 const CLUSTER = 0x80000000;
-/** tui's attribute bit for bold. */
+/** tui's attribute bits for bold and underline. */
 const BOLD = 1;
+const UNDERLINE = 8;
+
+/** A pi colour as tui takes it: a palette index stays an index, so the terminal draws its own colour. */
+export function tuiColor(color: Color): number | `#${string}` {
+  if (color.kind === "indexed") return color.index;
+  const { r, g, b } = colorToRgb(color);
+  return `#${((Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b)).toString(16).padStart(6, "0")}`;
+}
 
 /** A packed style id's colour, 0xrrggbb: 5 bits a channel, as tui's own `packedColor` unpacks it. */
 function packedColor(id: number, background: boolean): number {
@@ -28,13 +36,14 @@ function colorCode(id: number, styles: Styles, background: boolean, mode: Termin
   return background ? backgroundAnsi(color, mode) : foregroundAnsi(color, mode);
 }
 
-/** Each row of a tui cell buffer as a line pi-tui can print: runs of one style, text and background colours, bold. */
+/** Each row of a tui cell buffer as a line pi-tui can print: runs of one style, text and background colours, bold, underline. */
 export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMode = "truecolor"): string[] {
   const lines: string[] = [];
   for (let y = 0; y < cells.rows; y++) {
     let line = "";
     let current = -1;
     let bold = false;
+    let underline = false;
     for (let x = 0; x < cells.columns; x++) {
       const index = y * cells.columns + x;
       if (cells.widths[index] === 0) continue;
@@ -43,15 +52,19 @@ export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMo
       const style = cells.styles[index];
       if (style !== current) {
         // A packed style is two colours and no attributes.
-        const styleBold = (style & PACKED) === 0 && ((styles.attributes[style] ?? 0) & BOLD) !== 0;
+        const attributes = (style & PACKED) === 0 ? (styles.attributes[style] ?? 0) : 0;
+        const styleBold = (attributes & BOLD) !== 0;
+        const styleUnderline = (attributes & UNDERLINE) !== 0;
         if (styleBold !== bold) line += styleBold ? "\x1b[1m" : "\x1b[22m";
+        if (styleUnderline !== underline) line += styleUnderline ? "\x1b[4m" : "\x1b[24m";
         bold = styleBold;
+        underline = styleUnderline;
         line += colorCode(style, styles, false, mode) + colorCode(style, styles, true, mode);
         current = style;
       }
       line += char;
     }
-    lines.push(`${line}${bold ? "\x1b[22m" : ""}\x1b[39;49m`);
+    lines.push(`${line}${bold ? "\x1b[22m" : ""}${underline ? "\x1b[24m" : ""}\x1b[39;49m`);
   }
   return lines;
 }

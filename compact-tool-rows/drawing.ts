@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, colorToOklch, foregroundAnsi, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { TerminalColorMode } from "@earendil-works/pi-tui";
+import { type Run, tuiRuns } from "../../tui-bridge/settle-line.ts";
 import { tuiSweep } from "../../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import type { Role, Span } from "./command-format.ts";
@@ -55,7 +56,7 @@ export function heatText(text: string, ms: number | undefined, theme: Theme, set
   const { coolMs, warmMs, hotMs } = GRADIENTS.heat;
   const heat = colors[Math.round(durationHeat(ms, coolMs, warmMs, hotMs) * HEAT_STEPS)];
   // A final duration lands in the emphasis colour and settles to its heat as `settle` falls from SETTLE_STEPS to 0.
-  if (settle > 0) return theme.style(text, { fg: blend(heat, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 });
+  if (settle > 0) return paintRuns([{ text, fg: blend(heat, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);
   return theme.style(text, { fg: recede > 0 ? recededColor(heat, recede, theme) : heat });
 }
 
@@ -173,24 +174,34 @@ export function loadRowSettings(): string[] {
 export function runningText(text: string, now: number, theme: Theme, silent: boolean): string {
   if (rowSettings.running !== "sweep" || silent) return breathe(text, now, theme, silent);
   // The band is painted through tui-bridge once tui has loaded; shimmer() draws the same ink until then.
-  const mode = sweepMode(theme);
+  const mode = tuiInkMode(theme);
   return (mode && tuiSweep(text, now, shimmerPalette(theme), mode)) ?? shimmer(text, now, theme);
 }
 
-const sweepModes = new WeakMap<object, TerminalColorMode | undefined>();
+const inkModes = new WeakMap<object, TerminalColorMode | undefined>();
 /**
- * The colour mode tui draws the band in, or undefined when its codes would differ from the theme's:
+ * The colour mode tui paints in, or undefined when its codes would differ from the theme's:
  * a faint or terminal-default dim, as pi's `system` theme draws greys.
  */
-function sweepMode(theme: Theme): TerminalColorMode | undefined {
-  if (sweepModes.has(theme.colors)) return sweepModes.get(theme.colors);
+function tuiInkMode(theme: Theme): TerminalColorMode | undefined {
+  if (inkModes.has(theme.colors)) return inkModes.get(theme.colors);
   const opening = (styled: string) => styled.slice(0, styled.indexOf("\0"));
   const { dim, accent } = theme.colors;
   const rest = opening(theme.fg("dim", "\0"));
   const band = opening(theme.style("\0", { fg: accent }));
   const mode = (["truecolor", "256color"] as const).find((m) => rest === foregroundAnsi(dim, m) && band === foregroundAnsi(accent, m));
-  sweepModes.set(theme.colors, mode);
+  inkModes.set(theme.colors, mode);
   return mode;
+}
+
+/** Text that is settling, painted through tui-bridge once tui has loaded, with theme.style() until then: the same ink. */
+function paintRuns(runs: Run[], theme: Theme): string {
+  const mode = tuiInkMode(theme);
+  return (mode && tuiRuns(runs, mode)) ?? styleRuns(runs, theme);
+}
+
+function styleRuns(runs: Run[], theme: Theme): string {
+  return runs.map((run) => (run.fg || run.bold || run.underline ? theme.style(run.text, { fg: run.fg, bold: run.bold, underline: run.underline }) : run.text)).join("");
 }
 
 /** Whether the usual-duration bar is switched on. */
@@ -345,7 +356,7 @@ export function settleText(segments: Segment[], changed: boolean[], level: numbe
   // `sweep` (0 to 1) is where a band in the success colour is as it passes over the text once.
   const band = sweep === undefined ? -1 : Math.round(sweep * (total + 2 * SWEEP_HALF_WIDTH + 1)) - SWEEP_HALF_WIDTH - 1;
   const inBand = (at: number) => sweep !== undefined && Math.abs(at - band) <= SWEEP_HALF_WIDTH;
-  let out = "";
+  const runs: Run[] = [];
   let index = 0;
   for (const segment of segments) {
     const rest = segment.fg ?? theme.colors.text;
@@ -356,19 +367,19 @@ export function settleText(segments: Segment[], changed: boolean[], level: numbe
       if (at < chars.length && same) continue;
       const part = chars.slice(from, at).join("");
       if (inBand(index + from)) {
-        out += theme.style(part, { fg: theme.colors.success, bold: true, underline: segment.underline });
+        runs.push({ text: part, fg: theme.colors.success, bold: true, underline: segment.underline });
       } else if (changed[index + from] === true) {
-        out += theme.style(part, { fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2, underline: segment.underline });
+        runs.push({ text: part, fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2, underline: segment.underline });
       } else if (fadeIn) {
-        out += theme.style(part, { fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold, underline: segment.underline });
+        runs.push({ text: part, fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold, underline: segment.underline });
       } else {
-        out += segment.fg || segment.bold || segment.underline ? theme.style(part, { fg: segment.fg, bold: segment.bold, underline: segment.underline }) : part;
+        runs.push({ text: part, fg: segment.fg, bold: segment.bold, underline: segment.underline });
       }
       from = at;
     }
     index += chars.length;
   }
-  return out;
+  return level > 0 || sweep !== undefined ? paintRuns(runs, theme) : styleRuns(runs, theme);
 }
 
 /** One state of a call, an agent or a plan step. */
@@ -404,8 +415,8 @@ export function settledGlyph(state: StatusState, theme: Theme, settle = 0, reced
   if (settle <= 0 && recede <= 0) return theme.fg(color, glyph);
   const own = theme.colors[color];
   // A call that has just ended shows one full braille cell first, so the moving spinner does not jump to the mark.
-  if ((state === "done" || state === "failed") && settle / SETTLE_STEPS > GLYPH_FILL_ABOVE) return theme.style("⣿", { fg: emphasisColor(theme), bold: true });
-  if (settle > 0) return theme.style(glyph, { fg: blend(own, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 });
+  if ((state === "done" || state === "failed") && settle / SETTLE_STEPS > GLYPH_FILL_ABOVE) return paintRuns([{ text: "⣿", fg: emphasisColor(theme), bold: true }], theme);
+  if (settle > 0) return paintRuns([{ text: glyph, fg: blend(own, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);
   return theme.style(glyph, { fg: recededColor(own, recede, theme) });
 }
 
@@ -441,7 +452,8 @@ export function wideStatusGlyph(
 
 /** Text that has just arrived: it starts in the emphasis colour and settles to dim as `level` falls from SETTLE_STEPS to 0. */
 export function landingText(text: string, level: number, theme: Theme): string {
-  return theme.style(text, { fg: level > 0 ? blend(theme.colors.dim, emphasisColor(theme), level / SETTLE_STEPS) : theme.colors.dim });
+  if (level > 0) return paintRuns([{ text, fg: blend(theme.colors.dim, emphasisColor(theme), level / SETTLE_STEPS) }], theme);
+  return theme.style(text, { fg: theme.colors.dim });
 }
 
 const SILENT_SLOWDOWN = 4;
