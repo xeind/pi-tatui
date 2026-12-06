@@ -2,7 +2,7 @@
 // tui-bridge. It imports no pi-display drawing code, so pi-display's drawing.ts can call it.
 import { colorToRgb, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
-import { SHIMMER_STEPS, shimmerLevel } from "../pi-display/compact-tool-rows/format.ts";
+import { SHIMMER_STEPS, shimmerLevel } from "./shimmer-level.ts";
 import { cellsToLines } from "./line.ts";
 import { type Tui, loadTui, loadedTui, paintFrame } from "./paint-frame.ts";
 
