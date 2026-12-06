@@ -18,13 +18,14 @@ export const noVisibleStyleCodes = always(() => (screen.current ?? []).every((ro
 /**
  * P2: no row wraps. The host writes `rows=N cols=W` on line N, right after its N rows; a row wider than
  * the terminal wraps onto a second line and pushes the footer below line N. A frame drawn for another
- * width is not judged: right after a resize the terminal reflows the old frame before the host redraws
- * (2026-12-05: a 115-column frame reflowed to 79 columns read as a wrap).
+ * size is not judged: right after a resize the terminal reflows the old frame before the host redraws
+ * (2026-12-05: a 115-column frame reflowed to 79 columns read as a wrap; a 29-row frame scrolled up
+ * in a 24-row terminal read as one too).
  */
 const frame = extract((state) => {
   for (let at = 0; at < state.grid.size.rows; at++) {
     const footer = /^rows=(\d+) cols=(\d+)\s*$/.exec(state.grid.rowText(at));
-    if (footer) return { at, count: Number(footer[1]), current: Number(footer[2]) === state.grid.size.columns };
+    if (footer) return { at, count: Number(footer[1]), current: Number(footer[2]) === state.grid.size.columns && Number(footer[1]) < state.grid.size.rows };
   }
   return undefined;
 });
