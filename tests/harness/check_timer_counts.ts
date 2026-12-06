@@ -170,6 +170,12 @@ for (const [index, [name, width]] of ["dark", "system"].flatMap((name) => [40, 7
     if (settled && settled.inks.some((ink, j) => ink !== rest.inks[j])) fail("count still moving", `${where(now.ms)}: the count still moves after ${EASE_LIMIT_MS} ms`);
   }
 }
+// Still when idle: the rows' frames run until the last settle ends. On the fake clock it never ends,
+// so the clock moves past it; after a few real frames no timer may be left, and the process ends by itself.
+clock += 2_000;
+await new Promise((done) => setTimeout(done, 200));
+const timersLeft = process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
+if (timersLeft > 0) fail("timers left", `after the rows finished at 0 ms: ${timersLeft} timer(s) still running`);
 rmSync(agentDir, { recursive: true, force: true });
 
 console.log(`${checkedTicks} timer ticks and ${checkedLandings} count changes checked in the dark and system themes at 40, 74 and 120 columns, every 10 ms for 90 s`);
