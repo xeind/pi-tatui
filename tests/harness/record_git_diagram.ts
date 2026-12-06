@@ -1,7 +1,7 @@
 // Record the git diagram under a git row frame by frame, in the user's nightingale theme.
 // Usage, from this folder: node --import ./register.mjs record_git_diagram.ts [op|ends] [width]
 //   ends: print, for every op, the last ms at which the finished diagram still changes.
-//   op: commit | push | pull | branch | merge | conflict | rejected (default push); width default 74.
+//   op: commit | push | pull | branch | merge | rebase | conflict | rejected (default push); width default 74.
 // Prints the running frames for 2.6 s and the finished frames for 1 s, every 40 ms, one line each
 // time the plain text or the colour of any cell changes, with the colour of each changed run.
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -27,6 +27,7 @@ const CASES: Record<string, { command: string; output: string; failed?: boolean 
   pull: { command: "git pull origin main", output: "Updating 1413b23..f79512c\nFast-forward\n a.ts | 4 ++--" },
   branch: { command: "git switch -c feat/ui", output: "Switched to a new branch 'feat/ui'" },
   merge: { command: "git merge feat/ui", output: "Merge made by the 'ort' strategy." },
+  rebase: { command: "git rebase main", output: "Successfully rebased and updated refs/heads/feat/ui." },
   conflict: { command: "git rebase main", output: "CONFLICT (content): Merge conflict in src/auth.ts", failed: true },
   rejected: { command: "git push", output: " ! [rejected]        main -> main (fetch first)", failed: true },
 };

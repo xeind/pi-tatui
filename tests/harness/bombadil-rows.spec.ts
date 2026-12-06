@@ -39,7 +39,7 @@ export const noRowWraps = always(
 const keys = (chars: string) => typeFromSet(CharSet.fromLiterals(...chars.split("")));
 
 export const play = weighted([
-  [30, keys("abcdefghijklmnop")],
+  [30, keys("abcdefghijklmnopqr")],
   [30, keys("1123")],
   [4, keys("sg")],
   [3, keys("t")],

@@ -5,6 +5,7 @@
 // Keys (anything else is ignored):
 //   a-l  start a bash call (each letter its own command: long, unicode, chained, git, test, cd …)
 //   m-p  start a read / edit / grep / web_explore call
+//   q r  start a git merge / git rebase call (j is a git switch)
 //   1    finish the oldest running call      2  fail it      3  stream an output line into it
 //   s    toggle the running style (sweep / breathe)          g  toggle grouping of commands
 //   t    toggle tui-bridge's /tui gallery, a widget drawn with Vercel Labs' tui, above the rows
@@ -70,6 +71,8 @@ const COMMANDS: Record<string, [string, Record<string, unknown>]> = {
   n: ["edit", { path: "/tmp/🎉/auth.ts" }],
   o: ["grep", { pattern: "\t日本\t", path: "/tmp" }],
   p: ["web_explore", { query: "pi coding agent extension docs on tool renderers and mouse regions" }],
+  q: ["bash", { command: "git merge feat/a-branch-name-that-goes-on-and-on" }],
+  r: ["bash", { command: "git rebase main" }],
 };
 const OUTPUTS = ["Writing objects:  45% (9/20)", "日本語の出力行です日本語の出力行です", "FAIL src/x.test.ts", "ok", "🎉 done", "a\tb\tc"];
 

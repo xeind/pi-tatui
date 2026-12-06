@@ -2,8 +2,15 @@
 // (─ ━ ╼ ╾ beside ● ○ ▸ ◂), before tui loads and after, running and landing. With tui the running
 // pulse moves half a cell at a time (╼ ╾ appear), and the spring landing is still before
 // GIT_DIAGRAM_SETTLE_MS, when the row stops redrawing, at rest as a plain ─ line.
+// Branch, merge and rebase rows draw in the same family (with ◆ ╰ ╯), pulse half a cell at a time
+// while running with tui, and are still before 300 ms: merge and rebase fill with a front ("flow"),
+// a branch lands its tip only ("quiet"). Every other diagram (push, pull, commit, chained push,
+// PR, and the failure flashes) draws byte for byte as recorded in git-diagram-frames.json.
 // Usage, from this folder: node --import ./register.mjs check_git_dots.ts
+//   RECORD=1 writes git-diagram-frames.json from the code as it is; run it only from known-good code.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { rgbColor } from "@earendil-works/pi-tui";
 import { loadBrailleCanvas } from "../../compact-tool-rows/braille-dots.ts";
 import { classifyGitCommand, parseGitOutcome } from "../../compact-tool-rows/git-diagram-format.ts";
@@ -53,11 +60,64 @@ function checkFamily(label: string): number {
   return halfSteps;
 }
 
+// Diagrams that must not change: every frame, running and landing, at 74 and 40 columns, before
+// and after tui loads, hashed per case. A hash differs if any byte of any frame does.
+// A conflict runs as a rebase, whose running row is redrawn in the line family: only its landing is recorded.
+const LANDING_ONLY = new Set(["conflict"]);
+const UNCHANGED: [string, string, string, boolean?][] = [
+  ["push", "git push origin main", "   1413b23..f79512c  main -> main"],
+  ["pull", "git pull origin main", "Updating 1413b23..f79512c\nFast-forward\n a.ts | 4 ++--"],
+  ["fetch", "git fetch origin", ""],
+  ["chained", `git add a.ts && git commit -m "fix: x" && git push`, "[main 75c2455] fix: x\n 2 files changed, 9 insertions(+), 3 deletions(-)\n   1413b23..f79512c  main -> main"],
+  ["forced", "git push --force origin main", " + 1413b23...f79512c main -> main (forced update)"],
+  ["rejected", "git push", " ! [rejected]        main -> main (fetch first)", true],
+  ["pull-error", "git pull origin main", "fatal: unable to access", true],
+  ["commit", `git commit -m "fix: x"`, "[main 75c2455] fix: x\n 2 files changed, 9 insertions(+), 3 deletions(-)"],
+  ["amend", `git commit --amend -m "fix: x"`, "[main 75c2455] fix: x"],
+  ["commit-error", `git commit -m "fix: x"`, "nothing to commit", true],
+  ["conflict", "git rebase main", "CONFLICT (content): Merge conflict in src/auth.ts", true],
+  ["pr", "gh pr create --fill", "https://github.com/x/y/pull/12"],
+  ["pr-merge", "gh pr merge 12", "Merged pull request #12"],
+  ["pr-draft", "gh pr create --draft", "https://github.com/x/y/pull/13"],
+];
+const GOLDEN = new URL("./git-diagram-frames.json", import.meta.url);
+function frameHashes(tuiState: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, command, output, failed] of UNCHANGED) {
+    const spec = classifyGitCommand(command);
+    assert.ok(spec, command);
+    const outcome = parseGitOutcome(spec, output, failed ?? false, false);
+    for (const width of [74, 40]) {
+      const hash = createHash("sha256");
+      if (!LANDING_ONLY.has(name)) for (let ms = 0; ms <= 2_600; ms += 10) hash.update(renderGitDiagram(spec, undefined, true, 1_000_000 + ms, 0, width, theme).join("\n") + "\0");
+      for (let ms = 0; ms <= GIT_DIAGRAM_SETTLE_MS + 100; ms += 2) hash.update(renderGitDiagram(spec, outcome, false, 2_000_000 + ms, ms, width, theme).join("\n") + "\0");
+      out[`${name} ${width} ${tuiState}`] = hash.digest("hex");
+    }
+  }
+  return out;
+}
+const recorded: Record<string, string> = process.env.RECORD === "1" ? {} : JSON.parse(readFileSync(GOLDEN, "utf8"));
+const changedFrames: string[] = [];
+function checkUnchanged(tuiState: string): void {
+  for (const [key, hash] of Object.entries(frameHashes(tuiState))) {
+    if (process.env.RECORD === "1") recorded[key] = hash;
+    else if (recorded[key] !== hash) changedFrames.push(key);
+  }
+}
+
 // Before tui loads: the box-line wire, as before tui-bridge.
 assert.equal(checkFamily("before tui"), 0);
+checkUnchanged("before tui");
 
 // With tui: the same family, half-cell steps while running, and a spring landing that is still before the row stops redrawing.
 await loadBrailleCanvas();
+checkUnchanged("with tui");
+if (process.env.RECORD === "1") {
+  writeFileSync(GOLDEN, `${JSON.stringify(recorded, null, 1)}\n`);
+  console.log(`recorded ${Object.keys(recorded).length} frame hashes to git-diagram-frames.json`);
+  process.exit(0);
+}
+assert.deepEqual(changedFrames, [], `these diagrams no longer draw as recorded: ${changedFrames.join(", ")}`);
 const halfSteps = checkFamily("with tui");
 assert.ok(halfSteps > 0, "with tui, the pulse never stood on a half cell");
 const stillFrom: string[] = [];
@@ -76,4 +136,50 @@ for (const [command, output, wide, narrow] of CASES) {
     stillFrom.push(`${command.split(" ")[1]} ${width} cols ${still} ms`);
   }
 }
+// Branch, merge and rebase rows: [name, command, output, the diagram at rest at 74 and at 40 columns].
+const REWIRED = [
+  ["branch", "git switch -c feat/ui", "Switched to a new branch 'feat/ui'", ["○──○──●", "╰───●"], ["○──●", "╰──●"]],
+  ["merge", "git merge feat/ui", "Merge made by the 'ort' strategy.", ["○──○────────◆", "╰──○──○──╯"], ["○─────◆", "╰──○──╯"]],
+  ["pull-merge", "git pull origin main", "Merge made by the 'ort' strategy.", ["○──○────────◆", "╰──○──○──╯"], ["○─────◆", "╰──○──╯"]],
+  ["rebase", "git rebase main", "Successfully rebased and updated refs/heads/feat.", ["○──○──●──●", "╰──·──·"], ["○──●──●", "╰──·──·"]],
+] as const;
+/** The diagram part of each line: what comes before the first label, without the indent. */
+const diagram = (frame: string) => plain(frame).split("\n").map((line) => line.trim().split("  ")[0]);
+const REWIRED_FAMILY = /^[●○◆·─━╼╾╰╯▸◂]+$/;
+const rewired: string[] = [];
+for (const [name, command, output, wide, narrow] of REWIRED) {
+  for (const width of [74, 40]) {
+    const label = `${name} at ${width}`;
+    const spec = classifyGitCommand(command);
+    assert.ok(spec, command);
+    const outcome = parseGitOutcome(spec, output, false, false);
+    const running = Array.from({ length: 261 }, (_, i) => renderGitDiagram(spec, undefined, true, 1_000_000 + i * 10, 0, width, theme).join("\n"));
+    const landing = Array.from({ length: GIT_DIAGRAM_SETTLE_MS / 2 + 51 }, (_, i) => renderGitDiagram(spec, outcome, false, 2_000_000 + i * 2, i * 2, width, theme).join("\n"));
+    // A pull runs as the pull wire (checked above); only its merged landing is a merge diagram.
+    const drawn = name === "pull-merge" ? landing : [...running, ...landing];
+    for (const frame of drawn) for (const part of diagram(frame)) assert.match(part, REWIRED_FAMILY, `${label}: ${JSON.stringify(part)}`);
+    if (name !== "pull-merge") assert.ok(running.some((frame) => /[╼╾]/.test(plain(frame))), `${label}: the running pulse never stood on a half cell`);
+    const rest = landing[landing.length - 1];
+    assert.deepEqual(diagram(rest), width < 56 ? narrow : wide, `${label} rests as ${JSON.stringify(diagram(rest))}`);
+    let still = landing.length - 1;
+    while (still > 0 && landing[still - 1] === rest) still--;
+    assert.ok(still * 2 < 300, `${label}: still only from ${still * 2} ms`);
+    const moving = landing.slice(0, still);
+    if (name === "branch") {
+      // Quiet: no front travels down the arm; only the cell beside the landing tip is heavy.
+      for (const frame of moving) assert.doesNotMatch(diagram(frame)[1], /[╼╾]|━─|━━/, `${label}: the arm moved: ${diagram(frame)[1]}`);
+    } else {
+      // Flow: a heavy front crosses every rail that carries commits.
+      const rails = name === "rebase" ? [0] : [0, 1];
+      for (const rail of rails) assert.ok(moving.some((frame) => /[━╼╾]/.test(diagram(frame)[rail])), `${label}: no front crossed rail ${rail + 1}`);
+    }
+    if (name === "rebase") {
+      // The replayed commits land as the front passes them: the first before the last.
+      assert.ok(moving.some((frame) => /●[─━╼╾]+○$/.test(diagram(frame)[0])), `${label}: the commits did not land in turn`);
+    }
+    rewired.push(`${name} ${width} ${still * 2} ms`);
+  }
+}
+
 console.log(`ok · wire, nodes and arrows on one line family before and after tui; ${halfSteps} half-cell frames with tui; landings still from ${stillFrom.join(", ")} (limit ${GIT_DIAGRAM_SETTLE_MS} ms)`);
+console.log(`ok · ${Object.keys(recorded).length} recorded diagrams unchanged byte for byte; branch, merge and rebase still from ${rewired.join(", ")}`);

@@ -173,7 +173,9 @@ function wireLanding(halves: number, settleMs: number): { head: number; tip: num
   for (let time = 0; ; time = Math.min(settleMs, time + LANDING_STEP_MS)) {
     frame.time = time;
     head.update(frame);
-    if (head.value >= halves - 1) tip.to(1);
+    // The tip starts a tenth of the wire before its end, and never later than half a cell before: on a
+    // long merge or rebase rail it would else still be landing at 300 ms. Push (10) and pull (6) start at one half.
+    if (head.value >= halves - Math.max(1, halves / 10)) tip.to(1);
     tip.update(frame);
     if (time >= settleMs) break;
   }
@@ -204,6 +206,79 @@ function landHalves(cells: number, landing: { head: number; tip: number }, theme
 /** The end dot of a wire: a pending circle until the fill reaches it, then a dot that eases from accent to `restColor`. */
 function landedTipDot(landing: { tip: number }, restColor: Color, theme: Theme): string {
   return landing.tip > 0 ? styled(theme, blend(theme.colors.accent, restColor, landing.tip, "srgb"), "●") : pendingDot(theme);
+}
+
+/**
+ * A branch, merge or rebase rail in the push wire's line family. Each `─` in `template` is a wire
+ * cell, counted along the rail and drawn as halfWire draws one; any other character is a node or a
+ * bend, drawn by `node(char, halvesBefore)`, where `halvesBefore` is how much wire lies before it.
+ */
+function railWire(template: string, heavy: (half: number) => boolean, color: (cell: number) => Color, node: (char: string, halvesBefore: number) => string, theme: Theme): string {
+  let cell = 0;
+  let out = "";
+  for (const char of template) {
+    if (char !== "─") {
+      out += node(char, 2 * cell);
+      continue;
+    }
+    out += styled(theme, color(cell), HALF_LINE[(heavy(2 * cell) ? 1 : 0) | (heavy(2 * cell + 1) ? 2 : 0)]);
+    cell++;
+  }
+  return out;
+}
+const railCells = (template: string) => [...template].filter((char) => char === "─").length;
+
+/**
+ * A rail while its command runs: the push wire's pulse slides along it half a cell at a time. Its
+ * nodes and bends hold still in border; a node still to land (`●` or `◆` in the template) shows pending.
+ */
+function railPulse(template: string, now: number, theme: Theme): string {
+  const halves = railCells(template) * 2;
+  const pos = ((now % WIRE_PERIOD_MS) / WIRE_PERIOD_MS) * (halves + 7.2) - 2.4;
+  const glow = (cell: number) => Math.max(...[2 * cell, 2 * cell + 1].map((half) => Math.exp(-((half - pos) ** 2) / 5)));
+  return railWire(
+    template,
+    (half) => half === Math.floor(pos) || half === Math.floor(pos) + 1,
+    (cell) => blend(theme.colors.border, theme.colors.accent, glow(cell), "srgb"),
+    (char) => (char === "●" || char === "◆" ? pendingDot(theme) : styled(theme, theme.colors.border, char)),
+    theme,
+  );
+}
+
+/**
+ * A rail landing (merge and rebase, "flow"): the push wire's spring front crosses it, easing the wire
+ * behind it from accent to success. A `●` in the template is a replayed commit that lands as the front
+ * passes it; the `◆` at the end lands with the tip. Other nodes and bends stay in border.
+ */
+function railLanding(template: string, settleMs: number, theme: Theme): string {
+  const { border, accent, success } = theme.colors;
+  const halves = railCells(template) * 2;
+  const landing = wireLanding(halves, settleMs);
+  return railWire(
+    template,
+    (half) => landing.tip < 1 && half + 0.5 < landing.head && half + 0.5 > landing.head - 2,
+    (cell) => {
+      const behind = landing.head - (2 * cell + 1);
+      return behind <= 0 ? border : blend(blend(accent, success, Math.min(1, behind / 4), "srgb"), success, landing.tip, "srgb");
+    },
+    (char, before) => {
+      if (char === "◆") return landing.tip > 0 ? styled(theme, blend(accent, success, landing.tip, "srgb"), "◆") : pendingDot(theme);
+      if (char === "●") return landing.head >= before - 0.5 ? styled(theme, blend(accent, success, landing.tip, "srgb"), "●") : pendingDot(theme);
+      return styled(theme, border, char);
+    },
+    theme,
+  );
+}
+
+/** How long a new branch's tip takes to land, and the arm's last cell stays heavy ("quiet": no front travels). */
+const BRANCH_TIP_MS = 140;
+
+/** A new branch's arm as it lands: the arm stays a border line; only its last cell is heavy for a moment while the tip lands. */
+function branchLanding(armCells: number, settleMs: number, theme: Theme): string {
+  const { border, accent, success } = theme.colors;
+  const k = easeOutCubic(settleMs / BRANCH_TIP_MS);
+  const last = settleMs < BRANCH_TIP_MS ? styled(theme, blend(accent, border, k, "srgb"), "━") : styled(theme, border, "─");
+  return `${styled(theme, border, `╰${"─".repeat(armCells - 1)}`)}${last}${styled(theme, blend(accent, success, k, "srgb"), "●")}`;
 }
 
 function landWire(length: number, restColor: Color, settleMs: number, theme: Theme, char = "─", reverse = false): string {
@@ -390,12 +465,14 @@ export function renderGitDiagram(
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "merge") {
-      // Converging colour fusion on both rails meeting at `◆`
+      // Both rails flow into `◆` on the spring; before tui, the colour fusion meeting at `◆`.
       const topRail = narrow ? "○─────" : "○──○────────";
       const botRail = narrow ? "╰──○──╯" : "╰──○──○──╯";
       const botPad = narrow ? "" : "   ";
-      const r1 = `${ind}${mergeFusionRail(topRail, accent, success, border, st, theme)}${landDot("◆", success, st - topRail.length * 24, theme)}  ${styled(theme, refColor, branch)}`;
-      const r2 = `${ind}${botPad}${mergeFusionRail(botRail, refColor, success, border, st, theme)}  ${styled(theme, dim, "merged")}`;
+      const top = sprung ? railLanding(`${topRail}◆`, settleMs, theme) : `${mergeFusionRail(topRail, accent, success, border, st, theme)}${landDot("◆", success, st - topRail.length * 24, theme)}`;
+      const bottom = sprung ? railLanding(botRail, settleMs, theme) : mergeFusionRail(botRail, refColor, success, border, st, theme);
+      const r1 = `${ind}${top}  ${styled(theme, refColor, branch)}`;
+      const r2 = `${ind}${botPad}${bottom}  ${styled(theme, dim, "merged")}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "error") {
@@ -424,14 +501,20 @@ export function renderGitDiagram(
   if (spec.op === "branch") {
     const parent = narrow ? "○──●" : "○──○──●";
     const forkPad = narrow ? "   " : "      ";
+    // The arm is long enough for the pulse to read: 3 cells, 2 on a narrow pane.
+    const armCells = narrow ? 2 : 3;
     if (running) {
-      const arm = travelWire(2, now, theme, false, "─");
+      const arm = sprung ? railPulse(`╰${"─".repeat(armCells)}●`, now, theme) : `${styled(theme, border, "╰")}${travelWire(armCells, now, theme, false, "─")}${pendingDot(theme)}`;
       const r1 = `${ind}${styled(theme, border, parent)}  ${styled(theme, dim, "HEAD")}`;
-      const r2 = `${ind}${forkPad}${styled(theme, border, "╰")}${arm}${pendingDot(theme)}`;
+      const r2 = `${ind}${forkPad}${arm}`;
       return [fit(r1, width), fit(r2, width)];
     }
+    // A switch moves a pointer and copies nothing, so no front travels: only the new tip lands ("quiet").
+    const arm = sprung
+      ? branchLanding(armCells, settleMs, theme)
+      : `${landWire(1, border, st, theme, "╰")}${landWire(armCells, success, st - 40, theme)}${landDot("●", success, st - 120, theme)}`;
     const r1 = `${ind}${styled(theme, border, parent)}  ${styled(theme, dim, "base")}`;
-    const r2 = `${ind}${forkPad}${landWire(1, border, st, theme, "╰")}${landWire(2, success, st - 40, theme)}${landDot("●", success, st - 120, theme)}`;
+    const r2 = `${ind}${forkPad}${arm}`;
     return [fit(r1, width), fit(r2, width)];
   }
 
@@ -439,22 +522,30 @@ export function renderGitDiagram(
     const topMerge = narrow ? "○─────" : "○──○────────";
     const botMerge = narrow ? "╰──○──╯" : "╰──○──○──╯";
     const botPad = narrow ? "" : "   ";
+    // A rebase replays two commits onto the base: `●` marks them in the rail, pending until they land.
+    const replay = narrow ? "○──●──●" : "○──○──●──●";
     if (running) {
       if (spec.isMerge) {
-        const topWire = travelWire(narrow ? 4 : 6, now, theme, false, "─");
-        const botArm = travelWire(2, now + 180, theme, false, "─");
+        // With tui, the pulse runs along both rails, the incoming branch's a little behind HEAD's.
+        const top = sprung
+          ? railPulse(`${topMerge}◆`, now, theme)
+          : narrow
+            ? `${styled(theme, border, "○")}${travelWire(4, now, theme, false, "─")}${styled(theme, border, "─")}${pendingDot(theme)}`
+            : `${styled(theme, border, "○──○──")}${travelWire(6, now, theme, false, "─")}${pendingDot(theme)}`;
+        const bottom = sprung
+          ? railPulse(botMerge, now + 180, theme)
+          : `${styled(theme, border, narrow ? "╰──○" : "╰──○──○")}${travelWire(2, now + 180, theme, false, "─")}${styled(theme, border, "╯")}`;
         const r1 = narrow
-          ? `${ind}${styled(theme, border, "○")}${topWire}${styled(theme, border, "─")}${pendingDot(theme)}  ${styled(theme, refColor, "HEAD")}`
-          : `${ind}${styled(theme, border, "○──○──")}${topWire}${pendingDot(theme)}  ${styled(theme, refColor, "HEAD")}  ${statusText("merging…", theme)}`;
-        const r2 = narrow
-          ? `${ind}${styled(theme, border, "╰──○")}${botArm}${styled(theme, border, "╯")}  ${styled(theme, refColor, branch)}`
-          : `${ind}   ${styled(theme, border, "╰──○──○")}${botArm}${styled(theme, border, "╯")}  ${styled(theme, refColor, branch)}`;
+          ? `${ind}${top}  ${styled(theme, refColor, "HEAD")}`
+          : `${ind}${top}  ${styled(theme, refColor, "HEAD")}  ${statusText("merging…", theme)}`;
+        const r2 = `${ind}${botPad}${bottom}  ${styled(theme, refColor, branch)}`;
         return [fit(r1, width), fit(r2, width)];
       }
       const base = narrow ? "○" : "○──○";
-      const w1 = travelWire(2, now, theme, false, "─");
-      const w2 = travelWire(2, now + 400, theme, false, "─");
-      const r1 = `${ind}${styled(theme, border, base)}${w1}${pendingDot(theme)}${w2}${pendingDot(theme)}  ${styled(theme, refColor, branch)}`;
+      const top = sprung
+        ? railPulse(replay, now, theme)
+        : `${styled(theme, border, base)}${travelWire(2, now, theme, false, "─")}${pendingDot(theme)}${travelWire(2, now + 400, theme, false, "─")}${pendingDot(theme)}`;
+      const r1 = `${ind}${top}  ${styled(theme, refColor, branch)}`;
       const r2 = `${ind}${botPad}${styled(theme, border, "╰──○──○")}  ${statusText("rebasing…", theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
@@ -466,14 +557,18 @@ export function renderGitDiagram(
       return [fit(r1, width), fit(r2, width)];
     }
     if (spec.isMerge || out.kind === "merge") {
-      // Converging colour fusion: top `accent` + bottom `syntaxKeyword` fuse into `success` at `◆`
+      // "Flow": with tui, both rails fill on the spring into `◆`; before it, the colour fusion meeting at `◆`.
       const joinDelay = topMerge.length * 24;
-      const r1 = `${ind}${mergeFusionRail(topMerge, accent, success, border, st, theme)}${landDot("◆", success, st - joinDelay, theme)}  ${styled(theme, refColor, "HEAD")}${!narrow && out.hash ? `  ${styled(theme, dim, out.hash)}` : ""}`;
-      const r2 = `${ind}${botPad}${mergeFusionRail(botMerge, refColor, success, border, st, theme)}  ${styled(theme, dim, narrow ? branch : `merged ${branch}`)}`;
+      const top = sprung ? railLanding(`${topMerge}◆`, settleMs, theme) : `${mergeFusionRail(topMerge, accent, success, border, st, theme)}${landDot("◆", success, st - joinDelay, theme)}`;
+      const bottom = sprung ? railLanding(botMerge, settleMs, theme) : mergeFusionRail(botMerge, refColor, success, border, st, theme);
+      const r1 = `${ind}${top}  ${styled(theme, refColor, "HEAD")}${!narrow && out.hash ? `  ${styled(theme, dim, out.hash)}` : ""}`;
+      const r2 = `${ind}${botPad}${bottom}  ${styled(theme, dim, narrow ? branch : `merged ${branch}`)}`;
       return [fit(r1, width), fit(r2, width)];
     }
+    // "Flow": with tui, one front crosses the rail and lands each replayed commit as it passes.
     const base = narrow ? "○" : "○──○";
-    const r1 = `${ind}${styled(theme, border, base)}${landChain(2, success, st, theme)}  ${styled(theme, refColor, branch)}`;
+    const replayed = sprung ? railLanding(replay, settleMs, theme) : `${styled(theme, border, base)}${landChain(2, success, st, theme)}`;
+    const r1 = `${ind}${replayed}  ${styled(theme, refColor, branch)}`;
     const r2 = `${ind}${botPad}${styled(theme, border, "╰──·──·")}  ${styled(theme, dim, narrow ? "rebased" : "retired old lane")}`;
     return [fit(r1, width), fit(r2, width)];
   }
