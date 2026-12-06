@@ -178,8 +178,10 @@ const counted = new Map<string, { counts: Record<AgentState, number>; changedAt:
 /** Until when a change seen in a poll is still settling on screen, by workflow. */
 const settling = new Map<string, number>();
 
-/** How long a count or an action that has just changed takes to settle from bright. */
+/** How long an action that has just changed takes to settle from bright. */
 const LANDING_MS = 600;
+/** How long a count that has just changed takes to settle from bright: 280 ms, as a row's changed text and its timer. */
+const COUNT_LANDING_MS = 280;
 /** The end of a session file is enough to find the tool call in flight. */
 const SESSION_TAIL_BYTES = 64 * 1024;
 
@@ -234,7 +236,7 @@ function watch(wid: string, workflow: Workflow): void {
     for (const state of COUNTED_STATES) {
       if (counts[state] === last.counts[state]) continue;
       changedAt[state] = now;
-      settling.set(wid, Math.max(settling.get(wid) ?? 0, now + LANDING_MS));
+      settling.set(wid, Math.max(settling.get(wid) ?? 0, now + COUNT_LANDING_MS));
     }
   }
   counted.set(wid, { counts, changedAt });
@@ -410,7 +412,7 @@ function foldedSummary(states: AgentState[], wid: string | undefined, theme: The
   const changed = wid === undefined ? undefined : counted.get(wid)?.changedAt;
   return COUNTED_STATES.map((state) => {
     // A count lands bright when it changes; a count of zero stays, so the others keep their places.
-    const level = changed?.[state] === undefined ? 0 : settleLevel(now - changed[state], LANDING_MS);
+    const level = changed?.[state] === undefined ? 0 : settleLevel(now - changed[state], COUNT_LANDING_MS);
     return `${statusGlyph(AGENT_STATUS[state], theme)} ${landingText(String(counts[state]), level, theme)}`;
   }).join("  ");
 }
@@ -515,7 +517,7 @@ function agentRow(
   // A failed or asking agent says so by its glyph and colour too, so the note can go when there is no room.
   const noteText = narrow ? "" : truncatePlain(note, NOTE_COLUMN).padStart(NOTE_COLUMN);
   // The call count lands bright each time it is seen to rise.
-  const counted = state === "working" && seen?.pulse.countChangedAt !== undefined ? settleLevel(now - seen.pulse.countChangedAt, LANDING_MS) : 0;
+  const counted = state === "working" && seen?.pulse.countChangedAt !== undefined ? settleLevel(now - seen.pulse.countChangedAt, COUNT_LANDING_MS) : 0;
   const line =
     " ".repeat(record.outputPad) +
     rails +

@@ -1,7 +1,8 @@
 // Drive the subagent tree against a fake status CLI: when it polls a workflow and when it stops.
 // Usage: node --import ./register.mjs simulate_tree_sessions.ts
 // Checks: a workflow whose status call fails is not polled on the timer; a live one is polled
-// every 2s until session_start leaves it off the branch; an activity event retries a failed one once.
+// every 2s until session_start leaves it off the branch; an activity event retries a failed one once;
+// a call count that rises lights only its changed digits, and for no longer than 280 ms.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ writeFileSync(log, "");
 // Every call logs "<ms> <wid>". wf-live answers with a running workflow; any other wid fails.
 writeFileSync(
   join(packageDir, "status.mjs"),
-  `import { appendFileSync } from "node:fs";
+  `import { appendFileSync, readFileSync } from "node:fs";
 const wid = process.argv[3];
 appendFileSync(${JSON.stringify(log)}, \`\${Date.now()} \${wid}\\n\`);
 const now = Date.now();
@@ -43,6 +44,13 @@ if (wid === "wf-long") {
   console.log(JSON.stringify({ wid, status: "running", startedAt: now - 107000, calls: [call(0, 14), call(1, 29)] }));
   process.exit(0);
 }
+if (wid === "wf-count") {
+  // One working agent whose call count rises by one at each poll, from 9: 9, 10, 11, …
+  const polls = readFileSync(${JSON.stringify(log)}, "utf8").split("\\n").filter((line) => line.endsWith(" wf-count")).length;
+  console.log(JSON.stringify({ wid, status: "running", startedAt: now - 5000,
+    calls: [{ key: "tasks:0", gen: 1, callId: "k0", agent: "worker", phase: "running", startedAt: now - 5000, tools: 8 + polls }] }));
+  process.exit(0);
+}
 if (wid !== "wf-live") { console.error("no workflow " + wid); process.exit(1); }
 console.log(JSON.stringify({ wid, status: "running", startedAt: now - 1000,
   calls: [{ key: "tasks:0", gen: 1, callId: "c1", agent: "delegate", phase: "running", startedAt: now - 1000 }] }));
@@ -56,11 +64,15 @@ const strip = (s: string) => s.replace(/\x1b\[[0-9;:]*m/g, "");
 // With `coded` on, the theme writes real style codes, as pi's does, so a split code shows as text.
 let coded = false;
 const code = (t: string) => (coded ? `\x1b[38;2;1;2;3m${t}\x1b[39m` : t);
+// With `marking` on, text drawn bright (a style with a bold setting) comes back between reverse-video
+// codes, which take no width, so the row is measured and cut as without them.
+let marking = false;
+const LIT = /\x1b\[7m([^\x1b]*)\x1b\[27m/g;
 const theme: any = {
   fg: (_c: string, t: string) => code(t),
   bg: (c: string, t: string) => `<${c}>${t}`,
   bold: (t: string) => (coded ? `\x1b[1m${t}\x1b[22m` : t),
-  style: (t: string) => code(t),
+  style: (t: string, style?: { bold?: boolean }) => (marking && style && "bold" in style ? `\x1b[7m${t}\x1b[27m` : code(t)),
   colors: { muted: rgbColor(120, 120, 120), dim: rgbColor(90, 90, 90), accent: rgbColor(0, 200, 255), warning: rgbColor(255, 158, 59), error: rgbColor(232, 36, 36), toolErrorBg: rgbColor(67, 36, 43), success: rgbColor(152, 187, 108), border: rgbColor(88, 88, 88), selectedBg: rgbColor(45, 79, 103), syntaxString: rgbColor(152, 187, 108), syntaxKeyword: rgbColor(149, 127, 184), syntaxType: rgbColor(122, 168, 159), syntaxFunction: rgbColor(126, 156, 216), text: rgbColor(200, 192, 147) },
 };
 const text = (value: string) => ({ render: () => value.split("\n"), invalidate() {} });
@@ -179,6 +191,41 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   coded = false;
   assert.deepEqual(splitRows.slice(0, 3), [], `a style code split in ${splitRows.length} tree rows`);
   console.log(`4 ok · ${lines[0].trim()}`);
+}
+
+// 5. A call count that rises lands bright for at most 280 ms, and only in the digits that changed:
+// 9 to 10 lights both, 10 to 11 only the last.
+{
+  const showCount = startRun("t5", "wf-count", "Count.");
+  marking = true;
+  type Seen = { at: number; count: number; lit: string };
+  const frames: Seen[] = [];
+  const started = Date.now();
+  while (Date.now() - started < 7_000) {
+    const row = showCount.at(100).find((line: string) => /calls/.test(strip(line))) ?? "";
+    const count = Number(/(\d+) calls/.exec(strip(row))?.[1] ?? NaN);
+    // Only the count, after the gap of spaces before it: the task may sweep, and the sweep is bright too.
+    const note = row.slice(row.lastIndexOf("  ", row.indexOf(" calls")));
+    frames.push({ at: Date.now(), count, lit: [...note.matchAll(LIT)].map((m) => m[1]).join("").trim() });
+    await sleep(10);
+  }
+  marking = false;
+  // Each landing: the frames of one count that show lit cells.
+  const landings = new Map<number, Seen[]>();
+  for (const frame of frames) if (frame.lit) landings.set(frame.count, [...(landings.get(frame.count) ?? []), frame]);
+  assert.ok(landings.size >= 2, `the count rose and landed at least twice in 7 s (landed ${[...landings.keys()].join(", ") || "never"})`);
+  const report: string[] = [];
+  for (const [count, lit] of landings) {
+    const shown = frames.find((frame) => frame.count === count)?.at ?? lit[0].at;
+    const lasted = lit[lit.length - 1].at - shown;
+    // From the first frame that shows the new count to the last bright one: under 280 ms. At 600 ms it was 340-360 ms.
+    assert.ok(lasted <= 280, `${count - 1} → ${count} calls stayed bright for ${lasted} ms`);
+    const before = String(count - 1).padStart(String(count).length);
+    const changed = [...String(count)].filter((digit, i) => digit !== before[i]).join("");
+    for (const frame of lit) assert.equal(frame.lit, changed, `${count - 1} → ${count}: lit "${frame.lit}", want "${changed}"`);
+    report.push(`${count - 1}→${count} lit "${changed}" for ${lasted} ms`);
+  }
+  console.log(`5 ok · ${report.join(", ")}`);
 }
 
 handlers.get("session_shutdown")?.();
