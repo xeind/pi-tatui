@@ -37,6 +37,12 @@ if (wid === "wf-mixed") {
     ] }));
   process.exit(0);
 }
+if (wid === "wf-long") {
+  // Two long-running agents with call counts, as in a real workflow: the row is cut whole at narrow widths.
+  const call = (index, tools) => ({ key: "tasks:" + index, gen: 1, callId: "l" + index, agent: "worker", phase: "running", startedAt: now - 107000, tools });
+  console.log(JSON.stringify({ wid, status: "running", startedAt: now - 107000, calls: [call(0, 14), call(1, 29)] }));
+  process.exit(0);
+}
 if (wid !== "wf-live") { console.error("no workflow " + wid); process.exit(1); }
 console.log(JSON.stringify({ wid, status: "running", startedAt: now - 1000,
   calls: [{ key: "tasks:0", gen: 1, callId: "c1", agent: "delegate", phase: "running", startedAt: now - 1000 }] }));
@@ -47,11 +53,14 @@ process.env.PI_CODING_AGENT_DIR = agentDir;
 const calls = (wid: string) => readFileSync(log, "utf8").split("\n").filter((line) => line.endsWith(` ${wid}`)).map((line) => Number(line.split(" ")[0]));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const strip = (s: string) => s.replace(/\x1b\[[0-9;:]*m/g, "");
+// With `coded` on, the theme writes real style codes, as pi's does, so a split code shows as text.
+let coded = false;
+const code = (t: string) => (coded ? `\x1b[38;2;1;2;3m${t}\x1b[39m` : t);
 const theme: any = {
-  fg: (_c: string, t: string) => t,
+  fg: (_c: string, t: string) => code(t),
   bg: (c: string, t: string) => `<${c}>${t}`,
-  bold: (t: string) => t,
-  style: (t: string) => t,
+  bold: (t: string) => (coded ? `\x1b[1m${t}\x1b[22m` : t),
+  style: (t: string) => code(t),
   colors: { muted: rgbColor(120, 120, 120), dim: rgbColor(90, 90, 90), accent: rgbColor(0, 200, 255), warning: rgbColor(255, 158, 59), error: rgbColor(232, 36, 36), toolErrorBg: rgbColor(67, 36, 43), success: rgbColor(152, 187, 108), border: rgbColor(88, 88, 88), selectedBg: rgbColor(45, 79, 103), syntaxString: rgbColor(152, 187, 108), syntaxKeyword: rgbColor(149, 127, 184), syntaxType: rgbColor(122, 168, 159), syntaxFunction: rgbColor(126, 156, 216), text: rgbColor(200, 192, 147) },
 };
 const text = (value: string) => ({ render: () => value.split("\n"), invalidate() {} });
@@ -75,7 +84,8 @@ function startRun(id: string, wid: string, task = "List the files.", raw = false
   const context: any = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
   const view = renderers.renderCall({ action: "run", agent: "delegate", task }, theme, context);
   renderers.renderResult({ content: [], details: { wid } }, { expanded: false, isPartial: false }, theme, context);
-  return () => view.render(100).map((line: string) => (raw ? line : strip(line)));
+  const show = () => view.render(100).map((line: string) => (raw ? line : strip(line)));
+  return Object.assign(show, { at: (width: number): string[] => view.render(width) });
 }
 
 // 1. The status CLI fails: the package's text stays, and the timer does not call the CLI again.
@@ -103,9 +113,17 @@ for (const gap of gaps) assert.ok(gap > 1700 && gap < 2500, `polls come about 2s
 assert.match(showLive().join("\n"), /└─ [⠀-⣿]{4} delegate  List the files\./, "the live workflow draws as a tree, its working agent with a four-cell wave");
 // A task longer than the row is cut with "…"; the shimmer colours it a character at a time, so the cut must leave no style code to split.
 // This theme adds no codes of its own, so any code in the line came from the cut.
-const showLong = startRun("t2-long", "wf-live", `cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch ${"x".repeat(80)}`, true);
+const showLong = startRun("t2-long", "wf-long", `cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch ${"x".repeat(80)}`, true);
 await sleep(2500);
 for (const line of showLong()) assert.ok(!line.includes("\x1b"), `no style code in a cut task: ${JSON.stringify(line)}`);
+// With real codes, at every width: the row is also cut whole when it is too wide, and no code may split.
+coded = true;
+const split: string[] = [];
+for (let width = 8; width <= 160; width++) {
+  for (const line of showLong.at(width)) if (strip(line).includes("\x1b") || strip(line).includes("[0m")) split.push(`${width}: ${JSON.stringify(strip(line))}`);
+}
+coded = false;
+assert.deepEqual(split.slice(0, 3), [], `a style code split in ${split.length} tree lines`);
 handlers.get("session_start")?.({}, { sessionManager: { getBranch: () => [] } });
 const before = calls("wf-live").length;
 await sleep(3000);
@@ -151,6 +169,15 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   assert.equal(lines.length, 1);
   assert.match(lines[0], new RegExp(String.raw`▸ subagents run delegate  ✓ ✓ \S \? ○   2\/5 finished · ${time}$`), "the folded header has one spaced glyph for each agent");
   for (const narrow of [20, 40, 69]) for (const line of view.render(narrow)) assert.ok(strip(line).length <= narrow, `fits ${narrow} columns`);
+  // Open again, then every width with real codes: rows cut whole at the edge must not split a code.
+  view.handleMouse({ type: "click", button: "left", y: 0, x: 3 });
+  coded = true;
+  const splitRows: string[] = [];
+  for (let width = 8; width <= 160; width++) {
+    for (const line of view.render(width)) if (strip(line).includes("\x1b") || strip(line).includes("[0m")) splitRows.push(`${width}: ${JSON.stringify(strip(line))}`);
+  }
+  coded = false;
+  assert.deepEqual(splitRows.slice(0, 3), [], `a style code split in ${splitRows.length} tree rows`);
   console.log(`4 ok · ${lines[0].trim()}`);
 }
 
