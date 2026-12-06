@@ -14,6 +14,7 @@ import { rowWave, waveGlyphs } from "../pi-display/compact-tool-rows/wave-format
 import { waveCells } from "../pi-display/compact-tool-rows/format.ts";
 import { ROLE_WAVES, THINKING_WAVES, breathingGlyphs } from "../pi-display/compact-tool-rows/breathing-waves.ts";
 import { registerGitPush } from "./git-push.ts";
+import { registerMeters } from "./meters.ts";
 import { registerSweep } from "./sweep.ts";
 import { type Paint, type Pixels, type TuiWidget, drawPixels, mix, readSheet, tuiWidget } from "./widget.ts";
 
@@ -115,6 +116,7 @@ function gallery(paint: Paint, height: ReturnType<Paint["tui"]["createSpring"]>,
 
 export default function (pi: ExtensionAPI) {
   registerGitPush(pi);
+  registerMeters(pi);
   registerSweep(pi);
   let shown: TuiWidget | undefined;
 
