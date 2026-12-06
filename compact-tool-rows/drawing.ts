@@ -6,6 +6,7 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, colorToOklch, foregroundAnsi, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { type Run, tuiRuns } from "../../tui-bridge/settle-line.ts";
+export type { Run };
 import { tuiSweep } from "../../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import type { Role, Span } from "./command-format.ts";
@@ -196,8 +197,13 @@ function tuiInkMode(theme: Theme): TerminalColorMode | undefined {
 
 /** Text that is settling, painted through tui-bridge once tui has loaded, with theme.style() until then: the same ink. */
 function paintRuns(runs: Run[], theme: Theme): string {
+  return tuiPaintRuns(runs, theme) ?? styleRuns(runs, theme);
+}
+
+/** Runs painted through tui-bridge, or undefined while tui has not loaded or its ink would differ from the theme's. */
+export function tuiPaintRuns(runs: Run[], theme: Theme): string | undefined {
   const mode = tuiInkMode(theme);
-  return (mode && tuiRuns(runs, mode)) ?? styleRuns(runs, theme);
+  return mode ? tuiRuns(runs, mode) : undefined;
 }
 
 function styleRuns(runs: Run[], theme: Theme): string {
