@@ -42,6 +42,7 @@ export const play = weighted([
   [30, keys("abcdefghijklmnop")],
   [30, keys("1123")],
   [4, keys("sg")],
+  [3, keys("t")],
   [25, { Click: { row: [0, 29], column: [0, 60] } }],
   [3, { Resize: { rows: [10, 40], columns: [30, 120] } }],
 ]);

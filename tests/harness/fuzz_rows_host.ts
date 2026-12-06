@@ -7,6 +7,7 @@
 //   m-p  start a read / edit / grep / web_explore call
 //   1    finish the oldest running call      2  fail it      3  stream an output line into it
 //   s    toggle the running style (sweep / breathe)          g  toggle grouping of commands
+//   t    toggle tui-bridge's /tui gallery, a widget drawn with Vercel Labs' tui, above the rows
 //   Ctrl+C quits with exit 0.
 // The screen: one line per row the views draw, then a footer `rows=N cols=W` on line N (0-based), W the
 // width drawn for. A row wider than the terminal wraps and pushes the footer down, which the spec checks.
@@ -14,6 +15,7 @@
 // Usage: node --import ./register.mjs fuzz_rows_host.ts     (Bombadil runs it; see bombadil-rows.spec.ts)
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import extension from "../../compact-tool-rows/index.ts";
+import tuiBridge from "../../../tui-bridge/index.ts";
 import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { DEFAULT_ROW_SETTINGS, type RowSettings } from "../../compact-tool-rows/color-settings-format.ts";
 import { homedir } from "node:os";
@@ -24,16 +26,25 @@ const theme = rowTheme(piTheme);
 
 const handlers = new Map<string, Function[]>();
 const resolvers: Function[] = [];
+const commands = new Map<string, { handler: Function }>();
 const pi = {
   on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
   events: { on: () => () => {} },
-  registerCommand: () => {},
+  registerCommand: (name: string, spec: { handler: Function }) => commands.set(name, spec),
   registerTool: () => {},
   registerMessageRenderer: () => {},
   registerToolRenderer: (fn: Function) => resolvers.push(fn),
 };
 extension(pi as never);
-const ctx = { hasUI: true, ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {} }, sessionManager: { getBranch: () => [] } };
+tuiBridge(pi as never);
+// Widgets set through ctx.ui, drawn above the rows. A tui-bridge widget asks for renders itself; the host draws every 40 ms anyway.
+const widgets = new Map<string, { render(width: number): readonly string[] }>();
+const piTui = { requestRender: () => {} };
+const setWidget = (key: string, factory: ((tui: unknown, theme: unknown) => { render(width: number): readonly string[] }) | undefined) => {
+  if (factory) widgets.set(key, factory(piTui, piTheme));
+  else widgets.delete(key);
+};
+const ctx = { hasUI: true, ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget, notify: () => {} }, sessionManager: { getBranch: () => [] } };
 const emit = (name: string, event: unknown) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});
 const settings: RowSettings = { ...DEFAULT_ROW_SETTINGS, groupCommands: true, running: "sweep" };
@@ -115,6 +126,7 @@ function draw(): void {
   const width = process.stdout.columns || 80;
   const out: string[] = [];
   lastLines = [];
+  for (const widget of widgets.values()) out.push(...widget.render(width));
   for (const live of views) {
     const lines = live.view.render(width);
     lastLines.push({ live, first: out.length, count: lines.length });
@@ -157,7 +169,7 @@ process.stdin.on("data", (data: Buffer) => {
     } else if (char === "g") {
       settings.groupCommands = !settings.groupCommands;
       applyRowSettings({ ...settings });
-    }
+    } else if (char === "t") commands.get("tui")?.handler("", ctx);
   }
 });
 process.stdout.on("resize", draw);
