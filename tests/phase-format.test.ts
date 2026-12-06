@@ -11,6 +11,7 @@ import {
   borderState,
   shouldDrawPhase,
   stateToken,
+  stateWaveToken,
   stateWave,
   waitingAppearProgress,
 } from "../compact-tool-rows/phase-format.ts";
@@ -107,6 +108,9 @@ test("stateToken gives each state its colour, thinking by pi's level", () => {
   assert.equal(stateToken("writing", "medium"), "text");
   assert.equal(stateToken("tools", "medium"), "mdLink");
   assert.equal(stateToken("plan", "medium"), "accent");
+  // The writing wave takes muted, which the theme writes as its own colour, so it ramps; its word stays text.
+  assert.equal(stateWaveToken("writing", "medium"), "muted");
+  for (const state of ["thinking", "tools", "plan"] as const) assert.equal(stateWaveToken(state, "high"), stateToken(state, "high"));
 });
 
 test("stateWave: the level's strip, comet for every tool, comet wake, ribbon", () => {

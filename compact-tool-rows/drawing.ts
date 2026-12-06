@@ -3,7 +3,8 @@
 import type { ExtensionContext, Theme, ThemeBg, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { TuiAltScreen, colorToOklch, foregroundAnsi, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { TuiAltScreen, colorToOklch, colorToRgb, foregroundAnsi, mixColors, oklchColor, parseColor, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { type Rgb, ownHueRamp, waveLevel } from "./wave-colour.ts";
 import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { type Run, tuiRuns } from "../../tui-bridge/settle-line.ts";
 export type { Run };
@@ -486,13 +487,46 @@ const GLYPH_FILL_ABOVE = 0.51;
 /** Columns wideStatusGlyph() takes. */
 export const WIDE_GLYPH_COLUMNS = 3;
 
-const WAVE_STEPS = 8;
-const waveColors = new WeakMap<Theme, Color[]>();
+const waveInkCache = new WeakMap<object, Map<string, Color[] | undefined>>();
+
+/**
+ * The colour of each level of a wave drawn in `token`, the bottom row first (WAVE_LEVELS + 1 of
+ * them): a ramp around the token's own colour, darker and cooler below, lighter and warmer at the
+ * crest (wave-colour.ts). Undefined when pi does not write the token as the exact code of its colour:
+ * a palette index, a faint grey or the terminal's default colour is never mixed, and the wave takes
+ * the token as the theme writes it.
+ */
+export function waveInks(theme: Theme, token: ThemeColor): Color[] | undefined {
+  noteUnblendable(theme);
+  let byToken = waveInkCache.get(theme.colors);
+  if (!byToken) waveInkCache.set(theme.colors, (byToken = new Map()));
+  if (byToken.has(token)) return byToken.get(token);
+  const color = (theme.colors as Record<string, Color | undefined>)[token];
+  // As tuiInkMode probes: the token is exact when pi writes it as its colour's code in either mode.
+  const styled = theme.fg(token, "\0");
+  const code = styled.slice(0, styled.indexOf("\0"));
+  const exact = color !== undefined && canBlend(color) && (["truecolor", "256color"] as const).some((mode) => code === foregroundAnsi(color, mode));
+  const inks = exact ? ownHueRamp(rgbOf(color)).map(([r, g, b]) => rgbColor(r, g, b)) : undefined;
+  byToken.set(token, inks);
+  return inks;
+}
+
+const rgbOf = (color: Color): Rgb => {
+  const { r, g, b } = colorToRgb(color);
+  return [Math.round(r), Math.round(g), Math.round(b)];
+};
+
+/** A wave's cells, each in the ink of its level by how high it reaches (`crest`, 0 to 1), or all in `token` as the theme writes it. */
+export function waveCellsText(cells: readonly { glyph: string; crest: number }[], theme: Theme, token: ThemeColor): string {
+  const inks = waveInks(theme, token);
+  if (!inks) return theme.fg(token, cells.map(({ glyph }) => glyph).join(""));
+  return cells.map(({ glyph, crest }) => theme.style(glyph, { fg: inks[waveLevel(crest)] })).join("");
+}
 
 /**
  * The state glyph of a headline: WIDE_GLYPH_COLUMNS wide in every state, so the text after it never
- * moves. A running state is a braille wave across all its cells, each cell brighter near the crest:
- * dim, through the accent colour, toward the emphasis colour. Any other state is its glyph, at the right.
+ * moves. A running state is a braille wave across all its cells in the accent colour's ramp, each
+ * cell lighter near the crest. Any other state is its glyph, at the right.
  */
 export function wideStatusGlyph(
   state: StatusState,
@@ -536,20 +570,8 @@ export function breathe(text: string, now: number, theme: Theme, silent: boolean
 }
 
 function waveText(ms: number, theme: Theme, wave?: { shape: number; reverse?: boolean }): string {
-  let colors = waveColors.get(theme);
-  if (!colors) {
-    const { dim, accent } = theme.colors;
-    colors = Array.from({ length: WAVE_STEPS + 1 }, (_, step) => {
-      const t = (step / WAVE_STEPS) * 0.75;
-      return t < 0.5 ? blend(dim, accent, t * 2, "srgb") : blend(accent, emphasisColor(theme), t * 2 - 1);
-    });
-    waveColors.set(theme, colors);
-  }
-  const palette = colors;
   const cells = wave ? waveGlyphs(wave.shape, WIDE_GLYPH_COLUMNS, ms, wave.reverse) : waveCells(ms, WIDE_GLYPH_COLUMNS);
-  return cells
-    .map(({ glyph, crest }) => theme.style(glyph, { fg: palette[Math.round(crest * WAVE_STEPS)] }))
-    .join("");
+  return waveCellsText(cells, theme, "accent");
 }
 
 /** Body lines a detail panel shows until it is clicked to show them all. */

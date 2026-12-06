@@ -113,6 +113,11 @@ export function stateToken(state: BorderState, thinkingLevel: string): string {
   return state === "writing" ? "text" : state === "tools" ? "mdLink" : "accent";
 }
 
+/** A border state's wave token: its word's, but muted for writing, since text is often the terminal's own colour, which never ramps. */
+export function stateWaveToken(state: BorderState, thinkingLevel: string): string {
+  return state === "writing" ? "muted" : stateToken(state, thinkingLevel);
+}
+
 const shapeNamed = (name: string): number => WAVE_SHAPES.findIndex((shape) => shape.name === name);
 
 /**

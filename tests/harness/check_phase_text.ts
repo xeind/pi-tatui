@@ -22,8 +22,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { loadTui } from "../../../tui-bridge/paint-frame.ts";
 import { THINKING_WAVES } from "../../compact-tool-rows/breathing-waves.ts";
-import { type BorderState, stateToken, stateWave } from "../../compact-tool-rows/phase-format.ts";
+import { type BorderState, stateToken, stateWave, stateWaveToken } from "../../compact-tool-rows/phase-format.ts";
 import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
+import { rowTheme, waveCellsText } from "../../compact-tool-rows/drawing.ts";
 import * as current from "../../compact-tool-rows/phase-line.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 
@@ -184,6 +185,10 @@ function run(style: Style, tuiReady: boolean): void {
       if (wave !== glyphs) failures.push(`${where}: border wave ${wave}, want ${glyphs}`);
       if (!rest.join(" ").startsWith(want.word)) failures.push(`${where}: border word ${JSON.stringify(rest.join(" "))}, want ${want.word}`);
       if (codesProblem(message)) failures.push(`${where}: ${codesProblem(message)} on the border`);
+      // The wave is the state colour's ramp, cell by cell (check_wave_colours.ts checks the ramp itself).
+      const waveToken = stateWaveToken(want.state, LEVEL) as Parameters<typeof waveCellsText>[2];
+      const cells = stateGlyphs(stateWave(want.state, LEVEL), clock / 1000).map(({ glyph, level }) => ({ glyph, crest: level }));
+      if (!message.startsWith(waveCellsText(cells, rowTheme(theme), waveToken))) failures.push(`${where}: the border wave is not in the ${waveToken} ramp`);
       // At rest the word has the theme's own codes for its token (text is the terminal's default colour).
       const wordChanged = Math.max(...[0, 400, 900, 3_400, 3_600].filter((at) => at <= ms));
       const token = stateToken(want.state, LEVEL) as Parameters<typeof theme.fg>[0];

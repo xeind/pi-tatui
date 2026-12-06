@@ -28,6 +28,7 @@ import {
   rowTheme,
   truncatePlain,
   expandTabs,
+  waveCellsText,
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
 import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
@@ -373,9 +374,7 @@ function agentWave(agent: string | undefined, place: number, wavePlace: number, 
   if (waveIsQuiet(seen?.pulse.beats.at(-1), now)) return theme.style(flatWave(WAVE_CELLS), { fg: blend(theme.colors.dim, theme.colors.warning, 0.75, "srgb") });
   const role = roleWave(agent);
   const cells = role ? breathingGlyphs(role, now / 1000 + waveOffset(role, wavePlace), WAVE_CELLS) : waveGlyphs(place, WAVE_CELLS, now);
-  return cells
-    .map(({ glyph, crest }) => theme.style(glyph, { fg: blend(theme.colors.dim, theme.colors.accent, 0.35 + 0.65 * crest, "srgb") }))
-    .join("");
+  return waveCellsText(cells, theme, "accent");
 }
 
 /** More agents than this do not fit as one glyph each; the folded header counts them instead. */

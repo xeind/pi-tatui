@@ -3,10 +3,11 @@
 // own colour, in place of pi's spinner and "Working". Waiting for you (#11) and a stopped turn (#13)
 // keep a row above the editor, since pi shows no working status then.
 import { existsSync, readFileSync } from "node:fs";
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
-import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme, tuiPaintRuns } from "./drawing.ts";
+import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
+import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { EKG, stateGlyphs } from "./state-waves.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
@@ -22,6 +23,7 @@ import {
   changeRuns,
   parsePhaseSettings,
   stateToken,
+  stateWaveToken,
   stateWave,
   phaseFromStreamEvent,
   phaseVisual,
@@ -95,9 +97,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const token = stateToken(state, level);
     const ink = (theme.colors as Record<string, Color | undefined>)[token];
     if (!ink) return undefined;
-    const wave = stateGlyphs(stateWave(state, level), now / 1000)
-      .map(({ glyph, level: lit }) => theme.style(glyph, { fg: blend(theme.colors.dim, ink, 0.35 + 0.65 * lit, "srgb") }))
-      .join("");
+    const cells = stateGlyphs(stateWave(state, level), now / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
+    const wave = waveCellsText(cells, theme, stateWaveToken(state, level) as ThemeColor);
     const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state, "swap", now).label;
     if (word !== borderWord) {
       wordBefore = borderWord;
@@ -160,12 +161,16 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
           : undefined;
       // Card #11: smooth appear from dim to emphasisColor (white), then settle to resting warning/text.
       const prog = waitingAppearProgress(now - (easedReason === undefined ? reasonAt : phaseAt));
-      // The ekg: a still trace in the warning colour that a light sweeps; it rises and settles with the title.
+      // The ekg: a still trace in the warning colour's ramp, lit by a sweeping light; it rises and
+      // settles with the title, then rests in the ramp (or in warning as the theme writes it).
+      const ekg = stateGlyphs(EKG, now / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
+      const inks = waveInks(theme, "warning");
       const markColor = (lit: number): Color => {
-        const resting = blend(theme.colors.dim, theme.colors.warning, 0.35 + 0.65 * lit, "srgb");
-        return prog.stage === "rise" ? blend(theme.colors.dim, emph, prog.amount, "srgb") : prog.stage === "settle" ? blend(resting, emph, prog.amount) : resting;
+        const resting = inks?.[waveLevel(lit)] ?? theme.colors.warning;
+        return prog.stage === "rise" ? blend(theme.colors.dim, emph, prog.amount, "srgb") : blend(resting, emph, prog.amount);
       };
-      const mark = stateGlyphs(EKG, now / 1000).map(({ glyph, level: lit }) => theme.style(glyph, { fg: markColor(lit) })).join("");
+      const mark =
+        prog.stage === "rest" ? waveCellsText(ekg, theme, "warning") : ekg.map(({ glyph, crest }) => theme.style(glyph, { fg: markColor(crest) })).join("");
       const titleColor =
         prog.stage === "rise"
           ? blend(theme.colors.dim, emph, prog.amount, "srgb")
