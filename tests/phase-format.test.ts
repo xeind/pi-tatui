@@ -12,10 +12,8 @@ import {
   shouldDrawPhase,
   stateToken,
   stateWave,
-  toolWave,
   waitingAppearProgress,
 } from "../compact-tool-rows/phase-format.ts";
-import { WAVE_SHAPES, rowWave } from "../compact-tool-rows/wave-format.ts";
 import { COMET_WAKE, EKG, STATE_CELLS, ekgGlow, shapeWave, stateGlyphs } from "../compact-tool-rows/state-waves.ts";
 import { thinkingWave } from "../compact-tool-rows/breathing-waves.ts";
 
@@ -94,19 +92,6 @@ test("phaseFromStreamEvent maps assistant stream events to phases", () => {
   assert.equal(phaseFromStreamEvent("done"), undefined);
 });
 
-test("toolWave picks the wave the tool's running row draws", () => {
-  assert.deepEqual(toolWave("read", { path: "a.ts" }), rowWave("file"));
-  assert.deepEqual(toolWave("edit", { path: "a.ts" }), rowWave("edit"));
-  assert.deepEqual(toolWave("web_explore", { query: "x" }), rowWave("web"));
-  assert.deepEqual(toolWave("bash", { command: "npm test" }), rowWave("command", "test"));
-  assert.deepEqual(toolWave("bash", { command: "git push origin main" }), rowWave("command", "push"));
-  assert.deepEqual(toolWave("bash", { command: "cd repo &&\n  git commit -m x" }), rowWave("command", "commit"));
-  assert.notEqual(toolWave("bash", { command: "npm test" }), undefined);
-  // No wave of its own: the phase line falls back to the breathing strip.
-  assert.equal(toolWave("bash", { command: "make" }), undefined);
-  assert.equal(toolWave("bash", undefined), undefined);
-});
-
 test("borderState: thinking, writing and tools go on the border, a plan step takes their place, the rest keep a row", () => {
   assert.equal(borderState("thinking", undefined), "thinking");
   assert.equal(borderState("writing", undefined), "writing");
@@ -124,15 +109,12 @@ test("stateToken gives each state its colour, thinking by pi's level", () => {
   assert.equal(stateToken("plan", "medium"), "accent");
 });
 
-test("stateWave: the level's strip, the running tool's row wave or comet, comet wake, ribbon", () => {
-  const name = (index: number) => WAVE_SHAPES[index].name;
-  assert.equal(stateWave("thinking", "high", undefined), thinkingWave("high"));
-  assert.equal(stateWave("thinking", "off", undefined).name, "medium");
-  assert.equal(stateWave("writing", "medium", undefined), COMET_WAKE);
-  assert.equal(stateWave("plan", "medium", undefined).name, "ribbon");
-  assert.equal(stateWave("tools", "medium", undefined).name, "comet");
-  const test = toolWave("bash", { command: "npm test" });
-  assert.equal(stateWave("tools", "medium", test).name, test && name(test.shape));
+test("stateWave: the level's strip, comet for every tool, comet wake, ribbon", () => {
+  assert.equal(stateWave("thinking", "high"), thinkingWave("high"));
+  assert.equal(stateWave("thinking", "off").name, "medium");
+  assert.equal(stateWave("writing", "medium"), COMET_WAKE);
+  assert.equal(stateWave("plan", "medium").name, "ribbon");
+  assert.equal(stateWave("tools", "medium").name, "comet");
 });
 
 test("state waves: 6 cells, and no cell changes more than 4 times a second", () => {

@@ -23,7 +23,6 @@ import {
   parsePhaseSettings,
   stateToken,
   stateWave,
-  toolWave,
   phaseFromStreamEvent,
   phaseVisual,
   shouldDrawPhase,
@@ -77,8 +76,6 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   /** The reason shown before the last change of reason while waiting; undefined when none. */
   let reasonBefore: string | undefined;
   let reasonAt = 0;
-  /** Running top-level tool calls by id, oldest first, with the wave each one's row draws. */
-  const runningTools = new Map<string, ReturnType<typeof toolWave>>();
   /** The working message this line set, or undefined while pi's own spinner and message show. */
   let borderText: string | undefined;
   /** The message given to pi while it keeps its own spinner (the "off" style): the plan step, or pi's default. */
@@ -98,7 +95,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const token = stateToken(state, level);
     const ink = (theme.colors as Record<string, Color | undefined>)[token];
     if (!ink) return undefined;
-    const wave = stateGlyphs(stateWave(state, level, [...runningTools.values()].pop()), now / 1000)
+    const wave = stateGlyphs(stateWave(state, level), now / 1000)
       .map(({ glyph, level: lit }) => theme.style(glyph, { fg: blend(theme.colors.dim, ink, 0.35 + 0.65 * lit, "srgb") }))
       .join("");
     const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state, "swap", now).label;
@@ -262,7 +259,6 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
     loadPhaseSettings();
-    runningTools.clear();
     // pi starts a session with its own spinner and message.
     borderText = plainText = borderWord = wordBefore = undefined;
     turnActive = false;
@@ -271,7 +267,6 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     sync();
   });
   pi.on("session_tree", () => {
-    runningTools.clear();
     turnActive = false;
     priorPhase = "idle";
     currentPhase = "idle";
@@ -280,7 +275,6 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   pi.on("session_shutdown", () => {
     stopSubagentListener();
     stopFrames(owner);
-    runningTools.clear();
     turnActive = false;
     updateBorder(Date.now());
     planStepChanged = undefined;
@@ -314,17 +308,12 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     }
     setPhase(next);
   });
-  pi.on("tool_execution_start", (event) => {
-    const call = event as { toolCallId?: string; toolName?: string; args?: Record<string, unknown>; parentToolCallId?: string };
-    if (call.toolCallId && !call.parentToolCallId) runningTools.set(call.toolCallId, toolWave(call.toolName ?? "", call.args));
+  pi.on("tool_execution_start", () => {
     if (currentPhase === "waiting") {
       if (turnActive) priorPhase = "tools";
       return;
     }
     setPhase("tools");
-  });
-  pi.on("tool_execution_end", (event) => {
-    runningTools.delete((event as { toolCallId?: string }).toolCallId ?? "");
   });
   pi.on("ui_prompt_start", (event) => {
     const info = event as { title?: string; kind?: string };
@@ -336,7 +325,6 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     }
   });
   pi.on("agent_settled", (event) => {
-    runningTools.clear();
     turnActive = false;
     updateBorder(Date.now());
     if ((event as { aborted?: boolean }).aborted) {

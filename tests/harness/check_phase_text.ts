@@ -1,6 +1,6 @@
 // Check the phase line and the working status it puts on pi's editor border (T4, T4b and T4c of
 // lab/animation-demos). A fake pi steps through thinking, writing, tools (a test, a read beside it, a
-// push, a command with no wave of its own), waiting with three reasons, back to tools, a plan step and
+// push, a make: every one draws the comet), waiting with three reasons, back to tools, a plan step and
 // back, and a stop, on a fake clock. Each style is drawn every 20 ms at widths 8-160 and checked:
 //   - thinking, writing, tools and a plan step draw no row; pi's spinner is hidden and the working
 //     message is the state's 6-cell wave, its word and the timer, the wave as stateWave() draws it;
@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { loadTui } from "../../../tui-bridge/paint-frame.ts";
 import { THINKING_WAVES } from "../../compact-tool-rows/breathing-waves.ts";
-import { type BorderState, stateToken, stateWave, toolWave } from "../../compact-tool-rows/phase-format.ts";
+import { type BorderState, stateToken, stateWave } from "../../compact-tool-rows/phase-format.ts";
 import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
 import * as current from "../../compact-tool-rows/phase-line.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
@@ -50,7 +50,7 @@ const SCRIPT: [number, string, (send: Send) => void][] = [
   [1_000, "tools: read beside it", (s) => s.event("tool_execution_start", { toolCallId: "t2", toolName: "read", args: { path: "a.ts" } })],
   [1_100, "tools: read ends", (s) => s.event("tool_execution_end", { toolCallId: "t2" })],
   [1_200, "tools: git push", (s) => s.event("tool_execution_start", { toolCallId: "t3", toolName: "bash", args: { command: "git push origin main" } })],
-  [1_300, "tools: make, no wave", (s) => s.event("tool_execution_start", { toolCallId: "t4", toolName: "bash", args: { command: "make" } })],
+  [1_300, "tools: make", (s) => s.event("tool_execution_start", { toolCallId: "t4", toolName: "bash", args: { command: "make" } })],
   [1_400, "waiting: Run npm test?", (s) => s.event("ui_prompt_start", { title: "Run npm test?" })],
   [2_000, "reason: Run npm build?", (s) => s.event("ui_prompt_start", { title: "Run npm build?" })],
   [2_600, "reason: subagent asked", (s) => s.activity(1)],
@@ -59,30 +59,14 @@ const SCRIPT: [number, string, (send: Send) => void][] = [
   [3_600, "plan step ends", (s) => s.plan(undefined)],
   [3_800, "stopped", (s) => s.event("agent_settled", { aborted: true })],
 ];
-/** The calls each tool event starts, by script label. */
-const CALLS: Record<string, [string, Record<string, unknown>]> = {
-  "tools: npm test": ["bash", { command: "npm test" }],
-  "tools: read beside it": ["read", { path: "a.ts" }],
-  "tools: git push": ["bash", { command: "git push origin main" }],
-  "tools: make, no wave": ["bash", { command: "make" }],
-};
-
-/** What the script shows at `ms`: a border state with its word and wave, or a row. */
-function expected(ms: number): { state: BorderState; word: string; tool: ReturnType<typeof toolWave> } | "waiting" | "stopped" {
+/** What the script shows at `ms`: a border state with its word, or a row. */
+function expected(ms: number): { state: BorderState; word: string } | "waiting" | "stopped" {
   if (ms >= 3_800) return "stopped";
   if (ms >= 1_400 && ms < 3_200) return "waiting";
-  if (ms < 400) return { state: "thinking", word: "Thinking", tool: undefined };
-  if (ms < 900) return { state: "writing", word: "Writing", tool: undefined };
-  const running: string[] = [];
-  for (const [at, what] of SCRIPT) {
-    if (at > ms) break;
-    if (CALLS[what]) running.push(what);
-    if (what === "tools: read ends") running.splice(running.indexOf("tools: read beside it"), 1);
-  }
-  const newest = running[running.length - 1];
-  const tool = newest ? toolWave(...CALLS[newest]) : undefined;
-  if (ms >= 3_400 && ms < 3_600) return { state: "plan", word: PLAN_STEP, tool };
-  return { state: "tools", word: "Running tools", tool };
+  if (ms < 400) return { state: "thinking", word: "Thinking" };
+  if (ms < 900) return { state: "writing", word: "Writing" };
+  if (ms >= 3_400 && ms < 3_600) return { state: "plan", word: PLAN_STEP };
+  return { state: "tools", word: "Running tools" };
 }
 
 // pi's theme module, from the release hooks.mjs resolves pi's packages to.
@@ -95,9 +79,13 @@ Date.now = () => clock;
 const print = process.argv.includes("--print");
 
 // Today's phase-line.ts, from git HEAD, with its imports pointed at this working copy.
+// Its pure partner phase-format.ts comes from HEAD too, so the two always agree.
 const scratch = mkdtempSync(join(tmpdir(), "phase-line-head-"));
-const headSource = execFileSync("git", ["show", "HEAD:./phase-line.ts"], { cwd: ROWS, encoding: "utf8" });
-writeFileSync(join(scratch, "phase-line.ts"), headSource.replace(/from "\.\/([^"]+)"/g, (_m, file) => `from "${pathToFileURL(join(ROWS, file)).href}"`));
+const HEAD_FILES = ["phase-line.ts", "phase-format.ts"];
+for (const name of HEAD_FILES) {
+  const source = execFileSync("git", ["show", `HEAD:./${name}`], { cwd: ROWS, encoding: "utf8" });
+  writeFileSync(join(scratch, name), source.replace(/from "\.\/([^"]+)"/g, (whole, file) => (HEAD_FILES.includes(file) ? whole : `from "${pathToFileURL(join(ROWS, file)).href}"`)));
+}
 const today = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;
 rmSync(scratch, { recursive: true });
 
@@ -191,7 +179,7 @@ function run(style: Style, tuiReady: boolean): void {
     if (typeof want === "object") {
       if (mine.line()?.render(80).length) failures.push(`${where}: a row while ${want.state}`);
       if (!mine.working.hidden) failures.push(`${where}: pi's spinner shows while ${want.state}`);
-      const glyphs = stateGlyphs(stateWave(want.state, LEVEL, want.tool), clock / 1000).map(({ glyph }) => glyph).join("");
+      const glyphs = stateGlyphs(stateWave(want.state, LEVEL), clock / 1000).map(({ glyph }) => glyph).join("");
       const [wave = "", ...rest] = plain(message).split(" ");
       if (wave !== glyphs) failures.push(`${where}: border wave ${wave}, want ${glyphs}`);
       if (!rest.join(" ").startsWith(want.word)) failures.push(`${where}: border word ${JSON.stringify(rest.join(" "))}, want ${want.word}`);
