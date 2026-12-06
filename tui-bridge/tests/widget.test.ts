@@ -1,14 +1,15 @@
 // tui-bridge's widget API, on pi's real theme and pi-tui's width measure.
-// Run: node --import ../pi-display/tests/harness/register.mjs --test tests/widget.test.ts   (from tui-bridge/)
+// Run: node --import ./tests/harness/register.mjs --test tests/widget.test.ts   (from tui-bridge/)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
 import { cellsToLines, loadTui, mix, readSheet, tuiWidget, type Paint } from "../widget.ts";
+import { PI_MODULES } from "./harness/pi-release.mjs";
 
 // pi's theme module, from the release the harness hooks resolve pi's packages to.
 const { initTheme, theme: piTheme, getAvailableThemes, getThemeByName } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  `${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`
 );
 initTheme("nightingale");
 const tui = await loadTui();

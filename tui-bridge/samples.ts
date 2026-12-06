@@ -1,6 +1,6 @@
 // A sample sheet of what tui-bridge can draw: each row is a tui feature, painted into tui cells
 // and printed through `cellsToLines`, the same path a pi widget takes. 25 frames a second.
-// Usage, from this folder: node --import ../pi-display/tests/harness/register.mjs samples.ts [seconds]
+// Usage, from this folder: node --import ./tests/harness/register.mjs samples.ts [seconds]
 // Ctrl+C stops it; it stops by itself after `seconds` (default 30).
 import * as tui from "tui";
 import { paintFrame } from "./paint-frame.ts";

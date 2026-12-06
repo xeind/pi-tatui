@@ -1,13 +1,12 @@
 // Print /tui-meters on a fake clock at 40, 80 and 120 columns, at a streaming second, a second past
 // 60% context and an idle second, then check every width from 8 to 160 over a whole 40 s loop.
 // Exits 1 if a line is wider than its width, leaves part of a style code, or shows one as text.
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/print_meters.ts
+// Run, from tui-bridge/: node --import ./tests/harness/register.mjs tests/print_meters.ts
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { registerMeters } from "../meters.ts";
+import { PI_MODULES } from "./harness/pi-release.mjs";
 
-const { initTheme, theme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
-);
+const { initTheme, theme } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
 initTheme("nightingale");
 
 const START = 40 * 1_000_000;
