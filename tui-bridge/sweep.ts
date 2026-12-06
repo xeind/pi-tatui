@@ -7,7 +7,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, rowTheme, shimmer, truncatePlain } from "../pi-display/compact-tool-rows/drawing.ts";
 import { SHIMMER_STEPS } from "../pi-display/compact-tool-rows/format.ts";
-import { runFrames, stopFrames } from "../pi-display/compact-tool-rows/frame-clock.ts";
+import { runFrames, stopFrames } from "./frame-clock.ts";
 import { loadTui } from "./paint-frame.ts";
 import { tuiSweep } from "./sweep-line.ts";
 

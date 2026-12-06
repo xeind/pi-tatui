@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRAME_MS, drawFrames, historyIsStill, probeLine, runFrames, runsFrames, scrolledAway, setScreenModeSource, setScreenSource, stopFrames } from "../compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, drawFrames, historyIsStill, probeLine, runFrames, runsFrames, scrolledAway, setScreenModeSource, setScreenSource, stopFrames } from "../frame-clock.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
@@ -73,7 +73,7 @@ test("a frame that stops another owner during the tick skips that owner", () => 
 });
 
 test("two copies of the module share one clock", async () => {
-  const copy = await import(`../compact-tool-rows/frame-clock.ts?copy=${Date.now()}`);
+  const copy = await import(`../frame-clock.ts?copy=${Date.now()}`);
   const before = timers();
   const a = {};
   const b = {};
@@ -84,6 +84,15 @@ test("two copies of the module share one clock", async () => {
   stopFrames(a);
   copy.stopFrames(b);
   assert.equal(timers(), before);
+});
+
+test("importers of pi-display's old path share the clock", async () => {
+  const old = await import("../../pi-display/compact-tool-rows/frame-clock.ts");
+  const owner = {};
+  old.runFrames(owner, () => true);
+  assert.equal(runsFrames(owner), true);
+  stopFrames(owner);
+  assert.equal(old.runsFrames(owner), false);
 });
 
 test("history stays still in regular mode alone, and the mode is read on each use", () => {

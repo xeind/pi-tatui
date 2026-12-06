@@ -3,7 +3,7 @@
 // pi owns the screen through pi-tui; tui only paints into an off-screen cell buffer, which this
 // turns into styled lines and hands to pi-tui like any other component. Rules every widget gets:
 // - Colours come from pi's theme and its colour mode (truecolor or 256 colours).
-// - Frames run on pi-display's shared frame clock, never an interval of their own, and only while
+// - Frames run on the shared frame clock (frame-clock.ts), never an interval of their own, and only while
 //   the drawing asks for another frame (`frame.animate()`, which tui's springs and transitions
 //   call while they move). A still widget costs nothing.
 // - Each line is measured again with pi-tui and cut to the width, since the two libraries keep
@@ -14,7 +14,7 @@ import { backgroundAnsi, colorToRgb, foregroundAnsi, rgbColor, truncateToWidth, 
 import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
-import { runFrames, stopFrames } from "../pi-display/compact-tool-rows/frame-clock.ts";
+import { runFrames, stopFrames } from "./frame-clock.ts";
 
 import { type Frame, type Tui, loadTui, paintFrame } from "./paint-frame.ts";
 export { type Frame, type Tui, loadTui } from "./paint-frame.ts";
