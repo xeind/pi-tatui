@@ -28,21 +28,33 @@ function packedColor(id: number, background: boolean): number {
   return (channel((value >> 10) & 0x1f) << 16) | (channel((value >> 5) & 0x1f) << 8) | channel(value & 0x1f);
 }
 
+/**
+ * The exact codes of a colour that 0xrrggbb can't name (a palette index, the terminal's default
+ * colour, a faint grey), keyed by the 0xrrggbb value that stands for it in the cells.
+ */
+export type ExactInks = ReadonlyMap<number, { fg: string; bg: string }>;
+
 /** The SGR sequence for style `id`'s text or background colour, in pi's colour mode. */
-function colorCode(id: number, styles: Styles, background: boolean, mode: TerminalColorMode): string {
+function colorCode(id: number, styles: Styles, background: boolean, mode: TerminalColorMode, inks?: ExactInks): string {
   const value = (id & PACKED) !== 0 ? RGB + packedColor(id, background) : ((background ? styles.backgrounds : styles.foregrounds)[id] ?? -1);
   if (value < 0) return background ? "\x1b[49m" : "\x1b[39m";
+  const ink = value >= RGB ? inks?.get(value - RGB) : undefined;
+  if (ink) return background ? ink.bg : ink.fg;
   const color = value < RGB ? indexedColor(value) : rgbColor(((value - RGB) >> 16) & 255, ((value - RGB) >> 8) & 255, (value - RGB) & 255);
   return background ? backgroundAnsi(color, mode) : foregroundAnsi(color, mode);
 }
 
-/** Each row of a tui cell buffer as a line pi-tui can print: runs of one style, text and background colours, bold, underline. */
-export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMode = "truecolor"): string[] {
+/**
+ * Each row of a tui cell buffer as a line pi-tui can print: runs of one style, text and background
+ * colours, bold, underline. A colour in `inks` is written with its exact codes, faint included.
+ */
+export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMode = "truecolor", inks?: ExactInks): string[] {
   const lines: string[] = [];
   for (let y = 0; y < cells.rows; y++) {
     let line = "";
     let current = -1;
     let bold = false;
+    let faint = false;
     let underline = false;
     for (let x = 0; x < cells.columns; x++) {
       const index = y * cells.columns + x;
@@ -55,16 +67,24 @@ export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMo
         const attributes = (style & PACKED) === 0 ? (styles.attributes[style] ?? 0) : 0;
         const styleBold = (attributes & BOLD) !== 0;
         const styleUnderline = (attributes & UNDERLINE) !== 0;
-        if (styleBold !== bold) line += styleBold ? "\x1b[1m" : "\x1b[22m";
+        const fg = colorCode(style, styles, false, mode, inks);
+        const styleFaint = fg.includes("\x1b[2m");
+        // SGR 22 ends bold and faint together, so bold is set again after it when it stays.
+        if ((bold && !styleBold) || (faint && !styleFaint)) {
+          line += "\x1b[22m";
+          bold = false;
+        }
+        if (styleBold && !bold) line += "\x1b[1m";
         if (styleUnderline !== underline) line += styleUnderline ? "\x1b[4m" : "\x1b[24m";
         bold = styleBold;
+        faint = styleFaint;
         underline = styleUnderline;
-        line += colorCode(style, styles, false, mode) + colorCode(style, styles, true, mode);
+        line += fg + colorCode(style, styles, true, mode, inks);
         current = style;
       }
       line += char;
     }
-    lines.push(`${line}${bold ? "\x1b[22m" : ""}${underline ? "\x1b[24m" : ""}\x1b[39;49m`);
+    lines.push(`${line}${bold || faint ? "\x1b[22m" : ""}${underline ? "\x1b[24m" : ""}\x1b[39;49m`);
   }
   return lines;
 }

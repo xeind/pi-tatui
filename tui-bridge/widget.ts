@@ -10,34 +10,64 @@
 //   their own width tables.
 // - A throw while drawing closes the widget and says so: a widget render throw crashes all of pi.
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { colorToRgb, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, colorToRgb, foregroundAnsi, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { runFrames, stopFrames } from "../pi-display/compact-tool-rows/frame-clock.ts";
 
 import { type Frame, type Tui, loadTui, paintFrame } from "./paint-frame.ts";
 export { type Frame, type Tui, loadTui } from "./paint-frame.ts";
-import { cellsToLines } from "./line.ts";
+import { type ExactInks, cellsToLines } from "./line.ts";
 export { cellsToLines } from "./line.ts";
 
-/** pi's theme colours as 0xrrggbb, for tui's canvas and shaders. */
-export type ThemeColors = Record<"accent" | "text" | "dim" | "muted" | "border" | "success" | "warning" | "error", number>;
+const TOKENS = ["accent", "text", "dim", "muted", "border", "success", "warning", "error"] as const;
 
-export function themeColors(theme: Theme): ThemeColors {
-  const read = (token: keyof ThemeColors): number => {
+/**
+ * pi's theme colours as 0xrrggbb, for tui's text, canvas and shaders. A token whose code 0xrrggbb
+ * can't write (a palette index, the terminal's default colour, a faint grey) gets a value of its own
+ * that the bridge writes back with the token's exact codes, as theme.fg does.
+ */
+export type ThemeColors = Record<(typeof TOKENS)[number], number>;
+
+type ThemeInk = { colors: ThemeColors; inks: ExactInks; mode: TerminalColorMode };
+const themeInks = new WeakMap<object, ThemeInk>();
+/** The values that stand for exact codes, in the theme drawn last: mix() steps between them instead of mixing. */
+let stepped: ReadonlySet<number> = new Set();
+
+function themeInk(theme: Theme): ThemeInk {
+  const mode = theme.getColorMode();
+  const cached = themeInks.get(theme.colors);
+  if (cached?.mode === mode) return cached;
+  const rgbOf = (token: (typeof TOKENS)[number]): number => {
     const { r, g, b } = colorToRgb(theme.colors[token]);
     return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
   };
-  return {
-    accent: read("accent"),
-    text: read("text"),
-    dim: read("dim"),
-    muted: read("muted"),
-    border: read("border"),
-    success: read("success"),
-    warning: read("warning"),
-    error: read("error"),
-  };
+  const exact = new Set(TOKENS.filter((token) => {
+    const rgb = rgbOf(token);
+    return theme.getFgAnsi(token) !== foregroundAnsi(rgbColor(rgb >> 16, (rgb >> 8) & 255, rgb & 255), mode);
+  }));
+  // A stand-in value never equals another token's colour, so each cell maps back to one token.
+  const used = new Set(TOKENS.filter((token) => !exact.has(token)).map(rgbOf));
+  const inks = new Map<number, { fg: string; bg: string }>();
+  const colors = {} as ThemeColors;
+  for (const token of TOKENS) {
+    let value = rgbOf(token);
+    if (exact.has(token)) {
+      while (used.has(value)) value = (value + 1) & 0xffffff;
+      inks.set(value, { fg: theme.getFgAnsi(token), bg: backgroundAnsi(theme.colors[token], mode) });
+    }
+    used.add(value);
+    colors[token] = value;
+  }
+  const ink = { colors, inks, mode };
+  themeInks.set(theme.colors, ink);
+  stepped = new Set(inks.keys());
+  return ink;
+}
+
+export function themeColors(theme: Theme): ThemeColors {
+  return themeInk(theme).colors;
 }
 
 const hex = (color: number): `#${string}` => `#${color.toString(16).padStart(6, "0")}`;
@@ -96,7 +126,7 @@ export async function tuiWidget(ctx: ExtensionContext, key: string, draw: (paint
     const rows = typeof options.rows === "function" ? options.rows(width) : options.rows;
     const columns = Math.min(width, options.columns?.(width) ?? width);
     if (rows <= 0 || columns <= 0) return [];
-    const colors = themeColors(theme);
+    const { colors, inks } = themeInk(theme);
     const time = Date.now() - started;
     const cells = tui.createCells(columns, rows);
     let asked = false;
@@ -113,7 +143,7 @@ export async function tuiWidget(ctx: ExtensionContext, key: string, draw: (paint
     const wasMoving = moving;
     moving = asked;
     if (moving && !wasMoving) keepDrawing();
-    return cellsToLines(cells, styles, theme.getColorMode()).map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
+    return cellsToLines(cells, styles, theme.getColorMode(), inks).map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
   };
 
   ctx.ui.setWidget(
@@ -155,6 +185,8 @@ export type Pixels = { w: number; h: number; px: Uint32Array };
 
 /** `a` toward `b` by `t`, 0 to 1, each 0xrrggbb. */
 export function mix(a: number, b: number, t: number): number {
+  // A palette, default or faint colour has no RGB to mix: the drawing steps from one exact colour to the other halfway.
+  if (stepped.has(a) || stepped.has(b)) return t < 0.5 ? a : b;
   const channel = (shift: number) => Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t);
   return (channel(16) << 16) | (channel(8) << 8) | channel(0);
 }

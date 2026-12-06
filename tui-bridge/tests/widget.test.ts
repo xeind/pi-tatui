@@ -3,11 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { cellsToLines, loadTui, readSheet, tuiWidget, type Paint } from "../widget.ts";
+import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
+import { cellsToLines, loadTui, mix, readSheet, tuiWidget, type Paint } from "../widget.ts";
 
 // pi's theme module, from the release the harness hooks resolve pi's packages to.
-const { initTheme, theme: piTheme } = await import(
+const { initTheme, theme: piTheme, getAvailableThemes, getThemeByName } = await import(
   "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
 );
 initTheme("nightingale");
@@ -16,7 +16,7 @@ if (!tui) throw new Error("the tui package did not load: run npm install in tui-
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** A pi stand-in: one widget slot, renders on request at `width`, and records notices. */
-function fakePi(width: number) {
+function fakePi(width: number, theme: unknown = piTheme) {
   const seen = { renders: 0, lines: [] as string[], notices: [] as string[], removed: false };
   let component: { render(width: number): readonly string[] } | undefined;
   const piTui = { requestRender: () => queueMicrotask(() => component && (seen.renders++, (seen.lines = [...component.render(width)]))) };
@@ -28,7 +28,7 @@ function fakePi(width: number) {
           seen.removed = true;
           return;
         }
-        component = factory(piTui, piTheme);
+        component = factory(piTui, theme);
         piTui.requestRender();
       },
       notify: (message: string) => seen.notices.push(message),
@@ -36,6 +36,78 @@ function fakePi(width: number) {
   };
   return { ctx: ctx as never, seen };
 }
+
+const TOKENS = ["accent", "text", "dim", "muted", "border", "success", "warning", "error"] as const;
+
+/** The text colour, bold and faint in force at each visible character of a line. */
+function inks(line: string): string[] {
+  const out: string[] = [];
+  let fg = "default";
+  let bold = false;
+  let faint = false;
+  for (const part of line.split(/(\x1b\[[0-9;:]*m)/)) {
+    const code = /^\x1b\[([0-9;:]*)m$/.exec(part)?.[1];
+    if (code === undefined) {
+      for (const char of part) out.push(`${fg}${bold ? " bold" : ""}${faint ? " faint" : ""} ${char}`);
+      continue;
+    }
+    const params = code.split(";");
+    for (let i = 0; i < params.length; i++) {
+      const p = params[i];
+      if (p === "0" || p === "") (fg = "default"), (bold = false), (faint = false);
+      else if (p === "1") bold = true;
+      else if (p === "2") faint = true;
+      else if (p === "22") (bold = false), (faint = false);
+      else if (p === "39") fg = "default";
+      else if (p === "38") {
+        fg = params[i + 1] === "2" ? params.slice(i + 2, i + 5).join(",") : `idx${params[i + 2]}`;
+        i += params[i + 1] === "2" ? 4 : 2;
+      } else if (p === "48") i += params[i + 1] === "2" ? 4 : 2;
+    }
+  }
+  return out;
+}
+
+test("every theme token at rest draws as theme.fg draws it, in every built-in theme and colour mode", async () => {
+  const wrong: string[] = [];
+  let compared = 0;
+  for (const trueColor of [true, false]) {
+    setCapabilityOverrides({ trueColor });
+    for (const name of getAvailableThemes()) {
+      const theme = getThemeByName(name);
+      if (!theme) throw new Error(`no built-in theme ${name}`);
+      const { ctx, seen } = fakePi(20, theme);
+      const widget = await tuiWidget(ctx, "inks", ({ tui: lib, frame, colors }: Paint) => {
+        TOKENS.forEach((token, row) => lib.text(frame, 0, row, `${token} ●`, { fg: `#${colors[token].toString(16).padStart(6, "0")}` }));
+      }, { rows: TOKENS.length });
+      await sleep(5);
+      TOKENS.forEach((token, row) => {
+        compared++;
+        const want = inks(theme.fg(token, `${token} ●`));
+        // The widget's line runs on in blanks to its width; the token's text is what is compared.
+        const got = inks(seen.lines[row] ?? "").slice(0, want.length);
+        if (want.join("|") !== got.join("|")) wrong.push(`${name} ${theme.getColorMode()} ${token}: theme.fg ${want[0]} · widget ${got[0]}`);
+      });
+      widget?.close();
+    }
+  }
+  setCapabilityOverrides({});
+  assert.deepEqual(wrong, [], `${wrong.length} of ${compared} tokens differ`);
+});
+
+test("mix steps between exact colours when either end is a palette or faint colour", async () => {
+  const { ctx, seen } = fakePi(10, getThemeByName("nightingale"));
+  let pair: [number, number, number, number] = [0, 0, 0, 0];
+  const widget = await tuiWidget(ctx, "mix", ({ colors }: Paint) => {
+    pair = [mix(colors.accent, colors.success, 0.3), mix(colors.accent, colors.success, 0.7), colors.accent, colors.success];
+  }, { rows: 1 });
+  await sleep(5);
+  assert.ok(seen.renders > 0);
+  assert.equal(pair[0], pair[2], "short of halfway it is the first colour");
+  assert.equal(pair[1], pair[3], "past halfway it is the palette colour");
+  assert.notEqual(mix(0x102030, 0x304050, 0.5), 0x102030, "two RGB colours still mix");
+  widget?.close();
+});
 
 test("cellsToLines writes text and background colours, in pi's colour mode", () => {
   const styles = tui.createStyles();
