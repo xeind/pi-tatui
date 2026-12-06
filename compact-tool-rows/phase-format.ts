@@ -1,6 +1,6 @@
 // Pure logic for the Foot activity line: phase styles (#12 glyphs / #15 rail),
 // waiting-for-you smooth white appear (#11), and aborted turn notice (#13). No pi imports.
-import { runningGlyph } from "./format.ts";
+import { changedCharacters, runningGlyph } from "./format.ts";
 
 export const PHASE_STYLES = ["off", "swap", "glyphs", "rail"] as const;
 export type PhaseStyle = (typeof PHASE_STYLES)[number];
@@ -90,6 +90,34 @@ export function waitingAppearProgress(sinceMs: number): { stage: "rise" | "settl
     return { stage: "settle", amount: (1 - t) ** 3 };
   }
   return { stage: "rest", amount: 0 };
+}
+
+/** What eases in when text changes: each word with a changed character (labels), or each changed character (reasons). */
+export type EaseUnit = "word" | "character";
+
+/**
+ * `after` in runs that ease in (`changed`) and runs that keep still, compared with `before` place by
+ * place; all of it eases without a `before`. In a word unit, spaces keep still: they have no ink.
+ */
+export function changeRuns(before: string | undefined, after: string, unit: EaseUnit): { text: string; changed: boolean }[] {
+  const characters = [...after];
+  const changed = changedCharacters(before, after);
+  if (unit === "word") {
+    let start = 0;
+    for (let i = 0; i <= characters.length; i++) {
+      if (i < characters.length && characters[i] !== " ") continue;
+      changed.fill(changed.slice(start, i).some(Boolean), start, i);
+      if (i < characters.length) changed[i] = false;
+      start = i + 1;
+    }
+  }
+  const runs: { text: string; changed: boolean }[] = [];
+  characters.forEach((character, i) => {
+    const last = runs[runs.length - 1];
+    if (last?.changed === changed[i]) last.text += character;
+    else runs.push({ text: character, changed: changed[i] });
+  });
+  return runs;
 }
 
 /** Classify a pi `message_update` assistantMessageEvent type into an agent phase. */

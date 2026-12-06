@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
-import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme } from "./drawing.ts";
+import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme, tuiPaintRuns } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { breathingGlyphs, thinkingWave } from "./breathing-waves.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
@@ -17,6 +17,7 @@ import {
   type PhaseSettings,
   WAITING_RISE_MS,
   WAITING_SETTLE_MS,
+  changeRuns,
   parsePhaseSettings,
   phaseFromStreamEvent,
   phaseVisual,
@@ -62,6 +63,11 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   let abortedDurationMs: number | undefined;
   let waitingReason = "";
   let subagentAsking = false;
+  /** The label shown before the last phase change; undefined after idle. Its still words keep still. */
+  let labelBefore: string | undefined;
+  /** The reason shown before the last change of reason while waiting; undefined when none. */
+  let reasonBefore: string | undefined;
+  let reasonAt = 0;
 
   const renderLine = (width: number, rawTheme: Theme): string[] => {
     if (!shouldDrawPhase(currentPhase, phaseSettings.style) || currentPhase === "idle") return [];
@@ -73,9 +79,19 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const glyphBase = theme.colors[vis.color];
 
     if (currentPhase === "waiting") {
-      // Card #11: smooth appear from dim to emphasisColor (white), then settle to resting warning/text.
-      const prog = waitingAppearProgress(since);
       const emph = emphasisColor(theme);
+      // A new reason while waiting: through tui, only its changed characters ease in, from emphasis to
+      // dim, and the line does not appear again. Without tui a new reason starts the appear again, as before.
+      const fresh = blend(theme.colors.dim, emph, settleLevel(now - reasonAt, PHASE_SETTLE_MS) / SETTLE_STEPS);
+      const easedReason =
+        reasonBefore !== undefined && waitingReason
+          ? tuiPaintRuns(
+              changeRuns(`· ${reasonBefore}`, `· ${waitingReason}`, "character").map(({ text, changed }) => ({ text, fg: changed ? fresh : theme.colors.dim })),
+              theme,
+            )
+          : undefined;
+      // Card #11: smooth appear from dim to emphasisColor (white), then settle to resting warning/text.
+      const prog = waitingAppearProgress(now - (easedReason === undefined ? reasonAt : phaseAt));
       const pulse = (Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2;
       const restingMark = blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * pulse, "srgb");
       const markColor =
@@ -94,7 +110,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
         prog.stage === "rise"
           ? blend(theme.colors.borderMuted, theme.colors.dim, prog.amount, "srgb")
           : theme.colors.dim;
-      const reasonPart = waitingReason ? ` ${theme.style(`· ${waitingReason}`, { fg: reasonColor })}` : "";
+      const reasonPart = easedReason !== undefined ? ` ${easedReason}` : waitingReason ? ` ${theme.style(`· ${waitingReason}`, { fg: reasonColor })}` : "";
       const line = ` ${theme.style(vis.glyph, { fg: markColor })} ${theme.style(vis.label, { fg: titleColor, bold: true })}${reasonPart}`;
       return [truncateToWidth(line, width, "…")];
     }
@@ -114,7 +130,9 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const level = settleLevel(since, PHASE_SETTLE_MS);
     const labelCol = level > 0 ? blend(theme.colors.text, emphasisColor(theme), level / SETTLE_STEPS) : theme.colors.text;
     const elapsed = formatRunningDuration(since);
-    const labelStyled = theme.style(vis.label, { fg: labelCol, bold: level >= SETTLE_STEPS / 2 });
+    // Through tui only the words that changed ease in, without bold; without tui the whole label does, as before.
+    const labelRuns = changeRuns(labelBefore, vis.label, "word").map(({ text, changed }) => ({ text, fg: changed ? labelCol : theme.colors.text }));
+    const labelStyled = tuiPaintRuns(labelRuns, theme) ?? theme.style(vis.label, { fg: labelCol, bold: level >= SETTLE_STEPS / 2 });
     // Thinking breathes at the pace of pi's thinking level, in every style.
     const strip = currentPhase === "thinking" ? thinkingWave(pi.getThinkingLevel()) : undefined;
     const mark = strip
@@ -162,9 +180,17 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
 
   const setPhase = (next: AgentPhase, reason = "") => {
     if (currentPhase === next && reason === waitingReason) return;
-    if (next === "waiting" && currentPhase !== "waiting") priorPhase = currentPhase;
-    currentPhase = next;
-    phaseAt = Date.now();
+    const now = Date.now();
+    if (next === "waiting" && currentPhase === "waiting") {
+      reasonBefore = waitingReason;
+    } else {
+      if (next === "waiting") priorPhase = currentPhase;
+      labelBefore = currentPhase === "idle" ? undefined : phaseVisual(currentPhase, phaseSettings.style, now).label;
+      reasonBefore = undefined;
+      currentPhase = next;
+      phaseAt = now;
+    }
+    reasonAt = now;
     waitingReason = reason;
     sync();
   };

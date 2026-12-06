@@ -4,6 +4,7 @@ import {
   DEFAULT_PHASE_SETTINGS,
   WAITING_RISE_MS,
   WAITING_SETTLE_MS,
+  changeRuns,
   parsePhaseSettings,
   phaseFromStreamEvent,
   phaseVisual,
@@ -84,4 +85,40 @@ test("phaseFromStreamEvent maps assistant stream events to phases", () => {
   assert.equal(phaseFromStreamEvent("text_delta"), "writing");
   assert.equal(phaseFromStreamEvent("toolcall_start"), "tools");
   assert.equal(phaseFromStreamEvent("done"), undefined);
+});
+
+test("changeRuns eases whole changed words in a label, and still words keep still", () => {
+  assert.deepEqual(changeRuns("Writing", "Running tools", "word"), [
+    { text: "Running", changed: true },
+    { text: " ", changed: false },
+    { text: "tools", changed: true },
+  ]);
+  // Writing shares its "i" with Thinking at the same place; the word still eases whole.
+  assert.deepEqual(changeRuns("Thinking", "Writing", "word"), [{ text: "Writing", changed: true }]);
+  assert.deepEqual(changeRuns("Waiting for you", "Waiting for git", "word"), [
+    { text: "Waiting for ", changed: false },
+    { text: "git", changed: true },
+  ]);
+});
+
+test("changeRuns eases only the changed characters of a reason", () => {
+  assert.deepEqual(changeRuns("· asked a question", "· Allow git push?", "character"), [
+    { text: "· ", changed: false },
+    { text: "Allow", changed: true },
+    { text: " ", changed: false },
+    { text: "git push?", changed: true },
+  ]);
+  assert.deepEqual(changeRuns("· Run npm test?", "· Run npm build?", "character"), [
+    { text: "· Run npm ", changed: false },
+    { text: "build?", changed: true },
+  ]);
+});
+
+test("changeRuns: all new without a before, all still without a change, and the text is kept whole", () => {
+  assert.deepEqual(changeRuns(undefined, "Thinking", "word"), [{ text: "Thinking", changed: true }]);
+  assert.deepEqual(changeRuns("Thinking", "Thinking", "word"), [{ text: "Thinking", changed: false }]);
+  assert.deepEqual(changeRuns("x", "", "character"), []);
+  for (const [before, after] of [["· 読み込み 📦", "· 読み書き 🎉 done"], ["Tools   ", "Writing "], ["été", "été"]]) {
+    for (const unit of ["word", "character"] as const) assert.equal(changeRuns(before, after, unit).map((run) => run.text).join(""), after);
+  }
 });
