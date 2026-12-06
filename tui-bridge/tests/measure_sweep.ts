@@ -83,10 +83,12 @@ console.log(`inks: ${inked} characters compared for colour and bold, shimmer() a
 // 1b. The real rows: pi-display's runningText(), which running rows call, against shimmer().
 let rowInks = 0;
 let throughTui = 0;
+// A decomposed accent (e + U+0301) has no cell of its own: runningText() must keep shimmer() for it.
+const ROW_SAMPLES = [...SWEEP_SAMPLES, "cafe\u0301 ok"];
 for (let width = 8; width <= 160; width += 3) {
   for (let frame = 0; frame < 140; frame++) {
     const now = 1_000_000 + frame * 22;
-    for (const text of SWEEP_SAMPLES) {
+    for (const text of ROW_SAMPLES) {
       const cut = truncatePlain(text, width);
       const row = runningText(cut, now, theme, false);
       if (row.endsWith("\x1b[39;49m")) throughTui++;
@@ -98,7 +100,7 @@ for (let width = 8; width <= 160; width += 3) {
     }
   }
 }
-console.log(`rows: ${rowInks} characters of runningText() equal shimmer(); ${throughTui} of ${51 * 140 * SWEEP_SAMPLES.length} rows drawn through tui`);
+console.log(`rows: ${rowInks} characters of runningText() equal shimmer(); ${throughTui} of ${51 * 140 * ROW_SAMPLES.length} rows drawn through tui (the decomposed accent keeps shimmer())`);
 
 // 2. Cost of one row per path.
 const stats = (samples: number[]) => {

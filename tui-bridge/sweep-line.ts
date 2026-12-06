@@ -22,8 +22,9 @@ const tuiColor = (color: Color): number | `#${string}` => {
 /**
  * `text` (already cut to its width) with the band at `now`, as one line. `colors[level]` is each
  * band level's colour, 0 the resting one; the top two levels are bold, as in shimmer(). Undefined
- * while tui is loading (the first call starts it), or when it cannot load: the caller draws with
- * shimmer() then.
+ * while tui is loading (the first call starts it), when it cannot load, and for text with a mark
+ * that joins the character before it (a cell holds one grapheme in one style): the caller draws
+ * with shimmer() then.
  */
 export function tuiSweep(text: string, now: number, colors: readonly Color[], mode: TerminalColorMode): string | undefined {
   const tui = loadedTui();
@@ -32,6 +33,8 @@ export function tuiSweep(text: string, now: number, colors: readonly Color[], mo
     return undefined;
   }
   if (text === "") return "";
+  const chars = [...text];
+  if (chars.some((char) => visibleWidth(char) === 0)) return undefined;
   styles ??= tui.createStyles();
   let ids = levelStyles.get(colors);
   if (!ids) {
@@ -39,7 +42,6 @@ export function tuiSweep(text: string, now: number, colors: readonly Color[], mo
     ids = colors.map((color, level) => all.style({ fg: tuiColor(color), bold: level >= SHIMMER_STEPS - 1 }));
     levelStyles.set(colors, ids);
   }
-  const chars = [...text];
   const cells = tui.createCells(Math.max(1, visibleWidth(text)), 1);
   const frame = paintFrame(tui, cells, styles);
   let x = 0;
