@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   DEFAULT_TIMER_SETTINGS,
-  heatTier,
   parseTimerSettings,
+  TIMER_EASE_MS,
+  timerHeat,
   timeoutGauge,
   timeoutNumber,
   timeoutUsed,
@@ -56,14 +57,30 @@ test("each gauge keeps its width and fills, or drains, with the share of the tim
   assert.deepEqual(timeoutGauge("braille", 0.5).map((cell) => cell.lit), [true, true, true, false, false]);
 });
 
-test("the stepped timer changes tier at 10 s and 30 s, and glows once at each change", () => {
-  assert.deepEqual(heatTier(9_999), { tier: 0, glow: 0 });
-  assert.deepEqual(heatTier(10_000), { tier: 1, glow: 1 });
-  assert.ok(heatTier(10_200).glow > 0 && heatTier(10_200).glow < 0.5);
-  assert.deepEqual(heatTier(10_400), { tier: 1, glow: 0 });
-  assert.deepEqual(heatTier(29_000), { tier: 1, glow: 0 });
-  assert.deepEqual(heatTier(30_000), { tier: 2, glow: 1 });
-  assert.deepEqual(heatTier(600_000), { tier: 2, glow: 0 });
+test("with a usual duration, the timer turns warning at it and error at twice it", () => {
+  const tier = (ms: number) => timerHeat(ms, 40_000).tier;
+  assert.deepEqual([0, 39_999, 40_000, 79_999, 80_000, 600_000].map(tier), [0, 0, 1, 1, 2, 2]);
+  assert.equal(timerHeat(10_000, 40_000).usual, true);
+  assert.equal(timerHeat(10_000).usual, false);
+});
+
+test("without a usual duration, the timer keeps today's steps at 10 s and 30 s", () => {
+  const tier = (ms: number) => timerHeat(ms).tier;
+  assert.deepEqual([0, 9_999, 10_000, 29_999, 30_000, 600_000].map(tier), [0, 0, 1, 1, 2, 2]);
+});
+
+test("the timer eases from the tier before over TIMER_EASE_MS, then holds still", () => {
+  assert.ok(TIMER_EASE_MS <= 300, "under 300 ms per change");
+  // At the step it is still the colour before; it rises to the new tier and stays there.
+  assert.deepEqual(timerHeat(40_000, 40_000), { tier: 1, from: 0, toward: 0, usual: true });
+  const rising = [0, 40, 80, 140, 200, 279].map((ms) => timerHeat(40_000 + ms, 40_000).toward);
+  for (let i = 1; i < rising.length; i++) assert.ok(rising[i] > rising[i - 1], `rises at ${i}`);
+  assert.ok(rising[3] > 0.5, "it falls fast at first, so the new colour reads early");
+  for (const ms of [TIMER_EASE_MS, TIMER_EASE_MS + 1, 30_000]) assert.equal(timerHeat(40_000 + ms, 40_000).toward, 1);
+  assert.deepEqual(timerHeat(80_000 + 300, 40_000), { tier: 2, from: 1, toward: 1, usual: true });
+  // Before the first step there is nothing to ease.
+  assert.deepEqual(timerHeat(5_000, 40_000), { tier: 0, from: 0, toward: 1, usual: true });
+  assert.deepEqual(timerHeat(undefined), { tier: 0, from: 0, toward: 1, usual: false });
 });
 
 test("the usual-duration bar fills to its mark at the usual time, and is over past it", () => {

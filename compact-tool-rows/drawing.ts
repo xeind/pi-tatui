@@ -15,7 +15,7 @@ import {
   DEFAULT_TIMER_SETTINGS,
   GAUGE_WARMS_FROM,
   NUMBER_WARMS_FROM,
-  heatTier,
+  timerHeat,
   parseTimerSettings,
   timeoutGauge,
   timeoutNumber,
@@ -236,15 +236,52 @@ function warmColor(warmth: number, theme: Theme): Color {
 }
 
 /**
- * A running call's elapsed time. With the stepped setting it is dim, changes colour once at each
- * step and glows for a moment as it does; otherwise it warms smoothly as a finished duration does.
+ * A running call's elapsed time. With the stepped setting it holds one colour and changes it only at
+ * a step: with `usualMs`, to warning at the usual duration and to error at twice it; without, at
+ * 10 s and 30 s. Otherwise it warms smoothly as a finished duration does.
  */
-export function runningTimer(text: string, ms: number | undefined, theme: Theme): string {
+export function runningTimer(text: string, ms: number | undefined, theme: Theme, usualMs?: number): string {
   if (timerSettings.heat === "smooth" || ms === undefined) return heatText(text, ms, theme);
-  const { tier, glow } = heatTier(ms);
-  const { dim, warning } = theme.colors;
-  const rest = tier === 0 ? dim : tier === 1 ? blend(dim, warning, 0.6, "srgb") : warning;
-  return theme.style(text, { fg: glow > 0 ? blend(rest, emphasisColor(theme), glow) : rest, bold: glow > 0.3 });
+  const { tier, from, toward, usual } = timerHeat(ms, usualMs);
+  const { dim, warning, error } = theme.colors;
+  // A tier at rest is a theme token, drawn as theme.fg draws it, or today's mix of dim and warning.
+  const tiers: { token?: ThemeColor; color: Color }[] = usual
+    ? [{ token: "dim", color: dim }, { token: "warning", color: warning }, { token: "error", color: error }]
+    : [{ token: "dim", color: dim }, { color: blend(dim, warning, 0.6, "srgb") }, { token: "warning", color: warning }];
+  const rest = ({ token, color }: { token?: ThemeColor; color: Color }) => (token ? theme.fg(token, text) : theme.style(text, { fg: color }));
+  if (toward >= 1) return rest(tiers[tier]);
+  const eased = blend(tiers[from].color, tiers[tier].color, toward, "srgb");
+  // A palette or faint colour is not mixed: blend steps to one end, which is drawn as that tier at rest.
+  if (eased === tiers[from].color) return rest(tiers[from]);
+  if (eased === tiers[tier].color) return rest(tiers[tier]);
+  return paintRuns([{ text, fg: eased }], theme);
+}
+
+/**
+ * Text in theme tokens of which only the characters marked in `changed` land: they start in the
+ * emphasis colour and settle to their token's colour as `level` falls from SETTLE_STEPS to 0. The
+ * other characters are drawn as at rest.
+ */
+export function landedParts(parts: { text: string; token?: ThemeColor }[], changed: boolean[], level: number, theme: Theme): string {
+  let out = "";
+  let index = 0;
+  for (const { text, token } of parts) {
+    const chars = [...text];
+    let from = 0;
+    for (let at = 1; at <= chars.length; at++) {
+      const lit = level > 0 && changed[index + from] === true;
+      if (at < chars.length && (level > 0 && changed[index + at] === true) === lit) continue;
+      const run = chars.slice(from, at).join("");
+      if (!lit) out += token ? theme.fg(token, run) : run;
+      else {
+        const own = token ? theme.colors[token] : theme.colors.text;
+        out += paintRuns([{ text: run, fg: blend(own, emphasisColor(theme), level / SETTLE_STEPS), bold: level >= SETTLE_STEPS / 2 }], theme);
+      }
+      from = at;
+    }
+    index += chars.length;
+  }
+  return out;
 }
 
 /** The timer of a running call that has a timeout: a gauge of the share used, then elapsed over the limit or the time left. */
@@ -268,7 +305,7 @@ export function usualTimer(text: string, elapsedMs: number, usualMs: number, the
     .map((cell) => theme.style(cell.glyph, { fg: color[cell.kind] }))
     .join("");
   // The mark on the bar is the usual duration; a caption that repeats it in words crowded the right edge.
-  return `${bar} ${theme.style(text, { fg: elapsedMs > usualMs ? warning : dim })}`;
+  return `${bar} ${runningTimer(text, elapsedMs, theme, usualMs)}`;
 }
 
 /** Read the colour settings file again. Returns what is wrong with it; a missing file is not a fault. */

@@ -32,6 +32,7 @@ import {
   recededColor,
   rowTheme,
   runningTimer,
+  landedParts,
   timeoutTimer,
   usualTimer,
   showsUsualDuration,
@@ -55,6 +56,7 @@ import {
 } from "./drawing.ts";
 import { footerParts, shownSlice } from "./box-format.ts";
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
+import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
@@ -417,6 +419,23 @@ function cachedTestCounts(result: ToolResult | undefined): { passed: number; fai
   return counts;
 }
 
+/** The test counts a running call last showed, the counts before them, and when they changed. */
+const countsSeen = new WeakMap<CallRecord, { text: string; before: string | undefined; at: number }>();
+
+function countLanding(record: CallRecord, text: string, now: number): { text: string; before: string | undefined; at: number } {
+  const seen = countsSeen.get(record);
+  if (seen?.text === text) return seen;
+  const next = { text, before: seen?.text, at: now };
+  countsSeen.set(record, next);
+  return next;
+}
+
+/** A bash call's usual duration, when it has no timeout and earlier runs of the same command give one. */
+function usualOf(call: { toolName: string; args: Record<string, unknown> }): number | undefined {
+  if (call.toolName !== "bash" || (typeof call.args.timeout === "number" && call.args.timeout > 0)) return undefined;
+  return usualFor(commandLine(String(call.args.command ?? "")));
+}
+
 function liveView(kind: CallKind, records: CallRecord[], now: number, theme: Theme): LiveView {
   const view: LiveView = { tail: "", tailAt: 0, previousTail: "", previousTailAt: 0, zone: "", below: "", silent: false };
   const active = records.filter((r) => r.status === "running");
@@ -463,7 +482,10 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
         rowOptions().tests === "ribbon"
           ? `${theme.fg("success", "▌".repeat(cells - red))}${theme.fg("error", "▌".repeat(red))}${theme.fg("border", "▌".repeat(RIBBON_CELLS - cells))}  `
           : "";
-      zones.push(`${bar}${theme.fg("success", `✓ ${counts.passed}`)}  ${theme.fg(counts.failed ? "error" : "dim", `✗ ${counts.failed}`)}`);
+      // A count that changes lands: only its changed digits start bright, as fast as the timer changes colour.
+      const parts = [{ text: `✓ ${counts.passed}`, token: "success" as const }, { text: "  " }, { text: `✗ ${counts.failed}`, token: counts.failed ? ("error" as const) : ("dim" as const) }];
+      const landing = countLanding(focus, parts.map((part) => part.text).join(""), now);
+      zones.push(`${bar}${landedParts(parts, changedSpan(landing.before, landing.text), settleLevel(now - landing.at, TIMER_EASE_MS), theme)}`);
     } else if (transfer && !classifyGitCommand(commandLine(command))) {
       // A pulse travels the wire toward the remote on a push, and from it otherwise.
       const at = wirePulse(now, WIRE_CELLS);
@@ -507,7 +529,7 @@ function nestedLine(call: NestedCall, place: number, last: boolean, outputPad: n
   const left =
     head + (running ? runningText(text, now, theme, false) : `${theme.fg(call.status === "failed" ? "error" : VERB_COLOR[kind], verb.padEnd(VERB_COLUMN))} ${theme.fg("dim", text.slice(VERB_COLUMN + 1))}`);
   const gap = Math.max(2, width - outputPad - visibleWidth(left) - duration.length);
-  const timer = running ? runningTimer(duration, elapsedMs, theme) : heatText(duration, elapsedMs, theme);
+  const timer = running ? runningTimer(duration, elapsedMs, theme, usualOf(call)) : heatText(duration, elapsedMs, theme);
   return truncateToWidth(duration ? `${left}${" ".repeat(gap)}${timer}` : left, width, "…");
 }
 
@@ -559,7 +581,7 @@ function rowLine(record: CallRecord, place: number, width: number, theme: Theme,
     stat +
     fill +
     (location ? `  ${theme.fg("dim", location)}` : "") +
-    (running ? runningTimer(duration, elapsedMs, theme) : heatText(duration, elapsedMs, theme, settle));
+    (running ? runningTimer(duration, elapsedMs, theme, usualOf(record)) : heatText(duration, elapsedMs, theme, settle));
   // The finish band: the theme's success band, held for the first FINISH_BAND_MS. Failures and stopped calls get no band.
   if (!finishesQuietly() && !failed && !record.interrupted && record.settleUntil - now > SETTLE_MS - FINISH_BAND_MS) {
     const band = truncateToWidth(line, Math.min(width, visibleWidth(line) + record.outputPad), "", true);
@@ -818,17 +840,18 @@ class CallView implements Component {
       // A single running command's timer also shows its timeout, or else the command's usual duration.
       const command = running && only?.toolName === "bash" ? only : undefined;
       const timeoutSeconds = typeof command?.args.timeout === "number" && command.args.timeout > 0 ? command.args.timeout : undefined;
-      const usualMs =
-        command && timeoutSeconds === undefined && showsUsualDuration() && width >= USUAL_MIN_WIDTH ? usualFor(commandLine(String(command.args.command ?? ""))) : undefined;
+      // The timer turns warning past the command's usual duration; the bar that also shows it is a setting.
+      const usualMs = command ? usualOf(command) : undefined;
+      const usualBarShown = usualMs !== undefined && showsUsualDuration() && width >= USUAL_MIN_WIDTH;
       const runningTimerText =
         !running || durationMs === undefined
           ? ""
           : timeoutSeconds !== undefined
             ? timeoutTimer(durationMs, timeoutSeconds, theme)
-            : usualMs !== undefined
+            : usualBarShown
               ? usualTimer(duration || formatDuration(durationMs), durationMs, usualMs, theme)
               : duration
-                ? runningTimer(duration, durationMs, theme)
+                ? runningTimer(duration, durationMs, theme, usualMs)
                 : "";
       // The running timer is right-aligned in a column as wide as it can grow ("60s/60s" for a 60 s timeout), so a
       // second digit or the finish does not move what is left of it.

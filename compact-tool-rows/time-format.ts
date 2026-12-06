@@ -105,16 +105,25 @@ export function timeoutGauge(kind: Exclude<TimerSettings["timeoutGauge"], "none"
   });
 }
 
-/** The elapsed times at which the stepped timer changes colour, and how long each change glows. */
+/** The elapsed times at which the stepped timer changes colour when the command has no usual duration. */
 export const HEAT_STEPS_MS = [10_000, 30_000];
-export const HEAT_GLOW_MS = 400;
 
-/** The stepped timer's tier (0, 1 or 2) and how bright the glow of the last step still is, from 1 to 0. */
-export function heatTier(elapsedMs: number): { tier: number; glow: number } {
-  const tier = HEAT_STEPS_MS.filter((step) => elapsedMs >= step).length;
-  if (tier === 0) return { tier, glow: 0 };
-  const since = Math.min(1, (elapsedMs - HEAT_STEPS_MS[tier - 1]) / HEAT_GLOW_MS);
-  return { tier, glow: (1 - since) ** 3 };
+/** How long the running timer takes to ease into the colour of a new tier. */
+export const TIMER_EASE_MS = 280;
+
+/**
+ * A running timer's colour tier, 0 at rest to 2: from the usual duration and twice it when known,
+ * else from HEAT_STEPS_MS. `toward` eases 0 to 1 from tier `from` into `tier` over TIMER_EASE_MS.
+ */
+export type TimerHeat = { tier: number; from: number; toward: number; usual: boolean };
+
+export function timerHeat(elapsedMs: number | undefined, usualMs?: number): TimerHeat {
+  const usual = usualMs !== undefined;
+  const steps = usual ? [usualMs, 2 * usualMs] : HEAT_STEPS_MS;
+  const tier = elapsedMs === undefined ? 0 : steps.filter((step) => elapsedMs >= step).length;
+  if (tier === 0 || elapsedMs === undefined) return { tier: 0, from: 0, toward: 1, usual };
+  const progress = Math.min(1, (elapsedMs - steps[tier - 1]) / TIMER_EASE_MS);
+  return { tier, from: tier - 1, toward: 1 - (1 - progress) ** 3, usual };
 }
 
 const USUAL_CELLS = 12;
