@@ -1,15 +1,15 @@
 // Compare a running row's sweep drawn by pi-display's shimmer() and through tui cells (sweep.ts).
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/measure_sweep.ts [--256]
+// Run, from this folder: node --import ./register.mjs measure_sweep.ts [--256]
 // --256 runs pi in 256-colour mode, as in a terminal without truecolor.
 // 1. Widths 8-160, the band at 140 points of its pass: every line fits its width, no style code is
 //    split into visible text, and both paths show the same plain text.
 // 2. Cost of one row on each path, at 80 and 160 columns: p50, p95, max over 3,000 frames.
 import { performance } from "node:perf_hooks";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
-import { rowTheme, runningText, shimmer, sweepText, truncatePlain } from "../../pi-display/compact-tool-rows/drawing.ts";
-import { SETTLE_STEPS } from "../../pi-display/compact-tool-rows/format.ts";
-import { loadTui } from "../paint-frame.ts";
-import { SWEEP_SAMPLES, sweepLines, sweepWithShimmer, sweepWithTui } from "../sweep.ts";
+import { rowTheme, runningText, shimmer, sweepText, truncatePlain } from "../../compact-tool-rows/drawing.ts";
+import { SETTLE_STEPS } from "../../compact-tool-rows/format.ts";
+import { loadTui } from "../../../tui-bridge/paint-frame.ts";
+import { SWEEP_SAMPLES, sweepLines, sweepWithShimmer, sweepWithTui } from "../../tui-comparisons/sweep.ts";
 
 const { initTheme, theme: piTheme } = await import(
   "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"

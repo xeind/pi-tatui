@@ -3,12 +3,12 @@
 // many different frames it draws and whether the band (bold) or the breathe shows.
 // `invalidate` is the context's: "noop" as the fuzz host passes it, "wired" as pi does (the row
 // forgets its cached lines and is drawn again).
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/probe_row_animation.ts noop|wired
+// Run, from this folder: node --import ./register.mjs probe_row_animation.ts noop|wired
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
-import extension from "../../pi-display/compact-tool-rows/index.ts";
-import { applyRowSettings, rowTheme } from "../../pi-display/compact-tool-rows/drawing.ts";
-import { DEFAULT_ROW_SETTINGS } from "../../pi-display/compact-tool-rows/color-settings-format.ts";
+import extension from "../../compact-tool-rows/index.ts";
+import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
+import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-format.ts";
 
 const mode = process.argv[2] === "wired" ? "wired" : "noop";
 initTheme("nightingale");

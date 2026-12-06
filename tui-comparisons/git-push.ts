@@ -7,10 +7,10 @@
 // front along the wire in the success colour, a short transition lands the tip, and the wire rests
 // as a plain ─ line.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { rowTheme } from "../pi-display/compact-tool-rows/drawing.ts";
-import { classifyGitCommand, parseGitOutcome } from "../pi-display/compact-tool-rows/git-diagram-format.ts";
-import { renderGitDiagram } from "../pi-display/compact-tool-rows/git-diagram.ts";
-import { type Paint, type TuiWidget, mix, tuiWidget } from "./widget.ts";
+import { rowTheme } from "../compact-tool-rows/drawing.ts";
+import { classifyGitCommand, parseGitOutcome } from "../compact-tool-rows/git-diagram-format.ts";
+import { renderGitDiagram } from "../compact-tool-rows/git-diagram.ts";
+import { type Paint, type TuiWidget, mix, tuiWidget } from "../../tui-bridge/widget.ts";
 
 const TODAY = "tui-bridge-git-today";
 const TUI = "tui-bridge-git-tui";

@@ -1,7 +1,7 @@
 // Print one frame of the /tui gallery as plain text, at each width given, and check every line fits.
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/print_gallery.ts [width ...]
+// Run, from this folder: node --import ./register.mjs print_gallery.ts [width ...]
 import { visibleWidth } from "@earendil-works/pi-tui";
-import extension from "../index.ts";
+import extension from "../../tui-comparisons/index.ts";
 
 const { initTheme, theme } = await import(
   "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"

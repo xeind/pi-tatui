@@ -2,12 +2,12 @@
 // settleText with its green pass, heatText, landingText) drawn with theme.style() (before tui has
 // loaded) against the same calls painted through tui-bridge (after). Compares every character's
 // colour, bold and underline, and the width; then the cost of one painted glyph and line.
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/measure_settle.ts [--256]
+// Run, from this folder: node --import ./register.mjs measure_settle.ts [--256]
 import { performance } from "node:perf_hooks";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
-import { heatText, landingText, rowTheme, settleText, settledGlyph, wideStatusGlyph } from "../../pi-display/compact-tool-rows/drawing.ts";
-import { SETTLE_STEPS } from "../../pi-display/compact-tool-rows/format.ts";
-import { loadTui, loadedTui } from "../paint-frame.ts";
+import { heatText, landingText, rowTheme, settleText, settledGlyph, wideStatusGlyph } from "../../compact-tool-rows/drawing.ts";
+import { SETTLE_STEPS } from "../../compact-tool-rows/format.ts";
+import { loadTui, loadedTui } from "../../../tui-bridge/paint-frame.ts";
 
 const { initTheme, theme: piTheme } = await import(
   "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"

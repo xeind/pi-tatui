@@ -1,8 +1,8 @@
 // Play one loop of /tui-git on a fake clock and print both versions every 40 ms, one line pair per frame
 // that changes: pi-display's push diagram today, then tui's. Exits 1 if a line is wider than the width.
-// Run, from tui-bridge/: node --import ../pi-display/tests/harness/register.mjs tests/print_git_push.ts [width]
+// Run, from this folder: node --import ./register.mjs print_git_push.ts [width]
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { registerGitPush } from "../git-push.ts";
+import { registerGitPush } from "../../tui-comparisons/git-push.ts";
 
 const { initTheme, theme } = await import(
   "/Users/demo/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"

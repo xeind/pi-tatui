@@ -16,7 +16,7 @@
 // Usage: node --import ./register.mjs fuzz_rows_host.ts     (Bombadil runs it; see bombadil-rows.spec.ts)
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import extension from "../../compact-tool-rows/index.ts";
-import tuiBridge from "../../../tui-bridge/index.ts";
+import tuiComparisons from "../../tui-comparisons/index.ts";
 import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { DEFAULT_ROW_SETTINGS, type RowSettings } from "../../compact-tool-rows/color-settings-format.ts";
 import { homedir } from "node:os";
@@ -37,7 +37,7 @@ const pi = {
   registerToolRenderer: (fn: Function) => resolvers.push(fn),
 };
 extension(pi as never);
-tuiBridge(pi as never);
+tuiComparisons(pi as never);
 // Widgets set through ctx.ui, drawn above the rows. A tui-bridge widget asks for renders itself; the host draws every 40 ms anyway.
 const widgets = new Map<string, { render(width: number): readonly string[] }>();
 const piTui = { requestRender: () => {} };
