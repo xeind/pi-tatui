@@ -41,11 +41,15 @@ const cases: [string, any][] = [
   ["edit", { path: "/tmp/🎉/auth.ts" }],
   ["grep", { pattern: "\t日本\t", path: "/tmp" }],
   ["bash", { command: "git push upstream-日本語-remote-with-a-long-name main" }],
-  // Two commands with nothing between them: one group row (Bombadil's noRowWraps, 2026-12-05).
+  // Six commands with nothing between them: one group row with six stage marks (Bombadil's noRowWraps, 2026-12-05).
   ["bash", { command: "sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth\\(' subagent-tree.ts" }],
   ["bash", { command: "gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'" }],
+  ["bash", { command: "ls -la" }],
+  ["bash", { command: "node --test pi/packages/pi-display/tests/live-format.test.ts", timeout: 60 }],
+  ["bash", { command: "git pull --rebase origin main" }],
+  ["bash", { command: "ééé combining marks éééééé && sleep 1" }],
 ];
-const grouped = new Set([9]);
+const grouped = new Set([9, 10, 11, 12, 13]);
 const content: any[] = [];
 cases.forEach(([name, args], i) => content.push({ type: "toolCall", id: `c${i}`, name, arguments: args }, ...(grouped.has(i) ? [] : [{ type: "text", text: "between" }])));
 emit("message_start", { message: { role: "assistant", content: [] } });
@@ -57,7 +61,7 @@ cases.forEach(([name, args], i) => {
   views[i] = resolve(name).renderCall(args, theme, contexts[i]);
   emit("tool_execution_start", { toolCallId: `c${i}` });
 });
-const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%", "150: const a = 1", "ok"];
+const outputs = ["日本語の出力行です日本語の出力行です日本語の出力行です", "🎉🎉🎉 done 🎉🎉🎉", "a\tb\tc\td\te\tf", "FAIL src/x.test.ts\n  ✕ adds\nTests: 1 failed, 3 passed", "ok", "x", "", "日本:1:\t日本", "Writing objects: 100%", "150: const a = 1", "ok", "total 8", "ok", "Already up to date.", "ok"];
 let bad = 0;
 let broken = 0;
 // pi-tui measures a tab as 3 cells, but a terminal moves to the next tab stop (up to 8), so a raw tab
