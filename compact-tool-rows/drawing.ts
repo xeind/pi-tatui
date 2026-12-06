@@ -3,7 +3,9 @@
 import type { ExtensionContext, Theme, ThemeBg, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { TuiAltScreen, colorToOklch, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { TuiAltScreen, colorToOklch, foregroundAnsi, mixColors, oklchColor, parseColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { TerminalColorMode } from "@earendil-works/pi-tui";
+import { tuiSweep } from "../../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import type { Role, Span } from "./command-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
@@ -169,7 +171,26 @@ export function loadRowSettings(): string[] {
  * silent always rises and falls in the warning colour: a band crossing it would read as progress.
  */
 export function runningText(text: string, now: number, theme: Theme, silent: boolean): string {
-  return rowSettings.running === "sweep" && !silent ? shimmer(text, now, theme) : breathe(text, now, theme, silent);
+  if (rowSettings.running !== "sweep" || silent) return breathe(text, now, theme, silent);
+  // The band is painted through tui-bridge once tui has loaded; shimmer() draws the same ink until then.
+  const mode = sweepMode(theme);
+  return (mode && tuiSweep(text, now, shimmerPalette(theme), mode)) ?? shimmer(text, now, theme);
+}
+
+const sweepModes = new WeakMap<object, TerminalColorMode | undefined>();
+/**
+ * The colour mode tui draws the band in, or undefined when its codes would differ from the theme's:
+ * a faint or terminal-default dim, as pi's `system` theme draws greys.
+ */
+function sweepMode(theme: Theme): TerminalColorMode | undefined {
+  if (sweepModes.has(theme.colors)) return sweepModes.get(theme.colors);
+  const opening = (styled: string) => styled.slice(0, styled.indexOf("\0"));
+  const { dim, accent } = theme.colors;
+  const rest = opening(theme.fg("dim", "\0"));
+  const band = opening(theme.style("\0", { fg: accent }));
+  const mode = (["truecolor", "256color"] as const).find((m) => rest === foregroundAnsi(dim, m) && band === foregroundAnsi(accent, m));
+  sweepModes.set(theme.colors, mode);
+  return mode;
 }
 
 /** Whether the usual-duration bar is switched on. */
@@ -534,12 +555,7 @@ const shimmerColors = new WeakMap<Theme, Color[]>();
  * The band's middle is bold accent; `now` (Date.now()) sets where the band is.
  */
 export function shimmer(text: string, now: number, theme: Theme): string {
-  let colors = shimmerColors.get(theme);
-  if (!colors) {
-    const { dim, accent } = theme.colors;
-    colors = Array.from({ length: SHIMMER_STEPS + 1 }, (_, step) => blend(dim, accent, step / SHIMMER_STEPS));
-    shimmerColors.set(theme, colors);
-  }
+  const colors = shimmerPalette(theme);
   const chars = [...text];
   let out = "";
   let from = 0;
@@ -551,6 +567,16 @@ export function shimmer(text: string, now: number, theme: Theme): string {
     from = index;
   }
   return out;
+}
+
+function shimmerPalette(theme: Theme): Color[] {
+  let colors = shimmerColors.get(theme);
+  if (!colors) {
+    const { dim, accent } = theme.colors;
+    colors = Array.from({ length: SHIMMER_STEPS + 1 }, (_, step) => blend(dim, accent, step / SHIMMER_STEPS));
+    shimmerColors.set(theme, colors);
+  }
+  return colors;
 }
 
 // The line under the pointer. Pi reports pointer moves to the component under the pointer but
