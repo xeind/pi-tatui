@@ -62,7 +62,9 @@ const COMMANDS: Record<string, [string, Record<string, unknown>]> = {
 };
 const OUTPUTS = ["Writing objects:  45% (9/20)", "日本語の出力行です日本語の出力行です", "FAIL src/x.test.ts", "ok", "🎉 done", "a\tb\tc"];
 
-type Live = { id: string; tool: string; args: Record<string, unknown>; view: { render(width: number): string[]; handleMouse?(event: unknown): unknown }; context: Record<string, unknown>; output: string[] };
+type View = { render(width: number): string[]; handleMouse?(event: unknown): unknown };
+type Shown = { result: unknown; options: { expanded: boolean; isPartial: boolean }; context: Record<string, unknown> };
+type Live = { id: string; tool: string; args: Record<string, unknown>; view: View; context: Record<string, unknown>; output: string[]; shown?: Shown };
 const views: Live[] = [];
 const running: Live[] = [];
 let nextId = 0;
@@ -73,10 +75,11 @@ function start(key: string): void {
   const id = `f${nextId++}`;
   content = [...content, { type: "toolCall", id, name: tool, arguments: args }];
   emit("message_update", { message: { role: "assistant", content } });
-  const context = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
-  const view = resolve(tool).renderCall(args, theme, context);
+  // As pi's ToolExecution: invalidate runs the call renderer again with its last component, then the
+  // result renderer with the last result. pi-display's frame clock calls it to move a row.
+  const context = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => rerender(live) };
+  const live: Live = { id, tool, args, view: resolve(tool).renderCall(args, theme, context), context, output: [] };
   emit("tool_execution_start", { toolCallId: id });
-  const live = { id, tool, args, view, context, output: [] };
   views.push(live);
   running.push(live);
 }
@@ -85,15 +88,25 @@ function end(failed: boolean): void {
   const live = running.shift();
   if (!live) return;
   const text = failed ? `${live.output.join("\n")}\nCommand exited with code 1` : live.output.join("\n") || "ok";
-  resolve(live.tool).renderResult({ content: [{ type: "text", text }], details: live.tool === "edit" ? { diff: "+1 a\n-1 b" } : undefined }, { expanded: false, isPartial: false }, theme, { ...live.context, isError: failed, durationMs: 1_200 });
+  show(live, { result: { content: [{ type: "text", text }], details: live.tool === "edit" ? { diff: "+1 a\n-1 b" } : undefined }, options: { expanded: false, isPartial: false }, context: { ...live.context, isError: failed, durationMs: 1_200 } });
   emit("tool_execution_end", { toolCallId: live.id });
+}
+
+function show(live: Live, shown: Shown): void {
+  live.shown = shown;
+  resolve(live.tool).renderResult(shown.result, shown.options, theme, shown.context);
+}
+
+function rerender(live: Live): void {
+  live.view = resolve(live.tool).renderCall(live.args, theme, { ...live.context, lastComponent: live.view });
+  if (live.shown) resolve(live.tool).renderResult(live.shown.result, live.shown.options, theme, live.shown.context);
 }
 
 function stream(): void {
   const live = running[0];
   if (!live) return;
   live.output.push(OUTPUTS[live.output.length % OUTPUTS.length]);
-  resolve(live.tool).renderResult({ content: [{ type: "text", text: live.output.join("\n") }] }, { expanded: false, isPartial: true }, theme, { ...live.context });
+  show(live, { result: { content: [{ type: "text", text: live.output.join("\n") }] }, options: { expanded: false, isPartial: true }, context: { ...live.context } });
 }
 
 let lastLines: { live: Live; first: number; count: number }[] = [];
