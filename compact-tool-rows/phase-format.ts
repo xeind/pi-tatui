@@ -1,6 +1,9 @@
 // Pure logic for the Foot activity line: phase styles (#12 glyphs / #15 rail),
 // waiting-for-you smooth white appear (#11), and aborted turn notice (#13). No pi imports.
-import { changedCharacters, runningGlyph } from "./format.ts";
+import { describeCommand } from "./command-format.ts";
+import { callKind, changedCharacters, commandLine, runningGlyph } from "./format.ts";
+import { classifyGitCommand } from "./git-diagram-format.ts";
+import { rowWave } from "./wave-format.ts";
 
 export const PHASE_STYLES = ["off", "swap", "glyphs", "rail"] as const;
 export type PhaseStyle = (typeof PHASE_STYLES)[number];
@@ -90,6 +93,13 @@ export function waitingAppearProgress(sinceMs: number): { stage: "rise" | "settl
     return { stage: "settle", amount: (1 - t) ** 3 };
   }
   return { stage: "rest", amount: 0 };
+}
+
+/** The wave a running tool's row draws (wave-format.ts); undefined when the row keeps the default wave. */
+export function toolWave(toolName: string, args: Record<string, unknown> | undefined): { shape: number; reverse: boolean } | undefined {
+  if (toolName !== "bash") return rowWave(callKind(toolName));
+  const command = commandLine(String(args?.command ?? ""));
+  return rowWave("command", describeCommand(command).verb, classifyGitCommand(command)?.op);
 }
 
 /** What eases in when text changes: each word with a changed character (labels), or each changed character (reasons). */

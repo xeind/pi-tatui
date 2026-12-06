@@ -9,8 +9,10 @@ import {
   phaseFromStreamEvent,
   phaseVisual,
   shouldDrawPhase,
+  toolWave,
   waitingAppearProgress,
 } from "../compact-tool-rows/phase-format.ts";
+import { rowWave } from "../compact-tool-rows/wave-format.ts";
 
 test("parsePhaseSettings reads phase.style (default swap) and reports bad entries without dropping defaults", () => {
   assert.deepEqual(DEFAULT_PHASE_SETTINGS, { style: "swap" });
@@ -85,6 +87,19 @@ test("phaseFromStreamEvent maps assistant stream events to phases", () => {
   assert.equal(phaseFromStreamEvent("text_delta"), "writing");
   assert.equal(phaseFromStreamEvent("toolcall_start"), "tools");
   assert.equal(phaseFromStreamEvent("done"), undefined);
+});
+
+test("toolWave picks the wave the tool's running row draws", () => {
+  assert.deepEqual(toolWave("read", { path: "a.ts" }), rowWave("file"));
+  assert.deepEqual(toolWave("edit", { path: "a.ts" }), rowWave("edit"));
+  assert.deepEqual(toolWave("web_explore", { query: "x" }), rowWave("web"));
+  assert.deepEqual(toolWave("bash", { command: "npm test" }), rowWave("command", "test"));
+  assert.deepEqual(toolWave("bash", { command: "git push origin main" }), rowWave("command", "push"));
+  assert.deepEqual(toolWave("bash", { command: "cd repo &&\n  git commit -m x" }), rowWave("command", "commit"));
+  assert.notEqual(toolWave("bash", { command: "npm test" }), undefined);
+  // No wave of its own: the phase line falls back to the breathing strip.
+  assert.equal(toolWave("bash", { command: "make" }), undefined);
+  assert.equal(toolWave("bash", undefined), undefined);
 });
 
 test("changeRuns eases whole changed words in a label, and still words keep still", () => {

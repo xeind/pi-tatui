@@ -8,6 +8,7 @@ import type { Component } from "@earendil-works/pi-tui";
 import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme, tuiPaintRuns } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { breathingGlyphs, thinkingWave } from "./breathing-waves.ts";
+import { waveGlyphs } from "./wave-format.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
 import {
   ABORT_SETTLE_MS,
@@ -19,6 +20,7 @@ import {
   WAITING_SETTLE_MS,
   changeRuns,
   parsePhaseSettings,
+  toolWave,
   phaseFromStreamEvent,
   phaseVisual,
   shouldDrawPhase,
@@ -68,6 +70,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   /** The reason shown before the last change of reason while waiting; undefined when none. */
   let reasonBefore: string | undefined;
   let reasonAt = 0;
+  /** Running top-level tool calls by id, oldest first, with the wave each one's row draws. */
+  const runningTools = new Map<string, ReturnType<typeof toolWave>>();
 
   const renderLine = (width: number, rawTheme: Theme): string[] => {
     if (!shouldDrawPhase(currentPhase, phaseSettings.style) || currentPhase === "idle") return [];
@@ -133,10 +137,14 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     // Through tui only the words that changed ease in, without bold; without tui the whole label does, as before.
     const labelRuns = changeRuns(labelBefore, vis.label, "word").map(({ text, changed }) => ({ text, fg: changed ? labelCol : theme.colors.text }));
     const labelStyled = tuiPaintRuns(labelRuns, theme) ?? theme.style(vis.label, { fg: labelCol, bold: level >= SETTLE_STEPS / 2 });
-    // Thinking breathes at the pace of pi's thinking level, in every style.
-    const strip = currentPhase === "thinking" ? thinkingWave(pi.getThinkingLevel()) : undefined;
-    const mark = strip
-      ? breathingGlyphs(strip, now / 1000, width < STRIP_NARROW_WIDTH ? 8 : 10)
+    // Thinking breathes at the pace of pi's thinking level, in every style. Tools draw the wave of the
+    // newest running tool's row, or that breathing strip when its row keeps the default wave.
+    const cells = width < STRIP_NARROW_WIDTH ? 8 : 10;
+    const wave = currentPhase === "tools" ? [...runningTools.values()].pop() : undefined;
+    const strip = currentPhase === "thinking" || currentPhase === "tools" ? thinkingWave(pi.getThinkingLevel()) : undefined;
+    const glyphs = wave ? waveGlyphs(wave.shape, cells, now, wave.reverse) : strip && breathingGlyphs(strip, now / 1000, cells);
+    const mark = glyphs
+      ? glyphs
           .map(({ glyph, crest }) => theme.style(glyph, { fg: blend(theme.colors.dim, theme.colors.accent, 0.35 + 0.65 * crest, "srgb") }))
           .join("")
       : vis.glyph && theme.style(vis.glyph, { fg: glyphBase });
@@ -213,12 +221,14 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
     loadPhaseSettings();
+    runningTools.clear();
     turnActive = false;
     priorPhase = "idle";
     currentPhase = "idle";
     sync();
   });
   pi.on("session_tree", () => {
+    runningTools.clear();
     turnActive = false;
     priorPhase = "idle";
     currentPhase = "idle";
@@ -227,6 +237,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   pi.on("session_shutdown", () => {
     stopSubagentListener();
     stopFrames(owner);
+    runningTools.clear();
     turnActive = false;
     currentPhase = "idle";
     priorPhase = "idle";
@@ -258,12 +269,17 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     }
     setPhase(next);
   });
-  pi.on("tool_execution_start", () => {
+  pi.on("tool_execution_start", (event) => {
+    const call = event as { toolCallId?: string; toolName?: string; args?: Record<string, unknown>; parentToolCallId?: string };
+    if (call.toolCallId && !call.parentToolCallId) runningTools.set(call.toolCallId, toolWave(call.toolName ?? "", call.args));
     if (currentPhase === "waiting") {
       if (turnActive) priorPhase = "tools";
       return;
     }
     setPhase("tools");
+  });
+  pi.on("tool_execution_end", (event) => {
+    runningTools.delete((event as { toolCallId?: string }).toolCallId ?? "");
   });
   pi.on("ui_prompt_start", (event) => {
     const info = event as { title?: string; kind?: string };
@@ -275,6 +291,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     }
   });
   pi.on("agent_settled", (event) => {
+    runningTools.clear();
     turnActive = false;
     if ((event as { aborted?: boolean }).aborted) {
       abortedDurationMs = turnStartedAt > 0 ? Date.now() - turnStartedAt : undefined;
