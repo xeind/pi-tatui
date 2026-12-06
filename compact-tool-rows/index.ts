@@ -12,7 +12,7 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, historyIsStill, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import {
   PANEL_ROWS,
@@ -29,7 +29,6 @@ import {
   hoveredLine,
   panelNote,
   runningText,
-  landingText,
   recededColor,
   rowTheme,
   runningTimer,
@@ -105,6 +104,8 @@ import {
   lineCount,
   LINE_COUNT_LIT_MS,
   sparkCells,
+  type TailRun,
+  tailRuns,
   testCounts,
   wirePulse,
   writeSize,
@@ -370,6 +371,9 @@ type LiveView = {
   /** The newest output line, and when it arrived. */
   tail: string;
   tailAt: number;
+  /** The output line the newest one replaced, and when that one arrived: what the tail changes from. */
+  previousTail: string;
+  previousTailAt: number;
   /** Drawn before the duration, at the right. */
   zone: string;
   /** Drawn on its own line under the action. */
@@ -378,6 +382,19 @@ type LiveView = {
 };
 
 const TAIL_GAP = "  │ ";
+
+/** Paints a tail's runs: at rest in `rest`, fading toward the border colour, or easing from emphasis. */
+function paintTail(runs: TailRun[], rest: Color, theme: Theme): string {
+  const { border } = theme.colors;
+  const fg = (run: TailRun) => (run.tone === "out" ? blend(rest, border, run.amount, "srgb") : run.tone === "in" ? blend(rest, emphasisColor(theme), run.amount, "srgb") : rest);
+  return runs.map((run) => theme.style(run.text, { fg: fg(run) })).join("");
+}
+
+/** A running row's tail cut to `room`: when a new line arrives, only its changed characters fade out and ease in. */
+function tailText(view: LiveView, room: number, now: number, theme: Theme): string {
+  const runs = tailRuns(truncatePlain(view.previousTail, room), truncatePlain(view.tail, room), now - view.tailAt, view.tailAt - view.previousTailAt);
+  return paintTail(runs, theme.colors.dim, theme);
+}
 const TAIL_MIN_COLUMNS = 12;
 const TAIL_SHARE = 0.45;
 /** A group of this many calls or fewer shows one stage mark for each call. */
@@ -401,7 +418,7 @@ function cachedTestCounts(result: ToolResult | undefined): { passed: number; fai
 }
 
 function liveView(kind: CallKind, records: CallRecord[], now: number, theme: Theme): LiveView {
-  const view: LiveView = { tail: "", tailAt: 0, zone: "", below: "", silent: false };
+  const view: LiveView = { tail: "", tailAt: 0, previousTail: "", previousTailAt: 0, zone: "", below: "", silent: false };
   const active = records.filter((r) => r.status === "running");
   const zones: string[] = [];
 
@@ -427,6 +444,8 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
     view.silent = quiet > 0;
     view.tail = focus.live.latestLine;
     view.tailAt = focus.live.latestLineAt;
+    view.previousTail = focus.live.previousLine;
+    view.previousTailAt = focus.live.previousLineAt;
     if (records.length >= 2 && records.length <= STAGE_MARK_LIMIT) {
       // A running call's mark is the glyph its own row shows when the group is opened.
       const mark = (r: CallRecord, place: number) => statusGlyph(r.status === "running" ? "running" : r.status === "failed" ? "failed" : "done", theme, place);
@@ -613,17 +632,18 @@ function detailBox(record: CallRecord, boxWidth: number, rows: number, full: boo
   if (streaming) {
     marks.streamingAt = now;
     if (record.toolName === "bash" && record.live.lines > 0 && total > detail.outputFrom) {
-      // The newest line is marked and lands bright; the output above it steps back.
+      // The newest line is marked and its changed characters ease in from emphasis; the output above it steps back.
+      // The line it replaced is still in view a row up, so nothing fades out.
       // Output that ends in a line break leaves an empty last row: the newest line is the one above it.
       let newest = total - 1;
       while (newest > detail.outputFrom && detail.lines[newest].replace(ANSI_STYLE, "").trim() === "") newest--;
       const tailRow = newest - slice.top;
-      const level = settleLevel(now - record.live.latestLineAt, SETTLE_MS);
+      const { live } = record;
       visible = visible.map((line, row) => {
         if (row + slice.top < detail.outputFrom) return line;
         const plain = line.replace(ANSI_STYLE, "");
         if (row !== tailRow) return theme.fg("dim", plain);
-        return theme.style(plain, { fg: blend(theme.colors.toolOutput, emphasisColor(theme), level / SETTLE_STEPS, "srgb") });
+        return paintTail(tailRuns(live.previousLine, plain, now - live.latestLineAt, live.latestLineAt - live.previousLineAt, false), theme.colors.toolOutput, theme);
       });
       if (tailRow >= 0 && tailRow < visible.length) marks.tailRow = tailRow;
     }
@@ -880,7 +900,7 @@ class CallView implements Component {
         ? (appear < 1
             ? theme.style(shown, { fg: blend(theme.colors.borderMuted, theme.colors.dim, appear, "srgb") })
             : runningText(shown, Math.max(0, now - (firstAt + NEW_LINE_MS)), theme, live?.silent ?? false, lift)) +
-          (tail ? theme.fg("border", TAIL_GAP) + landingText(tail, settleLevel(now - (live?.tailAt ?? 0), SETTLE_MS), theme) : "")
+          (tail && live ? theme.fg("border", TAIL_GAP) + tailText(live, tailRoom, now, theme) : "")
         : level > 0 || sweep !== undefined
           ? settleText(
               [{ text: verbText, fg: theme.colors[verbColor], bold: true }, { text: " " }, ...restSegments],

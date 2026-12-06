@@ -13,6 +13,10 @@ import {
   silentLabel,
   SILENT_MARK,
   sparkCells,
+  TAIL_CHANGE_MS,
+  TAIL_FADE_OUT_MS,
+  TAIL_EASE_IN_MS,
+  tailRuns,
   testCounts,
   wirePulse,
   writeSize,
@@ -108,4 +112,52 @@ test("a file being written shows its line count and its size", () => {
   assert.equal(formatBytes(512), "512B");
   assert.equal(formatBytes(3_277), "3.2KB");
   assert.equal(formatBytes(1_500_000), "1.4MB");
+});
+
+test("recordOutput keeps the line the newest one replaced, and when it came", () => {
+  const live = newLiveOutput();
+  recordOutput(live, "PASS src/auth.test.ts\n", undefined, 1_000);
+  assert.deepEqual([live.previousLine, live.previousLineAt], ["", 0]);
+  recordOutput(live, "PASS src/auth.test.ts\nPASS src/cart.test.ts\n", undefined, 1_600);
+  assert.deepEqual([live.previousLine, live.previousLineAt, live.latestLine, live.latestLineAt], ["PASS src/auth.test.ts", 1_000, "PASS src/cart.test.ts", 1_600]);
+  recordOutput(live, "PASS src/auth.test.ts\nPASS src/cart.test.ts\n", 3, 2_000);
+  assert.equal(live.previousLine, "PASS src/auth.test.ts", "a new count with the same line keeps the line before");
+});
+
+const OLD = "PASS src/auth.test.ts";
+const NEW = "PASS src/cart.test.ts";
+/** The text and the changed part of each frame, every 10 ms from 0 to 400 ms. */
+const film = (previous: string, latest: string, gap: number) =>
+  Array.from({ length: 41 }, (_, i) => ({ ms: i * 10, runs: tailRuns(previous, latest, i * 10, gap) }));
+
+test("tailRuns changes only the characters that differ, out then in, and is still from 280 ms", () => {
+  for (const { ms, runs } of film(OLD, NEW, 5_000)) {
+    const text = runs.map((r) => r.text).join("");
+    const moving = runs.filter((r) => r.tone !== "rest").map((r) => r.text).join("");
+    if (ms < TAIL_FADE_OUT_MS) assert.deepEqual([text, moving], [OLD, "auth"], `${ms} ms`);
+    else if (ms < TAIL_CHANGE_MS) assert.deepEqual([text, moving], [NEW, "cart"], `${ms} ms`);
+    else assert.deepEqual(runs, [{ text: NEW, tone: "rest", amount: 0 }], `${ms} ms`);
+  }
+  assert.equal(TAIL_CHANGE_MS, 280);
+  const at = (ms: number) => tailRuns(OLD, NEW, ms, 5_000).find((r) => r.tone !== "rest");
+  assert.deepEqual([at(0)?.tone, at(0)?.amount], ["out", 0], "the old characters start at rest");
+  assert.ok((at(90)?.amount ?? 0) > 0.9, "and are nearly faded by the end of the fade-out");
+  assert.deepEqual([at(100)?.tone, at(100)?.amount], ["in", 1], "the new characters start at emphasis");
+  assert.ok((at(250)?.amount ?? 1) < 0.05);
+});
+
+test("tailRuns: a first line, or one that only grows, eases in without a fade-out", () => {
+  assert.equal(tailRuns("", "compiling", 0, 5_000)[0].tone, "in");
+  const grown = tailRuns("step 1", "step 1 done", 0, 5_000);
+  assert.deepEqual(grown.map((r) => [r.text, r.tone]), [["step 1", "rest"], [" done", "in"]]);
+});
+
+test("tailRuns: a line that comes before the last change ends skips the fade-out, weaker the sooner it came", () => {
+  const runs = tailRuns(OLD, NEW, 0, 200);
+  assert.equal(runs.map((r) => r.text).join(""), NEW, "the newest line shows at once");
+  const peak = runs.find((r) => r.tone === "in")?.amount ?? 0;
+  assert.ok(Math.abs(peak - 200 / TAIL_CHANGE_MS) < 1e-9);
+  // Fast output, a line every 50 ms: the changed characters never rise above a fifth of the way to emphasis.
+  for (const { runs: frame } of film(OLD, NEW, 50)) for (const r of frame) assert.ok(r.tone === "rest" || (r.tone === "in" && r.amount <= 0.2));
+  for (const { ms, runs: frame } of film(OLD, NEW, 50)) if (ms >= TAIL_EASE_IN_MS) assert.equal(frame.length, 1, `${ms} ms`);
 });

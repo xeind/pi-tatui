@@ -9,6 +9,9 @@ export type LiveOutput = {
   /** The newest line that is not blank, without colour codes. */
   latestLine: string;
   latestLineAt: number;
+  /** The line `latestLine` replaced, and when that one arrived; empty and 0 before a second line. */
+  previousLine: string;
+  previousLineAt: number;
   /** The line count at each change, oldest first, for the last SAMPLE_WINDOW_MS. */
   samples: { at: number; lines: number }[];
 };
@@ -17,7 +20,7 @@ const SAMPLE_WINDOW_MS = 30_000;
 const CONTROL_CODES = /\x1b\][^\x07]*\x07|\x1b\[[0-9;?:]*[A-Za-z]/g;
 
 export function newLiveOutput(): LiveOutput {
-  return { lastOutputAt: undefined, lines: 0, latestLine: "", latestLineAt: 0, samples: [] };
+  return { lastOutputAt: undefined, lines: 0, latestLine: "", latestLineAt: 0, previousLine: "", previousLineAt: 0, samples: [] };
 }
 
 /**
@@ -30,13 +33,57 @@ export function recordOutput(live: LiveOutput, text: string, totalLines: number 
   const lines = totalLines ?? shown.length;
   const latest = shown[shown.length - 1] ?? "";
   if (lines === live.lines && latest === live.latestLine) return false;
-  if (latest !== live.latestLine) live.latestLineAt = now;
+  if (latest !== live.latestLine) {
+    live.previousLine = live.latestLine;
+    live.previousLineAt = live.latestLineAt;
+    live.latestLineAt = now;
+  }
   live.lines = lines;
   live.latestLine = latest;
   live.lastOutputAt = now;
   live.samples.push({ at: now, lines });
   while (live.samples.length > 1 && live.samples[1].at <= now - SAMPLE_WINDOW_MS) live.samples.shift();
   return true;
+}
+
+/** How long the newest line's changed characters fade out, then ease in: 280 ms in all. */
+export const TAIL_FADE_OUT_MS = 100;
+export const TAIL_EASE_IN_MS = 180;
+export const TAIL_CHANGE_MS = TAIL_FADE_OUT_MS + TAIL_EASE_IN_MS;
+
+/** `out` fades an old character toward the border colour; `in` eases a new one from emphasis (1) to rest (0). */
+export type TailRun = { text: string; tone: "rest" | "out" | "in"; amount: number };
+
+const easeOut = (t: number): number => 1 - (1 - Math.max(0, Math.min(1, t))) ** 3;
+
+/**
+ * The tail `sinceMs` after `latest` replaced `previous` (which came `gapMs` earlier): the characters
+ * that differ by position fade out, then ease in. A line sooner than TAIL_CHANGE_MS after the one before
+ * skips the fade-out and starts weaker, so fast output does not flash. `fadeOut: false` where the old
+ * line stays in view (the opened box).
+ */
+export function tailRuns(previous: string, latest: string, sinceMs: number, gapMs: number, fadeOut = true): TailRun[] {
+  const before = [...previous];
+  const after = [...latest];
+  const changed = (chars: string[], other: string[], at: number) => chars[at] !== other[at];
+  const quick = gapMs < TAIL_CHANGE_MS;
+  const fades = fadeOut && !quick && before.some((_, at) => changed(before, after, at));
+  const runs: TailRun[] = [];
+  const push = (text: string, tone: TailRun["tone"], amount: number) => {
+    const last = runs[runs.length - 1];
+    if (last && last.tone === tone && last.amount === amount) last.text += text;
+    else runs.push({ text, tone, amount });
+  };
+  if (fades && sinceMs < TAIL_FADE_OUT_MS) {
+    const amount = easeOut(sinceMs / TAIL_FADE_OUT_MS);
+    before.forEach((char, at) => (changed(before, after, at) ? push(char, "out", amount) : push(char, "rest", 0)));
+    return runs;
+  }
+  const into = sinceMs - (fades ? TAIL_FADE_OUT_MS : 0);
+  const peak = quick ? Math.max(0, gapMs) / TAIL_CHANGE_MS : 1;
+  const amount = into >= TAIL_EASE_IN_MS ? 0 : peak * (1 - easeOut(into / TAIL_EASE_IN_MS));
+  after.forEach((char, at) => (amount > 0 && changed(after, before, at) ? push(char, "in", amount) : push(char, "rest", 0)));
+  return runs;
 }
 
 /** Lines printed in each of the last `buckets` spans of `bucketMs`, oldest first. */
