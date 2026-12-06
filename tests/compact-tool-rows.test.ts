@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   callColumns,
   changedCharacters,
+  changedSpan,
   commandLine,
   commandSummary,
   describeCommand,
@@ -344,6 +345,24 @@ test("only the characters that changed are marked, and all of them when nothing 
   assert.equal(mark("12 tools", "13 tools"), ".^......");
   assert.equal(mark("Ran", "Ran 2"), "...^^", "characters past the old text count as changed");
   assert.equal(mark(undefined, "Ran"), "^^^");
+});
+
+test("a running row's changed text lights only what is new between the parts both texts keep", () => {
+  // Which characters light: "first+count", or "none".
+  const lit = (before: string | undefined, after: string) => {
+    const marks = changedSpan(before, after);
+    const first = marks.indexOf(true);
+    return first < 0 ? "none" : `${first}+${marks.filter(Boolean).length}`;
+  };
+  assert.equal(lit("run    2 commands · a.ts", "run    3 commands · a.ts"), "7+1", "the count");
+  assert.equal(lit("run    9 commands · a.ts", "run    10 commands · a.ts"), "7+2", "a longer count does not light what follows it");
+  assert.equal(lit("read   a.ts", "read   b.ts"), "7+1");
+  assert.equal(lit("run    2 commands · a.ts", "run    3 commands · b.md"), "7+17", "the whole stretch between the first and the last change lights");
+  assert.equal(lit("run    ls", "run    ls"), "none", "the same text lights nothing");
+  assert.equal(lit(undefined, "run"), "none", "a row seen for the first time appears; it does not light");
+  assert.equal(lit("run    3 commands · a.ts", "run    3 commands"), "none", "text that only went away lights nothing");
+  assert.equal(lit("run    2 commands · 日本", "run    2 commands · 日本語"), "22+1", "by character, not by cell");
+  assert.equal(lit("run    ls -la some/very/long/pa…", "run    2 commands · some/very/long/pa…"), "7+12", "a cut text keeps its ellipsis still");
 });
 
 test("changed text is brightest at the change and back to rest when the settle ends", () => {

@@ -241,6 +241,22 @@ export function changedCharacters(before: string | undefined, after: string): bo
   return [...after].map((character, index) => old === undefined || character !== old[index]);
 }
 
+/**
+ * Which characters of `after` are new: the stretch between the start and the end both texts share.
+ * A count that grows a digit ("9 commands" to "10 commands") lights the count, not what follows it.
+ * Without a `before` nothing lights: a new row appears instead.
+ */
+export function changedSpan(before: string | undefined, after: string): boolean[] {
+  const next = [...after];
+  if (before === undefined) return next.map(() => false);
+  const old = [...before];
+  let start = 0;
+  while (start < old.length && start < next.length && old[start] === next[start]) start++;
+  let end = 0;
+  while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+  return next.map((_, index) => index >= start && index < next.length - end);
+}
+
 export const SETTLE_STEPS = 8;
 
 /**

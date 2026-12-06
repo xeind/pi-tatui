@@ -73,6 +73,7 @@ import {
   errorSummary,
   foldMessage,
   changedCharacters,
+  changedSpan,
   formatDuration,
   formatRunningDuration,
   settleLevel,
@@ -346,6 +347,8 @@ function statText(counts: DiffCounts | undefined, theme: Theme): string {
 const STRIP_CELLS = 12;
 const SUMMARY_GAP = " · ";
 const NEW_LINE_MS = 200;
+/** How long the characters of a running line's changed text take to ease from emphasis into the sweep. */
+const TEXT_CHANGE_MS = 280;
 
 /** How many times this command has now failed in its turn, this failure included. */
 function repeatFailures(record: CallRecord): number {
@@ -697,6 +700,10 @@ class CallView implements Component {
   private targets: LineTarget[] = [];
   /** The verb and summary each group last showed while running, by its first call: what a finished line is compared with. */
   private readonly runningText = new Map<string, string>();
+  /** The width each group's running text was last cut for: a resize cuts it elsewhere, which is no change. */
+  private readonly runningWidth = new Map<string, number>();
+  /** When each running group's text last changed, and which of its characters are new. */
+  private readonly textChanges = new Map<string, { at: number; changed: boolean[] }>();
   /** When each group, by its first call, was first drawn. */
   private readonly firstDrawn = new Map<string, number>();
   private readonly id: string;
@@ -846,7 +853,16 @@ class CallView implements Component {
       // Long is judged by the calls that just finished, not the group: a quick call late in a long group lands at once.
       const longCall = landed.some((r) => (r.durationMs ?? (r.endedAt ?? 0) - (r.startedAt ?? r.endedAt ?? 0)) >= LONG_CALL_MS);
       const before = this.runningText.get(group.ids[0]);
-      if (running) this.runningText.set(group.ids[0], shown);
+      if (running) {
+        // A running line whose text changes ("2 commands" to "3 commands") lights only what is new, for TEXT_CHANGE_MS.
+        if (before !== undefined && before !== shown && this.runningWidth.get(group.ids[0]) === width) {
+          this.textChanges.set(group.ids[0], { at: now, changed: changedSpan(before, shown) });
+        }
+        this.runningText.set(group.ids[0], shown);
+        this.runningWidth.set(group.ids[0], width);
+      } else this.textChanges.delete(group.ids[0]);
+      const textChange = this.textChanges.get(group.ids[0]);
+      const lift = textChange && { changed: textChange.changed, level: settleLevel(now - textChange.at, TEXT_CHANGE_MS) };
       // A finished line lands whole: glyph, verb, summary and duration start bright and ease to their colours.
       // After a long call only what changed starts bright (the verb as one word), and the rest rises from dim.
       const quiet = finishesQuietly();
@@ -863,7 +879,7 @@ class CallView implements Component {
         : running
         ? (appear < 1
             ? theme.style(shown, { fg: blend(theme.colors.borderMuted, theme.colors.dim, appear, "srgb") })
-            : runningText(shown, Math.max(0, now - (firstAt + NEW_LINE_MS)), theme, live?.silent ?? false)) +
+            : runningText(shown, Math.max(0, now - (firstAt + NEW_LINE_MS)), theme, live?.silent ?? false, lift)) +
           (tail ? theme.fg("border", TAIL_GAP) + landingText(tail, settleLevel(now - (live?.tailAt ?? 0), SETTLE_MS), theme) : "")
         : level > 0 || sweep !== undefined
           ? settleText(

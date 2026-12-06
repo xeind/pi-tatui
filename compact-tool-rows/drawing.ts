@@ -172,9 +172,23 @@ export function loadRowSettings(): string[] {
  * The text of a row that is still running, in the drawing the settings pick. A row that has gone
  * silent always rises and falls in the warning colour: a band crossing it would read as progress.
  */
-export function runningText(text: string, now: number, theme: Theme, silent: boolean): string {
+export function runningText(text: string, now: number, theme: Theme, silent: boolean, lift?: Lift): string {
   if (rowSettings.running !== "sweep" || silent) return breathe(text, now, theme, silent);
-  // The band is painted through tui-bridge once tui has loaded; shimmer() draws the same ink until then.
+  return sweepText(text, now, theme, lift);
+}
+
+/**
+ * The characters of a running line that just changed: they start bold in the emphasis colour and
+ * ease to the sweep's ink as `level` falls from SETTLE_STEPS to 0.
+ */
+export type Lift = { changed: boolean[]; level: number };
+
+/**
+ * A line swept by a bright band, painted through tui-bridge once tui has loaded; shimmer() draws the
+ * same ink until then, and while characters that just changed are lifted.
+ */
+export function sweepText(text: string, now: number, theme: Theme, lift?: Lift): string {
+  if (lift && lift.level > 0 && lift.changed.some(Boolean)) return shimmer(text, now, theme, lift);
   const mode = tuiInkMode(theme);
   return (mode && tuiSweep(text, now, shimmerPalette(theme), mode)) ?? shimmer(text, now, theme);
 }
@@ -572,16 +586,23 @@ const shimmerColors = new WeakMap<Theme, Color[]>();
  * Plain text for a line that is still running: dim, with a bright band that sweeps across it.
  * The band's middle is bold accent; `now` (Date.now()) sets where the band is.
  */
-export function shimmer(text: string, now: number, theme: Theme): string {
+export function shimmer(text: string, now: number, theme: Theme, lift?: Lift): string {
   const colors = shimmerPalette(theme);
   const chars = [...text];
+  const lifted = (index: number) => (lift && lift.level > 0 && lift.changed[index] ? lift.level : 0);
   let out = "";
   let from = 0;
   for (let index = 1; index <= chars.length; index++) {
     const level = shimmerLevel(from, chars.length, now);
-    if (index < chars.length && shimmerLevel(index, chars.length, now) === level) continue;
+    const up = lifted(from);
+    if (index < chars.length && shimmerLevel(index, chars.length, now) === level && lifted(index) === up) continue;
     const part = chars.slice(from, index).join("");
-    out += level === 0 ? theme.fg("dim", part) : theme.style(part, { fg: colors[level], bold: level >= SHIMMER_STEPS - 1 });
+    out +=
+      up > 0
+        ? theme.style(part, { fg: blend(colors[level], emphasisColor(theme), up / SETTLE_STEPS), bold: up >= SETTLE_STEPS / 2 || level >= SHIMMER_STEPS - 1 })
+        : level === 0
+          ? theme.fg("dim", part)
+          : theme.style(part, { fg: colors[level], bold: level >= SHIMMER_STEPS - 1 });
     from = index;
   }
   return out;
