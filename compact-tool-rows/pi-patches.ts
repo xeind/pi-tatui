@@ -19,9 +19,11 @@ export type PatchFeature = (typeof FEATURES)[number];
 /** What became of a patch: in place, given back to pi's own method after a problem, or switched off by the user. */
 export type PatchState = { state: "held" | "fell back" | "off"; reason?: string };
 
-const states = new Map<PatchFeature, PatchState>();
-const waiting: string[] = [];
-let notify: ((message: string) => void) | undefined;
+/** On globalThis: pi loads each pi-tatui extension with its own copy of this module, and all share one registry. */
+type Registry = { states: Map<PatchFeature, PatchState>; waiting: string[]; notify: ((message: string) => void) | undefined };
+const REGISTRY = Symbol.for("pi-tatui.patch-registry");
+const registry: Registry = ((globalThis as Record<symbol, Registry | undefined>)[REGISTRY] ??= { states: new Map(), waiting: [], notify: undefined });
+const states = registry.states;
 
 /** Each patch's state in this pi process. */
 export function patchStates(): ReadonlyMap<PatchFeature, PatchState> {
@@ -40,8 +42,8 @@ export function patchStatusLines(tui: string): string[] {
 
 /** Where notices go: a session's ui.notify, or undefined between sessions, when they wait. */
 export function reportPatchesTo(to: ((message: string) => void) | undefined): void {
-  notify = to;
-  if (to) for (const message of waiting.splice(0)) to(message);
+  registry.notify = to;
+  if (to) for (const message of registry.waiting.splice(0)) to(message);
 }
 
 /** Give `feature` back to pi, once, with one notice. The notice goes out after the current call, never inside pi's render. */
@@ -49,9 +51,9 @@ function fallBack(feature: PatchFeature, reason: string): void {
   if (states.get(feature)?.state === "fell back") return;
   states.set(feature, { state: "fell back", reason });
   const message = `pi-tatui turned off its ${feature} (${reason}); pi ${VERSION} draws its own.`;
-  const to = notify;
+  const to = registry.notify;
   if (to) queueMicrotask(() => to(message));
-  else waiting.push(message);
+  else registry.waiting.push(message);
 }
 
 /** Why the layer is off, or undefined when it is on: PI_TATUI_SAFE=1 or "patches": false. Read at each call. */
