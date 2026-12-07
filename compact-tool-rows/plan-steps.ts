@@ -54,8 +54,8 @@ export function loadPlanSettings(): string[] {
 }
 
 /**
- * A step's line. A step seen to end done within SETTLE_MS eases from the emphasis colour to dim;
- * one seen to fail eases its cross from the emphasis colour to the error colour.
+ * A step's line. A step seen to end done or failed within SETTLE_MS eases its mark from the
+ * emphasis colour to green or red; the title takes its resting colour at once.
  */
 /** A step that has just become the active one lands this long: its title eases from bright to its own colour. */
 const STEP_START_MS = 300;
@@ -65,7 +65,7 @@ const NEXT_STEP_MIN_COLUMNS = 12;
 function stepLine(step: PlanStep, theme: Theme, settle = 0, started = 0): string {
   switch (step.status) {
     case "done":
-      return settle > 0 ? landingText(`✓ ${step.title}`, settle, theme) : theme.fg("dim", `✓ ${step.title}`);
+      return `${settledGlyph("done", theme, settle)} ${theme.fg("dim", step.title)}`;
     case "failed":
       return `${settledGlyph("failed", theme, settle)} ${theme.fg("error", step.title)}`;
     case "skipped":

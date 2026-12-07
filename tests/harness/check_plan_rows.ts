@@ -72,6 +72,7 @@ function codesAt(line: string, text: string): string {
 }
 const plain = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "");
 const DIM = codesAt(theme.fg("dim", "x"), "x");
+const SUCCESS = codesAt(theme.fg("success", "x"), "x");
 
 let failures = 0;
 function check(name: string, ok: boolean, detail: string): void {
@@ -122,6 +123,30 @@ function check(name: string, ok: boolean, detail: string): void {
   }
   await plan.plan(list("ddi"));
   check("no next step on the last one", !plain(plan.draw(80)[0] ?? "").includes("next"), JSON.stringify(plain(plan.draw(80)[0] ?? "")));
+  plan.stop();
+}
+
+// Case: a step that finishes eases only its check mark to green; its title is dim at once (step-check-settle).
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.command("plan");
+  await plan.plan(list("ipp"));
+  clock += 5_000;
+  await plan.plan(list("dip"));
+  const finishedAt = clock;
+  for (const after of [20, 250, 700]) {
+    clock = finishedAt + after;
+    const row = plan.draw(80)[0] ?? "";
+    if (print) console.log(`${after} ms: ${plain(row)}`);
+    check(`finished step's title is dim at ${after} ms`, codesAt(row, "Read the brief") === DIM, `${codesAt(row, "Read the brief")} not ${DIM}`);
+  }
+  // Nightingale's green is a palette code, which cannot blend: the mark lands as the bright full cell, then turns green.
+  clock = finishedAt + 20;
+  const landing = codesAt(plan.draw(80)[0] ?? "", "⣿");
+  check("check mark lands bright at 20 ms", landing !== "absent" && landing !== SUCCESS && landing !== DIM, landing);
+  clock = finishedAt + 700;
+  check("check mark rests green after the settle", codesAt(plan.draw(80)[0] ?? "", "✓") === SUCCESS, `${codesAt(plan.draw(80)[0] ?? "", "✓")} not ${SUCCESS}`);
   plan.stop();
 }
 
