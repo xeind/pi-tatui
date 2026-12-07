@@ -38,11 +38,12 @@ const FOLD_WIDGET = "rare-states-fold";
 const COMPACTION_ORIGINAL = Symbol.for("rare-states:compaction-render");
 /** Pi's own mouse handler of a compaction message, kept the same way. */
 const COMPACTION_MOUSE_ORIGINAL = Symbol.for("rare-states:compaction-mouse");
-const NOTICE_SETTLE_MS = 300;
+const NOTICE_SETTLE_MS = 280;
 /** The transcript entries of a model or thinking switch and of a move in the session tree, drawn by entry
  *  renderers and never sent to the model. */
 const MODEL_ENTRY = "rare-states:model";
 const BRANCH_ENTRY = "rare-states:branch";
+const FAILED_ENTRY = "rare-states:compaction-failed";
 /** /model fires thinking_level_select, then model_select; one switch waits this long to become one entry. */
 const SWITCH_SETTLE_MS = 50;
 
@@ -50,8 +51,7 @@ type RareState =
   | { kind: "none" }
   | { kind: "retry"; status: number; attempt: number; maxRetries: number | undefined; retryAt: number | undefined; since: number }
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
-  | { kind: "turn-retry"; since: number }
-  | { kind: "compaction-failed"; detail: string; since: number };
+  | { kind: "turn-retry"; since: number };
 
 let rareSettings: RareSettings = { ...DEFAULT_RARE_SETTINGS };
 
@@ -75,7 +75,13 @@ function readMaxRetries(): number | undefined {
 }
 
 /** A marker rule; its label is revealed by a braille edge for WIPE_DURATION_MS after `sinceMs`, then still. */
-function markerLine(kind: "model" | "branch", label: string, sinceMs: number, width: number, theme: Theme): string {
+function markerLine(kind: "model" | "branch" | "failed", label: string, sinceMs: number, width: number, theme: Theme): string {
+  if (kind === "failed") {
+    const glow = settleLevel(sinceMs, NOTICE_SETTLE_MS) / SETTLE_STEPS;
+    const markCol = glow > 0 ? blend(theme.colors.error, emphasisColor(theme), glow) : theme.colors.error;
+    const head = `${theme.style("✗", { fg: markCol, bold: true })} ${theme.style("Compaction failed", { fg: theme.colors.error, bold: true })}`;
+    return truncateToWidth(` ${head} ${theme.fg("dim", `· ${label} · history kept`)}`, width, "…");
+  }
   const branch = kind === "branch";
   const rule = dividerRule(label, Math.max(20, width - 2), branch ? "├───" : "────");
   const base = branch ? theme.colors.accent : theme.colors.dim;
@@ -220,17 +226,6 @@ export default function (pi: ExtensionAPI) {
       ];
     }
 
-    if (state.kind === "compaction-failed") {
-      const markCol = glow > 0 ? blend(theme.colors.error, emphasisColor(theme), glow) : theme.colors.error;
-      return [
-        truncateToWidth(
-          ` ${theme.style("✗", { fg: markCol, bold: true })} ${theme.style("Compaction failed", { fg: theme.colors.error, bold: true })} ${theme.fg("dim", `· ${state.detail} · history kept`)}`,
-          width,
-          "…",
-        ),
-      ];
-    }
-
 
     return [];
   };
@@ -256,11 +251,9 @@ export default function (pi: ExtensionAPI) {
       stopFrames(owner);
       return;
     }
-    const animMs = state.kind === "compaction-failed" ? NOTICE_SETTLE_MS + FRAME_MS : Infinity;
-    runFrames(owner, (now) => {
+    runFrames(owner, () => {
       requestRender?.();
-      if (state.kind === "none") return false;
-      return now - state.since <= animMs;
+      return state.kind !== "none";
     });
   };
 
@@ -273,7 +266,7 @@ export default function (pi: ExtensionAPI) {
   // so an entry from a reopened session is drawn still.
   const markerOwner = {};
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
-  for (const [customType, kind] of [[MODEL_ENTRY, "model"], [BRANCH_ENTRY, "branch"]] as const) {
+  for (const [customType, kind] of [[MODEL_ENTRY, "model"], [BRANCH_ENTRY, "branch"], [FAILED_ENTRY, "failed"]] as const) {
     pi.registerEntryRenderer<{ label: string }>(customType, (entry, _options, theme) => ({
       render: (width) => [markerLine(kind, entry.data?.label ?? "", Date.now() - Date.parse(entry.timestamp), width, rowTheme(theme))],
       invalidate() {},
@@ -333,11 +326,6 @@ export default function (pi: ExtensionAPI) {
     ui = undefined;
     requestRender = undefined;
   });
-  pi.on("input", () => {
-    if (state.kind === "compaction-failed") {
-      setState(activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" });
-    }
-  });
   pi.on("after_provider_response", (event) => {
     const res = event as { status?: number; headers?: Record<string, string> };
     const status = res.status ?? 0;
@@ -390,7 +378,8 @@ export default function (pi: ExtensionAPI) {
     activeCompaction = undefined;
     const info = event as { errorMessage?: string; aborted?: boolean; reason?: string };
     const detail = info.aborted ? "aborted" : info.errorMessage?.trim() || info.reason || "error";
-    setState({ kind: "compaction-failed", detail, since: Date.now() });
+    setState({ kind: "none" });
+    addMarker(FAILED_ENTRY, detail);
   });
   pi.on("model_select", (event) => {
     const model = (event as { model?: { id?: string } }).model?.id ?? "";

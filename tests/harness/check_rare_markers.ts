@@ -4,6 +4,8 @@
 //     entry, labelled "<model> · <thinking>". Choosing the current model again makes none.
 //   - branch-fork-marker: a /tree move (session_tree) makes one entry, "├─── branched from turn <n> ·
 //     <k> earlier messages hidden", counted from the session tree. A move to the same leaf makes none.
+//   - compaction-failed-row: session_compact_failed makes one entry, "✗ Compaction failed · <error or
+//     aborted> · history kept", and the compacting row above the editor goes.
 //   - Every marker lands in under 300 ms and is byte-identical from then on; an entry from a reopened
 //     session is still on its first frame. No line is wider than 40, 80 or 120 columns. Nothing is
 //     drawn above the editor for it.
@@ -115,6 +117,18 @@ checkMarker(branches[0], /├─── branched from turn 4 · 2 earlier message
 fire("session_tree", { newLeafId: "a4", oldLeafId: "a4" });
 await settle();
 assert.equal(entries.filter((e) => e.customType === "rare-states:branch").length, 1, "no move, no entry");
+
+// compaction-failed-row: the compacting row goes, and the failure stays in the transcript.
+fire("session_before_compact", { reason: "threshold", preparation: { tokensBefore: 120_000 } });
+fire("session_compact_failed", { reason: "threshold", errorMessage: " provider timeout " });
+await settle();
+let failures = entries.filter((e) => e.customType === "rare-states:compaction-failed");
+assert.equal(failures.length, 1, `a failed compaction makes one transcript entry (made ${failures.length})`);
+assert.deepEqual(aboveEditor(), [], "a failed compaction leaves nothing above the editor");
+checkMarker(failures[0], /✗ Compaction failed · provider timeout · history kept/, "the compaction failure");
+fire("session_compact_failed", { reason: "manual", aborted: true });
+failures = entries.filter((e) => e.customType === "rare-states:compaction-failed");
+assert.match(plain(draw(failures[1], 2_000, 80)[0]), /✗ Compaction failed · aborted · history kept/);
 
 // Frame cost of a landing divider at 120 columns.
 const costs: number[] = [];
