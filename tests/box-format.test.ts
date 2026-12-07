@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { edgeCell, footerParts, shownSlice, thumbRows } from "../compact-tool-rows/box-format.ts";
+import { boxStatus, edgeCell, exitCodeOf, footerParts, shownSlice, thumbRows } from "../compact-tool-rows/box-format.ts";
 
 test("the streaming edge is a run of dots that travels down the rows and comes round again", () => {
   const edge = (now: number, rows = 3) => Array.from({ length: rows }, (_, row) => edgeCell(row, rows, now).glyph).join("");
@@ -41,4 +41,26 @@ test("a streaming box shows the end of its body, a finished one the start", () =
   assert.deepEqual(shownSlice(40, 14, true, false), { top: 26, count: 14 });
   assert.deepEqual(shownSlice(40, 14, false, false), { top: 0, count: 14 });
   assert.deepEqual(shownSlice(40, 14, true, true), { top: 0, count: 40 });
+});
+
+test("the bottom border says the call is running, with a clock that changes once a second", () => {
+  assert.deepEqual(boxStatus("running", false, true, undefined, 0), { text: "running 0:00", kind: "running" });
+  assert.deepEqual(boxStatus("running", false, true, undefined, 12_900), { text: "running 0:12", kind: "running" });
+  assert.deepEqual(boxStatus("running", false, false, undefined, 61_000), { text: "running 1:01", kind: "running" });
+  assert.equal(boxStatus("running", false, true, undefined, undefined).text, "running", "a call with no start time shows no clock");
+});
+
+test("then how it ended and how long it took", () => {
+  assert.deepEqual(boxStatus("done", false, true, undefined, 4_200), { text: "exit 0 · 4.2s", kind: "passed" });
+  assert.deepEqual(boxStatus("failed", false, true, 2, 1_100), { text: "exit 2 · 1.1s", kind: "failed" });
+  assert.deepEqual(boxStatus("failed", false, true, undefined, 1_100), { text: "failed · 1.1s", kind: "failed" }, "a command that printed no exit code");
+  assert.deepEqual(boxStatus("done", false, false, undefined, 300), { text: "done · 300ms", kind: "passed" }, "a tool that is not a command has no exit code");
+  assert.deepEqual(boxStatus("failed", false, false, undefined, 300), { text: "failed · 300ms", kind: "failed" });
+  assert.deepEqual(boxStatus("failed", true, true, 130, 3_000), { text: "stopped · 3.0s", kind: "stopped" }, "a call the reader stopped did not fail");
+  assert.equal(boxStatus("done", false, true, undefined, undefined).text, "exit 0", "no duration, no time");
+});
+
+test("a command's exit code is read from the line pi ends its output with", () => {
+  assert.equal(exitCodeOf("FAIL src/a.test.ts\n\nCommand exited with code 2"), 2);
+  assert.equal(exitCodeOf("all good"), undefined);
 });

@@ -134,8 +134,8 @@ const bodyRows = () => show().filter((l) => l.includes("│")).length;
 assert.equal(bodyRows(), 14, "the panel opens at once, at its size");
 lines = show();
 console.log(lines.join("\n"));
-assert.match(lines.join("\n"), /╭─ bash · done/);
-assert.match(lines.join("\n"), /14\/44 \u{F054F}/u);
+assert.match(lines.join("\n"), /╭─ bash ─/, "the title names the tool");
+assert.match(lines.join("\n"), /╰─ exit 0 · .* · 14\/44 \u{F054F}/u, "the bottom border says how it ended, then the note");
 
 // The wheel is never taken, so the transcript always scrolls. A click on the panel shows every line.
 const panelY = show().findIndex((l) => l.includes("│"));
@@ -152,7 +152,8 @@ mouse("click", lineOf("read  "));
 await new Promise((resolve) => setTimeout(resolve, 950));
 lines = show();
 assert.equal(lines.filter((l) => l.includes("╭─")).length, 1, "one panel per run");
-assert.match(lines.join("\n"), /╭─ read · done/);
+assert.match(lines.join("\n"), /╭─ read ─/);
+assert.match(lines.join("\n"), /╰─ done/);
 assert.match(lines.join("\n"), /│ File \/tmp\/notes.txt +│/, "read input shows as a labelled line");
 assert.doesNotMatch(lines.join("\n"), /"path"/, "no raw JSON input");
 

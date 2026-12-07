@@ -1,4 +1,5 @@
 // What a detail box shows on its borders: pure decisions, drawn by drawing.ts.
+import { type CallStatus, formatDuration } from "./format.ts";
 
 /** The left-column dots of a braille cell, top to bottom. */
 const LEFT_DOTS = [0x01, 0x02, 0x04, 0x40];
@@ -54,6 +55,31 @@ export function footerParts(counts: { passed: number; failed: number } | undefin
   if (lines !== undefined && lines > 0 && !/\blines\b|\d\/\d/.test(note)) parts.push({ text: `${lines} line${lines === 1 ? "" : "s"}`, kind: "plain" });
   if (note) parts.push({ text: note, kind: "plain" });
   return parts;
+}
+
+/** How a call stands, first on its box's bottom border: "running 0:12", then "exit 0 · 4.2s". */
+export function boxStatus(
+  status: CallStatus,
+  interrupted: boolean,
+  command: boolean,
+  exitCode: number | undefined,
+  elapsedMs: number | undefined,
+): { text: string; kind: "running" | "passed" | "failed" | "stopped" } {
+  if (status === "running") {
+    if (elapsedMs === undefined) return { text: "running", kind: "running" };
+    const seconds = Math.floor(elapsedMs / 1000);
+    return { text: `running ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`, kind: "running" };
+  }
+  const time = elapsedMs === undefined ? "" : ` · ${formatDuration(elapsedMs)}`;
+  if (interrupted) return { text: `stopped${time}`, kind: "stopped" };
+  if (status === "done") return { text: `${command ? "exit 0" : "done"}${time}`, kind: "passed" };
+  return { text: `${command && exitCode !== undefined ? `exit ${exitCode}` : "failed"}${time}`, kind: "failed" };
+}
+
+/** The exit code pi's bash tool ends a failed command's output with. */
+export function exitCodeOf(output: string): number | undefined {
+  const code = /exited with code (\d+)/.exec(output)?.[1];
+  return code === undefined ? undefined : Number(code);
 }
 
 /** The rows a box shows of a body: the end while the call streams, so the newest line is in view; the start otherwise. */

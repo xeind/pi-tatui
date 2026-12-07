@@ -54,7 +54,7 @@ import {
   expandTabs,
   type Segment,
 } from "./drawing.ts";
-import { footerParts, shownSlice } from "./box-format.ts";
+import { boxStatus, exitCodeOf, footerParts, shownSlice } from "./box-format.ts";
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
 import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
@@ -607,9 +607,9 @@ function cachedDetailLines(record: CallRecord, width: number, theme: Theme): Det
 
 const ANSI_STYLE = /\x1b\[[0-9;:]*m/g;
 
-/** The top border's text: it sweeps while the call runs, and an edit's counts land bright when it ends. */
+/** The top border's text: it sweeps while the call runs, and an edit's counts land bright when it ends. How the call stands is on the bottom border. */
 function boxTitle(record: CallRecord, theme: Theme, now: number): string {
-  const base = `${record.toolName} · ${record.status}${record.durationMs !== undefined ? ` · ${formatDuration(record.durationMs)}` : ""}`;
+  const base = record.toolName;
   if (record.status === "running") return shimmer(base, now, theme);
   const diff = (record.result?.details as { diff?: unknown } | undefined)?.diff;
   if (record.toolName !== "edit" || typeof diff !== "string") return base;
@@ -621,17 +621,25 @@ function boxTitle(record: CallRecord, theme: Theme, now: number): string {
   return `${theme.fg("border", `${base} · ${file ? `${file} · ` : ""}`)}${landed("toolDiffAdded", `+${counts.added}`)} ${landed("toolDiffRemoved", `−${counts.removed}`)}`;
 }
 
-/** The bottom border's text: a test run's counts, how much the command printed, then the box's own note. */
+/** The bottom border's text: how the call stands, a test run's counts, how much the command printed, then the box's own note. */
 function boxNote(record: CallRecord, note: string, theme: Theme, now: number): string {
-  if (record.toolName !== "bash") return note;
+  const command = record.toolName === "bash";
+  const ran = record.status === "running" ? (record.startedAt === undefined ? undefined : now - record.startedAt) : (record.durationMs ?? (record.endedAt !== undefined && record.startedAt !== undefined ? record.endedAt - record.startedAt : undefined));
+  const exitCode = command && record.status === "failed" ? exitCodeOf(outputText(record.result)) : undefined;
+  const status = boxStatus(record.status, record.interrupted, command, exitCode, ran);
+  // The ending lands bright with the row's finish settle, then rests in its colour.
+  const landing = record.settleUntil > now ? settleLevel(now - (record.settleUntil - SETTLE_MS), SETTLE_MS) / SETTLE_STEPS : 0;
+  const ink = { running: theme.colors.border, passed: theme.colors.success, failed: theme.colors.error, stopped: theme.colors.dim }[status.kind];
+  const head = theme.style(status.text, { fg: landing > 0 ? blend(ink, emphasisColor(theme), landing, "srgb") : ink });
+  if (!command) return note ? head + theme.fg("border", " · ") + theme.fg("border", note) : head;
   const counts = isTestCommand(String(record.args.command ?? "")) ? cachedTestCounts(record.result) : undefined;
   // The first failure lands bright once, where it stays. A call restored already failed does not flash.
   if (counts?.failed && record.firstFailureAt === undefined) record.firstFailureAt = record.status === "running" ? now : 0;
   const level = record.firstFailureAt ? settleLevel(now - record.firstFailureAt, SETTLE_MS) : 0;
   const parts = footerParts(counts, record.live.lines, note);
-  return parts
+  return head + parts
     .map((part, index) => {
-      const gap = index === 0 ? "" : part.kind === "plain" ? theme.fg("border", " · ") : "  ";
+      const gap = index > 0 && part.kind !== "plain" ? "  " : theme.fg("border", " · ");
       if (part.kind === "passed") return gap + theme.fg("success", part.text);
       if (part.kind === "failed") return gap + theme.style(part.text, { fg: blend(theme.colors.error, emphasisColor(theme), level / SETTLE_STEPS, "srgb"), bold: true });
       return gap + theme.fg("border", part.text);
