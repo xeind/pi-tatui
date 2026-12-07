@@ -5,22 +5,88 @@
 //
 // A pi update can change those internals in ways no check catches, so the whole layer can be turned
 // off while the core keeps working: PI_TATUI_SAFE=1, or "patches": false in compact-tool-rows.json.
+// Each patch also guards itself. It is not installed when pi lacks the method or a member it reads,
+// and a wrapper that throws hands that call and every later one to pi's own method. Either way the
+// user gets one notice. A throw inside pi's render would otherwise end pi.
 import { existsSync, readFileSync } from "node:fs";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
 
 /** The features that patch pi, one name each. */
 export type PatchFeature = "prompt bar" | "queued messages" | "compaction line" | "thinking line" | "fullscreen hover" | "code panel" | "code copy";
 
-/** Whether the patch layer may change pi: off with PI_TATUI_SAFE=1 or "patches": false. Read at each call. */
-export function patchesAllowed(): boolean {
-  if (process.env.PI_TATUI_SAFE === "1") return false;
+/** What became of a patch: in place, given back to pi's own method after a problem, or switched off by the user. */
+export type PatchState = { state: "held" | "fell back" | "off"; reason?: string };
+
+const states = new Map<PatchFeature, PatchState>();
+const waiting: string[] = [];
+let notify: ((message: string) => void) | undefined;
+
+/** Each patch's state in this pi process. */
+export function patchStates(): ReadonlyMap<PatchFeature, PatchState> {
+  return states;
+}
+
+/** Where notices go: a session's ui.notify, or undefined between sessions, when they wait. */
+export function reportPatchesTo(to: ((message: string) => void) | undefined): void {
+  notify = to;
+  if (to) for (const message of waiting.splice(0)) to(message);
+}
+
+/** Give `feature` back to pi, once, with one notice. The notice goes out after the current call, never inside pi's render. */
+function fallBack(feature: PatchFeature, reason: string): void {
+  if (states.get(feature)?.state === "fell back") return;
+  states.set(feature, { state: "fell back", reason });
+  const message = `pi-tatui turned off its ${feature} (${reason}); pi ${VERSION} draws its own.`;
+  const to = notify;
+  if (to) queueMicrotask(() => to(message));
+  else waiting.push(message);
+}
+
+/** Why the layer is off, or undefined when it is on: PI_TATUI_SAFE=1 or "patches": false. Read at each call. */
+function layerOff(): string | undefined {
+  if (process.env.PI_TATUI_SAFE === "1") return "PI_TATUI_SAFE=1";
   const path = `${getAgentDir()}/compact-tool-rows.json`;
-  if (!existsSync(path)) return true;
+  if (!existsSync(path)) return undefined;
   try {
-    return (JSON.parse(readFileSync(path, "utf8")) as { patches?: unknown } | null)?.patches !== false;
+    return (JSON.parse(readFileSync(path, "utf8")) as { patches?: unknown } | null)?.patches === false ? `"patches": false` : undefined;
   } catch {
     // The settings file's own readers report what is wrong with it; the patches stay on.
-    return true;
+    return undefined;
+  }
+}
+
+/** Whether the patch layer may change pi. */
+export function patchesAllowed(): boolean {
+  return layerOff() === undefined;
+}
+
+/**
+ * Whether `feature` may patch `target[method]`, which reads the members in `needs` too: the layer is
+ * on and pi has them all. Records the patch as held, off, or fallen back with one notice.
+ */
+export function mayPatch(feature: PatchFeature, target: object | undefined, method: string, needs: readonly string[] = []): boolean {
+  const off = layerOff();
+  if (off) {
+    states.set(feature, { state: "off", reason: off });
+    return false;
+  }
+  const owner = target?.constructor?.name || "the class it patches";
+  const missing = target ? [method, ...needs].find((name) => typeof Reflect.get(target, name) !== "function") : method;
+  if (missing) {
+    fallBack(feature, target ? `pi has no ${owner}.${missing}` : `pi no longer exports ${owner}`);
+    return false;
+  }
+  states.set(feature, { state: "held" });
+  return true;
+}
+
+/** Run a patch's own code, unless the patch fell back; a throw makes it fall back. */
+export function guardedCall(feature: PatchFeature, run: () => void): void {
+  if (states.get(feature)?.state !== "held") return;
+  try {
+    run();
+  } catch (error) {
+    fallBack(feature, `it threw: ${(error as Error).message}`);
   }
 }
 
@@ -28,24 +94,34 @@ export function patchesAllowed(): boolean {
 export type Patched<T> = { original: T; wrapper: T; restore(): void };
 
 /**
- * Replace `target[method]` with `wrap(original)`. Pi's own method is kept on the target under `key`, so
- * a reloaded extension wraps pi's method again rather than an earlier wrapper. `restore()` puts pi's
- * back unless a newer instance has wrapped it since. Undefined, with nothing changed, when the layer
- * is off or the target has no such method.
+ * Replace `target[method]` with `wrap(original)`, guarded. Pi's own method is kept on the target
+ * under `key`, so a reloaded extension wraps pi's method again rather than an earlier wrapper.
+ * `restore()` puts pi's back unless a newer instance has wrapped it since. Undefined, with nothing
+ * changed, when mayPatch() says no. A wrapper that throws is never taken off the prototype: another
+ * extension may have wrapped it in turn. It calls pi's method instead, from that call on.
  */
 export function patchMethod<T extends (...args: never[]) => unknown>(
-  _feature: PatchFeature,
+  feature: PatchFeature,
   target: object | undefined,
   method: string,
   key: symbol,
   wrap: (original: T) => T,
+  needs: readonly string[] = [],
 ): Patched<T> | undefined {
-  if (!target || !patchesAllowed()) return undefined;
+  if (!mayPatch(feature, target, method, needs) || !target) return undefined;
   const slots = target as Record<PropertyKey, unknown>;
-  const original = (slots[key] ?? slots[method]) as T | undefined;
-  if (typeof original !== "function") return undefined;
+  const original = (slots[key] ?? slots[method]) as T;
   slots[key] = original;
-  const wrapper = wrap(original);
+  const own = wrap(original);
+  const wrapper = function (this: unknown, ...args: Parameters<T>) {
+    if (states.get(feature)?.state !== "held") return original.apply(this, args);
+    try {
+      return own.apply(this, args);
+    } catch (error) {
+      fallBack(feature, `${method} threw: ${(error as Error).message}`);
+      return original.apply(this, args);
+    }
+  } as T;
   slots[method] = wrapper;
   return {
     original,

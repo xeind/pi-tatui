@@ -10,7 +10,7 @@ import { type Run, tuiRuns } from "../tui-bridge/settle-line.ts";
 export type { Run };
 import { tuiSweep } from "../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
-import { patchesAllowed } from "./pi-patches.ts";
+import { guardedCall, mayPatch } from "./pi-patches.ts";
 import type { Role, Span } from "./command-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
 import {
@@ -731,11 +731,11 @@ function watchFullscreenInput(onInput: (data: string) => void): () => void {
   // A patch of pi's internals: off with the patch layer (pi-patches.ts), or when pi has no such method.
   // handleTerminalInput is private to TuiAltScreen, so it is read and written by name.
   const proto: object | undefined = TuiAltScreen?.prototype;
-  const original: unknown = proto && Reflect.get(proto, "handleTerminalInput");
-  if (!proto || typeof original !== "function" || !patchesAllowed()) return () => {};
+  if (!proto || !mayPatch("fullscreen hover", proto, "handleTerminalInput")) return () => {};
   if (!Object.hasOwn(proto, FULLSCREEN_INPUT_HOOK)) {
+    const original = Reflect.get(proto, "handleTerminalInput") as (this: object, data: string) => unknown;
     Reflect.set(proto, "handleTerminalInput", function (this: object, data: string) {
-      (Reflect.get(proto, FULLSCREEN_INPUT_HOOK) as InputHook)?.(data);
+      guardedCall("fullscreen hover", () => (Reflect.get(proto, FULLSCREEN_INPUT_HOOK) as InputHook)?.(data));
       return original.call(this, data);
     });
   }

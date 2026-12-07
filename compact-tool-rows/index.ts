@@ -62,6 +62,7 @@ import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
+import { reportPatchesTo } from "./pi-patches.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
 import {
   COMPACT_TOOLS,
@@ -1171,6 +1172,8 @@ export default function (pi: ExtensionAPI) {
   let stopWatchingPointer: (() => void) | undefined;
   let stopWatchingKeys: (() => void) | undefined;
   pi.on("session_start", (_event, ctx) => {
+    // A patch of pi's internals that fell back says so once, in this session's notices.
+    reportPatchesTo(ctx.hasUI ? (message) => ctx.ui.notify(message, "warning") : undefined);
     stopWatchingPointer?.();
     stopWatchingPointer = ctx.hasUI ? watchPointer(ctx.ui) : undefined;
     stopWatchingKeys?.();
@@ -1187,6 +1190,7 @@ export default function (pi: ExtensionAPI) {
     }
   });
   pi.on("session_shutdown", () => {
+    reportPatchesTo(undefined);
     stopWatchingPointer?.();
     stopWatchingKeys?.();
     stopFrames(rowsClock);

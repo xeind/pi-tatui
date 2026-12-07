@@ -106,7 +106,10 @@ export function registerCodePanel(pi: ExtensionAPI): void {
   };
   const panel = patchMethod<RenderToken>("code panel", Markdown?.prototype, "renderToken", ORIGINAL, wrapper);
 
-  const copy = patchMethod<SelectionText>("code copy", TuiAltScreen?.prototype, "getActiveSelectionText", ORIGINAL_COPY, withoutPads);
+  const copy = patchMethod<SelectionText>("code copy", TuiAltScreen?.prototype, "getActiveSelectionText", ORIGINAL_COPY, withoutPads, [
+    "getSelectionBounds",
+    "getSelectionSourceLine",
+  ]);
 
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
