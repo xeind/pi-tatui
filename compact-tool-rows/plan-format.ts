@@ -193,8 +193,14 @@ export function progressCells(steps: PlanStep[], kind: PlanSettings["progress"],
   });
 }
 
-/** What has been seen of one step: its status, and when it was last seen to change (undefined when not seen). */
-export type StepMark = { title: string; status: StepStatus; since: number | undefined };
+/** What has been seen of one step: its status, and when it was last seen to change and to start. */
+export type StepMark = { title: string; status: StepStatus; since: number | undefined; started: number | undefined };
+
+/** How long a step seen to start and then end done or failed ran; undefined otherwise. */
+export function stepDuration(mark: StepMark | undefined): number | undefined {
+  if (!mark || (mark.status !== "done" && mark.status !== "failed")) return undefined;
+  return mark.started !== undefined && mark.since !== undefined ? mark.since - mark.started : undefined;
+}
 
 /**
  * Take a new plan, one mark per step in plan order. A step is matched to the earlier plan by its
@@ -215,9 +221,13 @@ export function trackSteps(previous: StepMark[], steps: PlanStep[], now: number,
   const seen = new Map<string, number>();
   return steps.map(({ title, status }) => {
     const old = before.get(key(title, seen));
-    if (baseline) return { title, status, since: undefined };
-    if (old) return { title, status, since: old.status === status ? old.since : now };
-    return { title, status, since: status === "in_progress" ? now : undefined };
+    if (baseline) return { title, status, since: undefined, started: undefined };
+    if (old) {
+      if (old.status === status) return old;
+      return { title, status, since: now, started: status === "in_progress" ? now : old.started };
+    }
+    const since = status === "in_progress" ? now : undefined;
+    return { title, status, since, started: since };
   });
 }
 

@@ -30,6 +30,7 @@ import {
   earlierText,
   progressCells,
   progressText,
+  stepDuration,
   trackSteps,
   type PlanRow,
   type PlanSettings,
@@ -141,6 +142,9 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     // Only a start that was seen lands; a plan restored with a step already active stays still.
     const started = step.status === "in_progress" && since !== undefined ? settleLevel(now - since, STEP_START_MS) : 0;
     const line = `   ${stepLine(step, theme, settleOf(row.index, now), started)}`;
+    // A step seen to start and finish keeps how long it ran.
+    const ran = stepDuration(marks[row.index]);
+    if (ran !== undefined) return atRightEdge(line, theme.fg("dim", formatDuration(ran)), width);
     // The active step's timer runs only while the agent works on it, and only from a start that was seen.
     if (step.status !== "in_progress" || !agentRunning || since === undefined) return line;
     const elapsed = now - since;

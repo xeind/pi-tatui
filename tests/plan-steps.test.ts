@@ -17,6 +17,7 @@ import {
   planRows,
   progressCells,
   progressText,
+  stepDuration,
   trackSteps,
   type PlanStep,
 } from "../compact-tool-rows/plan-format.ts";
@@ -172,6 +173,21 @@ test("steps are matched by title and repeat, so a reworded or repeated step is t
   assert.deepEqual(second.map((mark) => mark.since), [undefined, 7]);
   const reworded = trackSteps(second, [{ title: "run all tests", status: "in_progress" }], 9, false);
   assert.deepEqual(reworded.map((mark) => mark.since), [9]);
+});
+
+test("a step seen to start and finish keeps how long it ran; one never seen to start has no duration", () => {
+  const started = trackSteps([], steps("ip"), 0, false);
+  const finished = trackSteps(started, steps("di"), 12_000, false);
+  assert.equal(stepDuration(finished[0]), 12_000);
+  assert.equal(stepDuration(finished[1]), undefined);
+  // Still the same duration once later steps change.
+  assert.equal(stepDuration(trackSteps(finished, steps("dd"), 20_000, false)[0]), 12_000);
+  const failed = trackSteps(started, steps("fi"), 3_000, false);
+  assert.equal(stepDuration(failed[0]), 3_000);
+  // A restored plan has no start to measure from.
+  assert.equal(stepDuration(trackSteps(trackSteps([], steps("ip"), 0, true), steps("di"), 12_000, false)[0]), undefined);
+  // A skipped step did not run.
+  assert.equal(stepDuration(trackSteps(started, steps("si"), 5_000, false)[0]), undefined);
 });
 
 test("frames run while the agent works or a finished step settles, then stop", () => {

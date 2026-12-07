@@ -1,0 +1,125 @@
+// The plan checklist above the editor, drawn by plan-steps.ts on a fake pi and a fake clock. Each case
+// drives update_plan calls and checks the rendered rows; any failed case exits 1. Last, it times the
+// list's render while a step runs and fails if the 95th percentile reaches 8 ms.
+// Run, from this folder: node --import ./register.mjs check_plan_rows.ts [--print]
+import { homedir } from "node:os";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { registerPlanSteps } from "../../compact-tool-rows/plan-steps.ts";
+import type { PlanStep } from "../../compact-tool-rows/plan-format.ts";
+
+const { initTheme, theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+initTheme("nightingale");
+let clock = 5_000_000;
+Date.now = () => clock;
+const print = process.argv.includes("--print");
+
+type Widget = { render(width: number): string[] };
+type Handler = (event: unknown, ctx: unknown) => void;
+
+/** A fresh plan checklist on a fake pi: send it events, call update_plan, run /plan, draw it. */
+function start() {
+  const handlers = new Map<string, Handler[]>();
+  const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+  let tool: { execute(id: string, params: unknown): Promise<unknown> } | undefined;
+  let widget: Widget | undefined;
+  const ui = {
+    setWidget: (_key: string, factory: ((tui: unknown, theme: unknown) => Widget) | undefined) => {
+      widget = factory?.({ requestRender: () => {}, terminal: { rows: 40 } }, theme);
+    },
+    notify: () => {},
+  };
+  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+  registerPlanSteps({
+    on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
+    registerCommand: (name: string, spec: never) => commands.set(name, spec),
+    registerTool: (spec: never) => (tool = spec),
+  } as never);
+  const send = (name: string, event: unknown = {}) => handlers.get(name)?.forEach((handler) => handler(event, ctx));
+  send("session_start");
+  return {
+    send,
+    plan: (steps: PlanStep[]) => tool?.execute("plan", { steps }),
+    command: (name: string) => commands.get(name)?.handler("", ctx),
+    draw: (width: number) => widget?.render(width) ?? [],
+    stop: () => send("session_shutdown"),
+  };
+}
+
+const list = (statuses: string): PlanStep[] =>
+  [...statuses].map((letter, index) => ({
+    title: ["Read the brief", "Write the failing test", "Change the code", "Run the checks"][index] ?? `Step ${index + 1}`,
+    status: ({ d: "done", i: "in_progress", p: "pending", f: "failed", s: "skipped" } as const)[letter as "d"],
+  }));
+
+/** The text colour and faint in force at the last `text` of a line; "absent" when the line lacks it. */
+function codesAt(line: string, text: string): string {
+  if (!line.includes(text)) return "absent";
+  let fg = "default";
+  let faint = false;
+  for (const [, code] of line.slice(0, line.lastIndexOf(text)).matchAll(/\x1b\[([0-9;]*)m/g)) {
+    const params = code.split(";");
+    for (let i = 0; i < params.length; i++) {
+      if (params[i] === "38") {
+        fg = params.slice(i, i + (params[i + 1] === "2" ? 5 : 3)).join(";");
+        i += params[i + 1] === "2" ? 4 : 2;
+      } else if (params[i] === "48") i += params[i + 1] === "2" ? 4 : 2;
+      else if (params[i] === "39" || params[i] === "0") fg = "default";
+      else if (params[i] === "2") faint = true;
+      else if (params[i] === "22") faint = false;
+    }
+  }
+  return `${fg}${faint ? " faint" : ""}`;
+}
+const plain = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "");
+const DIM = codesAt(theme.fg("dim", "x"), "x");
+
+let failures = 0;
+function check(name: string, ok: boolean, detail: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ` · ${detail}`}`);
+  if (!ok) failures++;
+}
+
+// Case: a finished step keeps how long it ran, dim, at the right edge (active-step-timer).
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.command("plan");
+  await plan.plan(list("ipp"));
+  clock += 12_000;
+  await plan.plan(list("dip"));
+  clock += 2_000;
+  for (const width of [80, 40]) {
+    const rows = plan.draw(width);
+    if (print) rows.forEach((row) => console.log(`${width}: ${plain(row)}`));
+    const done = rows[0] ?? "";
+    check(`finished step shows 12s at the right edge (${width} cols)`, plain(done).endsWith(" 12s") && visibleWidth(done) === width, JSON.stringify(plain(done)));
+    check(`finished step's duration is dim (${width} cols)`, codesAt(done, "12s") === DIM, `${codesAt(done, "12s")} not ${DIM}`);
+    check(`active step keeps its live timer (${width} cols)`, plain(rows[1] ?? "").endsWith(" 2.0s"), JSON.stringify(plain(rows[1] ?? "")));
+    check(`no row wider than ${width}`, rows.every((row) => visibleWidth(row) <= width), rows.map(visibleWidth).join(","));
+  }
+  plan.send("agent_end");
+  check("finished step keeps its duration after the agent stops", plain(plan.draw(80)[0] ?? "").endsWith(" 12s"), JSON.stringify(plain(plan.draw(80)[0] ?? "")));
+  plan.stop();
+}
+
+// Frame cost: the list while a step runs, with the header on, drawn 1000 times 16 ms apart.
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.command("plan");
+  await plan.plan(list("ddip"));
+  const times: number[] = [];
+  for (let frame = 0; frame < 1_000; frame++) {
+    clock += 16;
+    const begin = performance.now();
+    plan.draw(80);
+    times.push(performance.now() - begin);
+  }
+  times.sort((a, b) => a - b);
+  const p95 = times[Math.floor(times.length * 0.95)];
+  check(`frame cost p95 ${p95.toFixed(3)} ms < 8 ms`, p95 < 8, `${p95.toFixed(3)} ms`);
+  plan.stop();
+}
+
+console.log(failures ? `${failures} plan row checks failed` : "plan row checks passed");
+process.exit(failures ? 1 : 0);
