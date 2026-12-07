@@ -27,6 +27,7 @@ import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
 import { rowTheme, waveCellsText } from "../../compact-tool-rows/drawing.ts";
 import * as current from "../../compact-tool-rows/phase-line.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 /** One tick of the shared frame clock, at the fake time: the frames pi would draw now. */
 const tick = () => drawFrames((globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames, Date.now());
@@ -72,7 +73,7 @@ function expected(ms: number): { state: BorderState; word: string } | "waiting" 
 
 // pi's theme module, from the release hooks.mjs resolves pi's packages to.
 const { initTheme, theme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  PI_THEME
 );
 initTheme("nightingale");
 let clock = 1_000_000;

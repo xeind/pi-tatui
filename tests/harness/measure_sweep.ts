@@ -10,9 +10,10 @@ import { rowTheme, runningText, shimmer, sweepText, truncatePlain } from "../../
 import { SETTLE_STEPS } from "../../compact-tool-rows/format.ts";
 import { loadTui } from "../../tui-bridge/paint-frame.ts";
 import { SWEEP_SAMPLES, sweepLines, sweepWithShimmer, sweepWithTui } from "../../tui-comparisons/sweep.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 const { initTheme, theme: piTheme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  PI_THEME
 );
 if (process.argv.includes("--256")) setCapabilityOverrides({ trueColor: false });
 initTheme("nightingale");

@@ -2,9 +2,10 @@
 // Run, from this folder: node --import ./register.mjs print_gallery.ts [width ...]
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../tui-comparisons/index.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 const { initTheme, theme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  PI_THEME
 );
 initTheme("nightingale");
 

@@ -12,6 +12,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PI_THEME } from "./pi-release.mjs";
 
 // pi computes its paths from PI_CODING_AGENT_DIR when its modules load: fixtures first, then imports.
 const agentDir = mkdtempSync(join(tmpdir(), "check-timer-counts-"));
@@ -25,7 +26,7 @@ writeFileSync(join(agentDir, "compact-tool-rows-durations.json"), JSON.stringify
 const { default: extension } = await import("../../compact-tool-rows/index.ts");
 const { rowTheme } = await import("../../compact-tool-rows/drawing.ts");
 // initTheme and theme from one module, so the theme the rows draw with is the one set up.
-const { getThemeByName } = await import("/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js");
+const { getThemeByName } = await import(PI_THEME);
 
 const EASE_LIMIT_MS = 280;
 const RUN_MS = 90_000;

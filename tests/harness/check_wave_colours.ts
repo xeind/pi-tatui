@@ -17,9 +17,10 @@ import { rowTheme, waveCellsText, wideStatusGlyph } from "../../compact-tool-row
 import { THINKING_WAVES, breathingGlyphs } from "../../compact-tool-rows/breathing-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../../compact-tool-rows/wave-format.ts";
 import { WAVE_LEVELS, ownHueRamp, waveLevel } from "../../compact-tool-rows/wave-colour.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 const { getThemeByName, initTheme, loadThemeFromPath } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  PI_THEME
 );
 initTheme("nightingale");
 const NIGHTINGALE = `${homedir()}/.pi/agent/themes/nightingale.json`;

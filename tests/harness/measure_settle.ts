@@ -8,9 +8,10 @@ import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
 import { heatText, landingText, rowTheme, settleText, settledGlyph, wideStatusGlyph } from "../../compact-tool-rows/drawing.ts";
 import { SETTLE_STEPS } from "../../compact-tool-rows/format.ts";
 import { loadTui, loadedTui } from "../../tui-bridge/paint-frame.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 const { initTheme, theme: piTheme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
+  PI_THEME
 );
 if (process.argv.includes("--256")) setCapabilityOverrides({ trueColor: false });
 initTheme("nightingale");
