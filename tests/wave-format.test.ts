@@ -30,9 +30,34 @@ test("each shape moves, and no two shapes play the same film", () => {
   }
 });
 
+test("no two shapes share a frame at any offset in time, so agents running out of step still differ", () => {
+  // Every frame a shape shows over 20 s, drawn every 5 ms: an offset between two agents cannot hide in it.
+  const frames = WAVE_SHAPES.map((_, shape) => new Set(Array.from({ length: 4_000 }, (_, tick) => frame(shape, tick * 5))));
+  for (let a = 0; a < frames.length; a++) {
+    for (let b = a + 1; b < frames.length; b++) {
+      const shared = [...frames[a]].filter((frameText) => frames[b].has(frameText));
+      assert.deepEqual(shared, [], `${WAVE_SHAPES[a].name} and ${WAVE_SHAPES[b].name} share frames`);
+    }
+  }
+});
+
+test("the sine is one dot in each column, rolling to the right", () => {
+  const sine = WAVE_SHAPES.findIndex((shape) => shape.name === "sine");
+  assert.ok(sine >= 0, "there is a sine shape");
+  for (const frameText of film(sine)) {
+    for (const glyph of frameText) {
+      const bits = (glyph.codePointAt(0) ?? 0) - 0x2800;
+      const left = [0x01, 0x02, 0x04, 0x40].filter((dot) => bits & dot).length;
+      const right = [0x08, 0x10, 0x20, 0x80].filter((dot) => bits & dot).length;
+      assert.deepEqual([left, right], [1, 1], `one dot in each column of ${glyph}`);
+    }
+  }
+});
+
 test("an agent keeps the shape of its place, and places past the last shape start again", () => {
-  assert.deepEqual([0, 1, 5, 6, 13].map(waveShape), [0, 1, 5, 0, 1]);
-  assert.equal(frame(6, 1_000), frame(0, 1_000));
+  const last = WAVE_SHAPES.length - 1;
+  assert.deepEqual([0, 1, last, last + 1, 2 * last + 3].map(waveShape), [0, 1, last, 0, 1]);
+  assert.equal(frame(last + 1, 1_000), frame(0, 1_000));
   assert.notEqual(frame(0, 1_000), frame(1, 1_000));
 });
 

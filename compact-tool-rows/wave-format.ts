@@ -32,6 +32,8 @@ export const WAVE_SHAPES: { name: string; rows: WaveShape }[] = [
   { name: "pulse", rows: (column, phase, columns) => { const d = behind(column, phase, columns, 3); return d < 1 ? [0, 1, 2] : d < 2 ? [2, 3] : [2]; } },
   // Bars that grow from the middle, like a voice level.
   { name: "voice", rows: (column, phase) => { const level = Math.abs(Math.sin(phase * 0.9 - column * 0.7)); return level < 0.35 ? [2] : level < 0.7 ? [1, 2] : [0, 1, 2, 3]; } },
+  // A line one dot thick, a long sine that rolls to the right.
+  { name: "sine", rows: (column, phase) => [Math.round(unit(phase - column * 0.6) * 3)] },
 ];
 
 const shapeIndex = (name: string): number => WAVE_SHAPES.findIndex((shape) => shape.name === name);
