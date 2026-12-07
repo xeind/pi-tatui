@@ -179,6 +179,8 @@ const HOME = homedir();
 const FINISH_BAND_MS = 240;
 /** A failed call's "└ why" line rises from dim to the error colour this long after the call was seen to end. */
 const FAILURE_RISE_MS = 200;
+/** A running command's line count eases from lit to dim over this long, once LINE_COUNT_LIT_MS has passed without output. */
+const LINE_COUNT_DIM_MS = 200;
 const NAME_COLUMN = 7;
 /** Calls of an opened group sit this far right of the group's line. */
 const ROW_INDENT = 2;
@@ -500,9 +502,9 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
     } else if (focus.live.lines > 0 && outputStyle() !== "none") {
       const rates = outputRates(focus.live, now, SPARK_BUCKETS, SPARK_BUCKET_MS);
       const full = Math.max(4, ...rates);
-      // The line count is lit while it rises and dims once the output has stopped coming.
-      const rising = now - (focus.live.lastOutputAt ?? 0) < LINE_COUNT_LIT_MS;
-      const count = theme.style(lineCount(focus.live.lines), { fg: rising ? blend(theme.colors.dim, theme.colors.accent, 0.6, "srgb") : theme.colors.dim });
+      // The line count is lit while it rises and eases to dim once the output has stopped coming.
+      const lit = (0.6 * settleLevel(now - (focus.live.lastOutputAt ?? 0) - LINE_COUNT_LIT_MS, LINE_COUNT_DIM_MS)) / SETTLE_STEPS;
+      const count = theme.style(lineCount(focus.live.lines), { fg: lit > 0 ? blend(theme.colors.dim, theme.colors.accent, lit, "srgb") : theme.colors.dim });
       // One sign that output is coming is enough by default: the count. The rate sparkline is a setting.
       const spark = `${theme.fg("accent", sparkCells(rates, full))} ${theme.fg("accent", meterCell(rates[rates.length - 1], full))}`;
       const style = outputStyle();
