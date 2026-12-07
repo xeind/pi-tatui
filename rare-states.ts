@@ -20,6 +20,7 @@ import {
   type RareSettings,
   WIPE_DURATION_MS,
   brailleWipeCells,
+  branchLabel,
   compactionFoldStrip,
   compactionLine,
   dividerRule,
@@ -38,9 +39,10 @@ const COMPACTION_ORIGINAL = Symbol.for("rare-states:compaction-render");
 /** Pi's own mouse handler of a compaction message, kept the same way. */
 const COMPACTION_MOUSE_ORIGINAL = Symbol.for("rare-states:compaction-mouse");
 const NOTICE_SETTLE_MS = 300;
-const NOTICE_HOLD_MS = 5_000;
-/** The transcript entry of a model or thinking switch, drawn by an entry renderer and never sent to the model. */
+/** The transcript entries of a model or thinking switch and of a move in the session tree, drawn by entry
+ *  renderers and never sent to the model. */
 const MODEL_ENTRY = "rare-states:model";
+const BRANCH_ENTRY = "rare-states:branch";
 /** /model fires thinking_level_select, then model_select; one switch waits this long to become one entry. */
 const SWITCH_SETTLE_MS = 50;
 
@@ -49,8 +51,7 @@ type RareState =
   | { kind: "retry"; status: number; attempt: number; maxRetries: number | undefined; retryAt: number | undefined; since: number }
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
   | { kind: "turn-retry"; since: number }
-  | { kind: "compaction-failed"; detail: string; since: number }
-  | { kind: "branch-marker"; label: string; since: number };
+  | { kind: "compaction-failed"; detail: string; since: number };
 
 let rareSettings: RareSettings = { ...DEFAULT_RARE_SETTINGS };
 
@@ -92,7 +93,6 @@ export default function (pi: ExtensionAPI) {
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   let requestRender: (() => void) | undefined;
-  let dismissTimer: ReturnType<typeof setTimeout> | undefined;
   let state: RareState = { kind: "none" };
   let activeCompaction: { tokensBefore: number | undefined; reason: string; since: number } | undefined;
   let maxRetries: number | undefined = readMaxRetries();
@@ -143,10 +143,6 @@ export default function (pi: ExtensionAPI) {
     compactionPrototype.handleMouse = mouseWrapper;
   }
 
-  const clearDismiss = () => {
-    clearTimeout(dismissTimer);
-    dismissTimer = undefined;
-  };
 
   const renderLines = (width: number, rawTheme: Theme): string[] => {
     if (state.kind === "none") return [];
@@ -235,7 +231,6 @@ export default function (pi: ExtensionAPI) {
       ];
     }
 
-    if (state.kind === "branch-marker") return [markerLine("branch", state.label, since, width, theme)];
 
     return [];
   };
@@ -246,7 +241,6 @@ export default function (pi: ExtensionAPI) {
   });
 
   const sync = () => {
-    clearDismiss();
     const shown = state.kind !== "none";
     if (shown && !requestRender) {
       ui?.setWidget(WIDGET, (tui, theme) => {
@@ -262,21 +256,7 @@ export default function (pi: ExtensionAPI) {
       stopFrames(owner);
       return;
     }
-    // G2: auto-dismiss uses one setTimeout; frames stop once the notice's animation finishes (~400 ms).
-    if (state.kind === "branch-marker") {
-      const waitMs = Math.max(0, NOTICE_HOLD_MS - (Date.now() - state.since));
-      dismissTimer = setTimeout(() => {
-        dismissTimer = undefined;
-        state = activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" };
-        sync();
-      }, waitMs);
-    }
-    const animMs =
-      state.kind === "branch-marker"
-        ? WIPE_DURATION_MS + FRAME_MS
-        : state.kind === "compaction-failed"
-          ? NOTICE_SETTLE_MS + FRAME_MS
-          : Infinity;
+    const animMs = state.kind === "compaction-failed" ? NOTICE_SETTLE_MS + FRAME_MS : Infinity;
     runFrames(owner, (now) => {
       requestRender?.();
       if (state.kind === "none") return false;
@@ -289,25 +269,29 @@ export default function (pi: ExtensionAPI) {
     sync();
   };
 
-  // A switch's rule stays in the transcript; its label lands for WIPE_DURATION_MS after the entry is made,
+  // A marker's rule stays in the transcript; its label lands for WIPE_DURATION_MS after the entry is made,
   // so an entry from a reopened session is drawn still.
   const markerOwner = {};
   let switchTimer: ReturnType<typeof setTimeout> | undefined;
-  pi.registerEntryRenderer<{ label: string }>(MODEL_ENTRY, (entry, _options, theme) => ({
-    render: (width) => [markerLine("model", entry.data?.label ?? "", Date.now() - Date.parse(entry.timestamp), width, rowTheme(theme))],
-    invalidate() {},
-  }));
+  for (const [customType, kind] of [[MODEL_ENTRY, "model"], [BRANCH_ENTRY, "branch"]] as const) {
+    pi.registerEntryRenderer<{ label: string }>(customType, (entry, _options, theme) => ({
+      render: (width) => [markerLine(kind, entry.data?.label ?? "", Date.now() - Date.parse(entry.timestamp), width, rowTheme(theme))],
+      invalidate() {},
+    }));
+  }
+  const addMarker = (customType: string, label: string) => {
+    pi.appendEntry(customType, { label });
+    const at = Date.now();
+    runFrames(markerOwner, (now) => {
+      redraw?.();
+      return now - at <= WIPE_DURATION_MS + FRAME_MS;
+    });
+  };
   const noteSwitch = () => {
     clearTimeout(switchTimer);
     switchTimer = setTimeout(() => {
       switchTimer = undefined;
-      const label = currentModel && currentThinking ? `${currentModel} · ${currentThinking}` : currentModel || `thinking ${currentThinking}`;
-      pi.appendEntry(MODEL_ENTRY, { label });
-      const at = Date.now();
-      runFrames(markerOwner, (now) => {
-        redraw?.();
-        return now - at <= WIPE_DURATION_MS + FRAME_MS;
-      });
+      addMarker(MODEL_ENTRY, currentModel && currentThinking ? `${currentModel} · ${currentThinking}` : currentModel || `thinking ${currentThinking}`);
     }, SWITCH_SETTLE_MS);
   };
 
@@ -342,7 +326,6 @@ export default function (pi: ExtensionAPI) {
       compactionPrototype.handleMouse = compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
       delete compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
     }
-    clearDismiss();
     state = { kind: "none" };
     activeCompaction = undefined;
     retryAttempt = 0;
@@ -351,7 +334,7 @@ export default function (pi: ExtensionAPI) {
     requestRender = undefined;
   });
   pi.on("input", () => {
-    if (state.kind === "compaction-failed" || state.kind === "branch-marker") {
+    if (state.kind === "compaction-failed") {
       setState(activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" });
     }
   });
@@ -422,7 +405,10 @@ export default function (pi: ExtensionAPI) {
     currentThinking = level;
     noteSwitch();
   });
-  pi.on("session_tree", () => {
-    setState({ kind: "branch-marker", label: "branched session tree", since: Date.now() });
+  pi.on("session_tree", (event, ctx) => {
+    const { newLeafId, oldLeafId } = event as { newLeafId: string | null; oldLeafId: string | null };
+    if (newLeafId === oldLeafId) return;
+    const path = (leaf: string | null) => (leaf ? ctx.sessionManager.getBranch(leaf) : []);
+    addMarker(BRANCH_ENTRY, branchLabel(path(newLeafId), path(oldLeafId)));
   });
 }

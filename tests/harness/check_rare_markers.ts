@@ -2,6 +2,8 @@
 // each is a custom entry (pi.appendEntry) drawn by an entry renderer, never sent to the model.
 //   - model-switch-divider: /model fires thinking_level_select then model_select; one switch makes one
 //     entry, labelled "<model> · <thinking>". Choosing the current model again makes none.
+//   - branch-fork-marker: a /tree move (session_tree) makes one entry, "├─── branched from turn <n> ·
+//     <k> earlier messages hidden", counted from the session tree. A move to the same leaf makes none.
 //   - Every marker lands in under 300 ms and is byte-identical from then on; an entry from a reopened
 //     session is still on its first frame. No line is wider than 40, 80 or 120 columns. Nothing is
 //     drawn above the editor for it.
@@ -31,7 +33,24 @@ const pi: any = {
 rareStates(pi);
 const widgets = new Map<string, any>();
 const ui: any = { theme, setWidget: (key: string, factory: any) => (factory ? widgets.set(key, factory({ requestRender: () => {} }, theme)) : widgets.delete(key)) };
-const ctx: any = { hasUI: true, ui, model: { id: "claude-opus-5-5" }, thinkingLevel: "high", getContextUsage: () => undefined };
+// A session tree: u1 a1 u2 a2 u3 a3 u4 a4, then u5 a5 on the branch the user leaves (/tree back to a4).
+const tree = new Map<string, { id: string; parentId: string | null; type: string; message?: { role: string } }>();
+let parentId: string | null = null;
+for (let turn = 1; turn <= 5; turn++) {
+  for (const role of ["user", "assistant"]) {
+    const id = `${role[0]}${turn}`;
+    tree.set(id, { id, parentId, type: "message", message: { role } });
+    parentId = id;
+  }
+}
+const sessionManager = {
+  getBranch: (fromId: string) => {
+    const path = [];
+    for (let entry = tree.get(fromId); entry; entry = entry.parentId ? tree.get(entry.parentId) : undefined) path.unshift(entry);
+    return path;
+  },
+};
+const ctx: any = { hasUI: true, ui, model: { id: "claude-opus-5-5" }, thinkingLevel: "high", getContextUsage: () => undefined, sessionManager };
 const fire = (name: string, event: unknown = {}) => handlers.get(name)?.forEach((f) => f(event, ctx));
 const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
 
@@ -83,6 +102,19 @@ await settle();
 const second = entries.filter((e) => e.customType === "rare-states:model")[1];
 assert.ok(second, "a thinking change alone makes an entry");
 assert.match(plain(draw(second, 2_000, 80)[0]), /claude-sonnet-5-5 · medium/);
+
+// branch-fork-marker: /tree from a5 back to a4 leaves u5 and a5 on the other branch.
+fire("session_tree", { newLeafId: "a4", oldLeafId: "a5" });
+await settle();
+const branches = entries.filter((e) => e.customType === "rare-states:branch");
+assert.equal(branches.length, 1, `a move in the tree makes one transcript entry (made ${branches.length})`);
+assert.deepEqual(aboveEditor(), [], "a move in the tree draws nothing above the editor");
+checkMarker(branches[0], /├─── branched from turn 4 · 2 earlier messages hidden/, "the branch marker");
+
+// A move that ends where it started makes no entry.
+fire("session_tree", { newLeafId: "a4", oldLeafId: "a4" });
+await settle();
+assert.equal(entries.filter((e) => e.customType === "rare-states:branch").length, 1, "no move, no entry");
 
 // Frame cost of a landing divider at 120 columns.
 const costs: number[] = [];

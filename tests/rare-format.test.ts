@@ -6,6 +6,7 @@ import {
   compactionLine,
   WIPE_DURATION_MS,
   brailleWipeCells,
+  branchLabel,
   compactionFoldStrip,
   dividerRule,
   formatAttempt,
@@ -89,5 +90,15 @@ test("brailleWipeCells sweeps a 2-cell braille edge across the label over WIPE_D
   assert.equal(mid.revealed.length + mid.edge.length + mid.hidden.length, " sonnet-4-6 ".length);
   const end = brailleWipeCells(" sonnet-4-6 ", WIPE_DURATION_MS);
   assert.deepEqual(end, { revealed: " sonnet-4-6 ", edge: "", hidden: "", done: true });
+});
+
+test("branchLabel counts the turn the new branch ends at and the messages left on the old one", () => {
+  const message = (id: string, role: string) => ({ id, type: "message", message: { role } });
+  const shared = [message("u1", "user"), message("a1", "assistant"), { id: "m", type: "model_change" }, message("u2", "user")];
+  const old = [...shared, message("a2", "assistant"), message("u3", "user"), message("a3", "assistant")];
+  assert.equal(branchLabel(shared, old), "branched from turn 2 · 3 earlier messages hidden");
+  assert.equal(branchLabel(shared, [...shared, message("a2", "assistant")]), "branched from turn 2 · 1 earlier message hidden");
+  assert.equal(branchLabel(old, shared), "branched from turn 3", "moving forward hides nothing");
+  assert.equal(branchLabel([], old), "branched from the start · 6 earlier messages hidden");
 });
 

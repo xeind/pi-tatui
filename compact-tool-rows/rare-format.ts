@@ -117,6 +117,17 @@ export function dividerRule(label: string, width: number, lead = "────")
   return { left: lead, label: padded, right: "─".repeat(rem) };
 }
 
+export type PathEntry = { id: string; type: string; message?: { role?: string } };
+
+/** Label after a tree move, from the root-first paths to the new and old leaf. */
+export function branchLabel(newPath: readonly PathEntry[], oldPath: readonly PathEntry[]): string {
+  const turn = newPath.filter((entry) => entry.type === "message" && entry.message?.role === "user").length;
+  const kept = new Set(newPath.map((entry) => entry.id));
+  const hidden = oldPath.filter((entry) => entry.type === "message" && !kept.has(entry.id)).length;
+  const from = turn > 0 ? `branched from turn ${turn}` : "branched from the start";
+  return hidden > 0 ? `${from} · ${hidden} earlier ${hidden === 1 ? "message" : "messages"} hidden` : from;
+}
+
 /** Duration of braille wiper edge reveal (#19): ease-out, under the 300 ms cap of motion.md §4. */
 export const WIPE_DURATION_MS = 280;
 
