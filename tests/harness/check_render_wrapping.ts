@@ -40,7 +40,7 @@ type Instance = { handlers: Map<string, Function[]>; wrappers: Map<Target, unkno
 function load(): Instance {
   const handlers = new Map<string, Function[]>();
   const wrappers = new Map<Target, unknown>();
-  const pi = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, events: { on: () => () => {} } };
+  const pi = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {}, events: { on: () => () => {} } };
   for (const factory of factories) {
     const before = new Map(targets.map((t) => [t, t.proto[t.method]]));
     // The broken variants undo one safeguard right before the factory runs.

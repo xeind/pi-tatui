@@ -8,7 +8,7 @@ import rareStates from "../../rare-states.ts";
 
 initTheme("nightingale");
 const handlers = new Map<string, Function[]>();
-const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, events: { on: () => () => {} } };
+const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {}, events: { on: () => () => {} } };
 rareStates(pi);
 const { homedir } = await import("node:os");
 const { theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);

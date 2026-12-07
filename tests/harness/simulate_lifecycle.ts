@@ -313,6 +313,8 @@ setTimeout(() => console.log(JSON.stringify(state.workflow)), state.delayMs ?? 0
       registerCommand: (command: string, spec: any) => inst.commands.set(command, spec),
       registerTool: (tool: any) => inst.tools.set(tool.name, tool),
       registerToolRenderer: (fn: any) => inst.resolvers.push(fn),
+      registerEntryRenderer: () => {},
+      appendEntry: () => {},
       getThinkingLevel: () => "medium",
     };
     for (const mod of modules) mod.default(inst.pi);

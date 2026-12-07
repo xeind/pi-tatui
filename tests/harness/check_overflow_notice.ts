@@ -14,7 +14,7 @@ initTheme("nightingale");
 const { theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
 
 const handlers = new Map<string, Function[]>();
-const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, events: { on: () => () => {} } };
+const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {}, events: { on: () => () => {} } };
 rareStates(pi);
 const widgets = new Map<string, any>();
 const tui = { requestRender: () => {} };

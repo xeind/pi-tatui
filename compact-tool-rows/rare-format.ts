@@ -117,8 +117,8 @@ export function dividerRule(label: string, width: number, lead = "────")
   return { left: lead, label: padded, right: "─".repeat(rem) };
 }
 
-/** Duration of braille wiper edge reveal (#19, motion.md §4 rare tier: 320 ms ease-out). */
-export const WIPE_DURATION_MS = 320;
+/** Duration of braille wiper edge reveal (#19): ease-out, under the 300 ms cap of motion.md §4. */
+export const WIPE_DURATION_MS = 280;
 
 /** Split `label` into revealed text, 2-cell braille wiper edge (`⠇⠂`), and unrevealed padding (card #19). */
 export function brailleWipeCells(

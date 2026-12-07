@@ -39,6 +39,10 @@ const COMPACTION_ORIGINAL = Symbol.for("rare-states:compaction-render");
 const COMPACTION_MOUSE_ORIGINAL = Symbol.for("rare-states:compaction-mouse");
 const NOTICE_SETTLE_MS = 300;
 const NOTICE_HOLD_MS = 5_000;
+/** The transcript entry of a model or thinking switch, drawn by an entry renderer and never sent to the model. */
+const MODEL_ENTRY = "rare-states:model";
+/** /model fires thinking_level_select, then model_select; one switch waits this long to become one entry. */
+const SWITCH_SETTLE_MS = 50;
 
 type RareState =
   | { kind: "none" }
@@ -46,7 +50,6 @@ type RareState =
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
   | { kind: "turn-retry"; since: number }
   | { kind: "compaction-failed"; detail: string; since: number }
-  | { kind: "model-divider"; label: string; since: number }
   | { kind: "branch-marker"; label: string; since: number };
 
 let rareSettings: RareSettings = { ...DEFAULT_RARE_SETTINGS };
@@ -68,6 +71,21 @@ function readMaxRetries(): number | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** A marker rule; its label is revealed by a braille edge for WIPE_DURATION_MS after `sinceMs`, then still. */
+function markerLine(kind: "model" | "branch", label: string, sinceMs: number, width: number, theme: Theme): string {
+  const branch = kind === "branch";
+  const rule = dividerRule(label, Math.max(20, width - 2), branch ? "├───" : "────");
+  const base = branch ? theme.colors.accent : theme.colors.dim;
+  const leadStyled = branch ? theme.fg("accent", "├─") + theme.fg("border", "──") : theme.fg("border", rule.left);
+  const wipe = brailleWipeCells(rule.label, sinceMs);
+  const labelStyled = wipe.done
+    ? theme.style(rule.label, { fg: base })
+    : theme.style(wipe.revealed, { fg: base }) +
+      theme.style(wipe.edge, { fg: emphasisColor(theme), bold: true }) +
+      theme.style(wipe.hidden, { fg: theme.colors.border });
+  return truncateToWidth(` ${leadStyled}${labelStyled}${theme.fg("border", rule.right)}`, width, "…");
 }
 
 export default function (pi: ExtensionAPI) {
@@ -217,20 +235,7 @@ export default function (pi: ExtensionAPI) {
       ];
     }
 
-    if (state.kind === "model-divider" || state.kind === "branch-marker") {
-      const lead = state.kind === "branch-marker" ? "├───" : "────";
-      const rule = dividerRule(state.label, Math.max(20, width - 2), lead);
-      const base = state.kind === "branch-marker" ? theme.colors.accent : theme.colors.dim;
-      const leadStyled = state.kind === "branch-marker" ? theme.fg("accent", "├─") + theme.fg("border", "──") : theme.fg("border", rule.left);
-      // 0 Change #19 (Braille wiper edge reveal): bright braille edge sweeps left-to-right over 320 ms.
-      const wipe = brailleWipeCells(rule.label, since);
-      const labelStyled = wipe.done
-        ? theme.style(rule.label, { fg: base })
-        : theme.style(wipe.revealed, { fg: base }) +
-          theme.style(wipe.edge, { fg: emphasisColor(theme), bold: true }) +
-          theme.style(wipe.hidden, { fg: theme.colors.border });
-      return [truncateToWidth(` ${leadStyled}${labelStyled}${theme.fg("border", rule.right)}`, width, "…")];
-    }
+    if (state.kind === "branch-marker") return [markerLine("branch", state.label, since, width, theme)];
 
     return [];
   };
@@ -258,7 +263,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     // G2: auto-dismiss uses one setTimeout; frames stop once the notice's animation finishes (~400 ms).
-    if (state.kind === "model-divider" || state.kind === "branch-marker") {
+    if (state.kind === "branch-marker") {
       const waitMs = Math.max(0, NOTICE_HOLD_MS - (Date.now() - state.since));
       dismissTimer = setTimeout(() => {
         dismissTimer = undefined;
@@ -267,7 +272,7 @@ export default function (pi: ExtensionAPI) {
       }, waitMs);
     }
     const animMs =
-      state.kind === "model-divider" || state.kind === "branch-marker"
+      state.kind === "branch-marker"
         ? WIPE_DURATION_MS + FRAME_MS
         : state.kind === "compaction-failed"
           ? NOTICE_SETTLE_MS + FRAME_MS
@@ -282,6 +287,28 @@ export default function (pi: ExtensionAPI) {
   const setState = (next: RareState) => {
     state = next;
     sync();
+  };
+
+  // A switch's rule stays in the transcript; its label lands for WIPE_DURATION_MS after the entry is made,
+  // so an entry from a reopened session is drawn still.
+  const markerOwner = {};
+  let switchTimer: ReturnType<typeof setTimeout> | undefined;
+  pi.registerEntryRenderer<{ label: string }>(MODEL_ENTRY, (entry, _options, theme) => ({
+    render: (width) => [markerLine("model", entry.data?.label ?? "", Date.now() - Date.parse(entry.timestamp), width, rowTheme(theme))],
+    invalidate() {},
+  }));
+  const noteSwitch = () => {
+    clearTimeout(switchTimer);
+    switchTimer = setTimeout(() => {
+      switchTimer = undefined;
+      const label = currentModel && currentThinking ? `${currentModel} · ${currentThinking}` : currentModel || `thinking ${currentThinking}`;
+      pi.appendEntry(MODEL_ENTRY, { label });
+      const at = Date.now();
+      runFrames(markerOwner, (now) => {
+        redraw?.();
+        return now - at <= WIPE_DURATION_MS + FRAME_MS;
+      });
+    }, SWITCH_SETTLE_MS);
   };
 
   pi.on("session_start", (_event, ctx) => {
@@ -302,6 +329,8 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", () => {
     stopFrames(owner);
     stopFrames(foldOwner);
+    stopFrames(markerOwner);
+    clearTimeout(switchTimer);
     ui?.setWidget(FOLD_WIDGET, undefined);
     redraw = undefined;
     // After a reload the newer instance's wrapper is in place; leave it.
@@ -322,7 +351,7 @@ export default function (pi: ExtensionAPI) {
     requestRender = undefined;
   });
   pi.on("input", () => {
-    if (state.kind === "compaction-failed" || state.kind === "model-divider" || state.kind === "branch-marker") {
+    if (state.kind === "compaction-failed" || state.kind === "branch-marker") {
       setState(activeCompaction ? { kind: "compacting", ...activeCompaction } : { kind: "none" });
     }
   });
@@ -384,16 +413,14 @@ export default function (pi: ExtensionAPI) {
     const model = (event as { model?: { id?: string } }).model?.id ?? "";
     if (!model || model === currentModel) return;
     currentModel = model;
-    const label = currentThinking ? `${currentModel} · ${currentThinking}` : currentModel;
-    setState({ kind: "model-divider", label, since: Date.now() });
+    noteSwitch();
   });
   pi.on("thinking_level_select", (event) => {
     const info = event as { level?: string; thinkingLevel?: string };
     const level = info.level ?? info.thinkingLevel ?? "";
     if (!level || level === currentThinking) return;
     currentThinking = level;
-    const label = currentModel ? `${currentModel} · ${currentThinking}` : `thinking ${currentThinking}`;
-    setState({ kind: "model-divider", label, since: Date.now() });
+    noteSwitch();
   });
   pi.on("session_tree", () => {
     setState({ kind: "branch-marker", label: "branched session tree", since: Date.now() });
