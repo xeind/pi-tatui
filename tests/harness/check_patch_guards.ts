@@ -10,6 +10,8 @@
 //   - a patch whose target lacks a member it needs is not installed, with one notice ("needs").
 // The rare-states compaction patch is not covered yet.
 // Usage, from this folder: node --import ./register.mjs check_patch_guards.ts
+//   With "status" it only loads pi-tatui on the pi the harness runs and prints /tatui-status
+//   (check_pi_update.sh reads it).
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,6 +30,7 @@ if (MODE === "throws" || MODE === "needs") {
   process.exit(await (MODE === "throws" ? checkThrows() : checkNeeds()));
 }
 
+
 type Slot = { name: string; proto: Record<string, unknown>; method: string; restored: boolean };
 const slot = (name: string, proto: object, method: string, restored = true): Slot => ({ name, proto: proto as Record<string, unknown>, method, restored });
 const SLOTS: Slot[] = [
@@ -39,6 +42,10 @@ const SLOTS: Slot[] = [
   slot("fullscreen hover", TuiAltScreen.prototype, "handleTerminalInput", false),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
+if (MODE === "status") {
+  console.log((await run().status()) ?? "no /tatui-status command");
+  process.exit(0);
+}
 
 /** Load both extensions on a fake pi, start a session, and report what they patched and registered. */
 function run(): { patched: string[]; renderers: number; status: () => Promise<string | undefined>; shutdown: () => string[] } {
