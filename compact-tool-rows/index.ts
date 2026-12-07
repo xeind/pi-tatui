@@ -1172,8 +1172,10 @@ function rebuild(ctx: ExtensionContext): void {
 function tuiVersion(): string {
   try {
     const path = decodeURIComponent(new URL("../package.json", import.meta.url).pathname);
-    const manifest = JSON.parse(readFileSync(path, "utf8")) as { dependencies?: Record<string, string> };
-    return manifest.dependencies?.tui ?? "(not listed)";
+    // tui is optional: pi-tatui draws by hand without it.
+    type Manifest = { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> };
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as Manifest;
+    return manifest.optionalDependencies?.tui ?? manifest.dependencies?.tui ?? "(not listed)";
   } catch {
     return "(version unknown)";
   }
