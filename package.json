@@ -4,6 +4,14 @@
   "private": true,
   "description": "How pi draws a session: compact tool rows, the subagent tree, plan steps, thinking and phase lines, code panels, the prompt bar and subagent status.",
   "license": "MIT",
+  "keywords": [
+    "pi-package"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/owner/config-files.git",
+    "directory": "pi/packages/pi-tatui"
+  },
   "type": "module",
   "files": [
     "compact-tool-rows/",
@@ -26,7 +34,7 @@
       "./rare-states.ts"
     ]
   },
-  "dependencies": {
+  "optionalDependencies": {
     "tui": "0.2.0"
   },
   "peerDependencies": {

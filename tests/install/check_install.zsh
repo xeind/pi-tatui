@@ -3,14 +3,20 @@
 # no pi-durable-subagents, no other package), and run real turns against a stand-in model.
 #
 # 1. npm pack, and check what the tarball holds (check_packed_imports.mjs).
-# 2. npm install --offline in the unpacked copy: tui 0.2.0 comes from the npm cache, never the
-#    registry. Without it in the cache this step fails; fetching it needs approval.
+# 2. npm install --offline in the unpacked copy, with the arguments pi uses for a git install. tui
+#    0.2.0 is an optional dependency, so npm skips it without an error when the npm cache lacks it;
+#    the check then installs the repo's own copy (tui-bridge/node_modules/tui) and never reads the
+#    registry.
 # 3. pi install into a fresh PI_CODING_AGENT_DIR; settings must name this package alone.
-# 4. In a detached tmux session of its own (its own server socket), at 80 and 44 columns: pi loads the four extensions with no error,
-#    a turn shows Thinking and Running tools on pi's own border, the tool row settles with ✓,
-#    the screen holds still when idle, Esc mid-tool shows "Stopped by user", and no line is too
-#    wide or shows a style code as text (check_screen.mjs).
-# 5. The same turn at 60 columns with node_modules/tui removed: the rows draw without tui.
+# 4. In a detached tmux session of its own (its own server socket), at 80 and 44 columns: pi loads
+#    the four extensions with no error, a turn shows Thinking and Running tools on pi's own border,
+#    the tool row settles with ✓, the screen holds still when idle, Esc mid-tool shows "Stopped by
+#    user", /tatui-status says tui loaded and no patch is off, and no line is too wide or shows a
+#    style code as text (check_screen.mjs).
+# 5. The same at 80 columns with PI_TATUI_SAFE=1: /tatui-status lists every patch off, and the
+#    core still draws the turn.
+# 6. A fresh npm install --omit=optional, so tui is not installed at all, then the same at 60
+#    columns: /tatui-status says tui did not load, and the rows still draw.
 #
 # Usage: zsh check_install.zsh   Needs tmux, pi and node. Everything lives under one mktemp folder;
 # nothing in ~/.pi, the repo or npm changes. Exits 1 at the first failure.
@@ -29,11 +35,21 @@ tar -xzf $tmp/pi-tatui-*.tgz -C $tmp/src --strip-components=1
 node $here/check_packed_imports.mjs $tmp/src
 
 print "== install tui from the npm cache"
-(cd $tmp/src && npm install --offline --omit=peer --no-audit --no-fund >/dev/null 2>&1) || fail "tui 0.2.0 is not in the npm cache; fetching it reads the registry"
+node -e 'const p = require(process.argv[1]); if (p.dependencies?.tui || p.optionalDependencies?.tui !== "0.2.0") process.exit(1)' $tmp/src/package.json || fail "tui is not an optional dependency pinned to 0.2.0"
+npm_install=(install --offline --omit=dev --legacy-peer-deps --no-audit --no-fund)
+(cd $tmp/src && npm $npm_install >/dev/null 2>&1) || fail "npm install failed in the unpacked copy"
+if [[ ! -e $tmp/src/node_modules/tui ]]; then
+  print "tui 0.2.0 is not in the npm cache: installing the repo's copy, not reading the registry"
+  # --ignore-scripts: tui's prepack rebuilds it from sources an installed copy does not have.
+  (cd $package/tui-bridge/node_modules/tui && npm pack --offline --ignore-scripts --pack-destination $tmp >/dev/null 2>&1) || fail "could not pack the repo's tui"
+  (cd $tmp/src && npm $npm_install --no-save $tmp/tui-0.2.0.tgz >/dev/null 2>&1) || fail "could not install the repo's tui"
+fi
 [[ $(node -p 'require(process.argv[1]).version' $tmp/src/node_modules/tui/package.json) == 0.2.0 ]] || fail "tui is not 0.2.0"
 
 print "== pi install"
 mkdir -p $tmp/agent $tmp/work
+# The tmux settings pi asks for, so its startup shows no tmux warning.
+print 'set -g extended-keys on\nset -g extended-keys-format csi-u' > $tmp/tmux.conf
 node $here/stub_model_server.mjs $tmp/port > $tmp/stub.log 2>&1 &
 stub=$!
 socket=pi-tatui-check-$$
@@ -45,12 +61,15 @@ packages=$(node -p 'JSON.stringify(require(process.argv[1]).packages)' $tmp/agen
 [[ $packages == '["../src"]' ]] || fail "settings.json names $packages, not this package alone"
 print "ok · settings.json names only this package: $packages"
 
-# One pi session at `cols` columns; `name` labels its captures.
+# One pi session at `cols` columns; `name` labels its captures. `mode` is normal, safe
+# (PI_TATUI_SAFE=1) or no-tui, and decides what /tatui-status must say.
 run_pi() {
-  local name=$1 cols=$2
+  local name=$1 cols=$2 mode=$3
   local shot=$tmp/$name
-  tmux -L $socket -f /dev/null new-session -d -s $name -x $cols -y 30 -c $tmp/work \
-    "env PI_CODING_AGENT_DIR=$tmp/agent PI_OFFLINE=1 pi --model stub/canned"
+  local safe=0
+  [[ $mode == safe ]] && safe=1
+  tmux -L $socket -f $tmp/tmux.conf new-session -d -s $name -x $cols -y 30 -c $tmp/work \
+    "env PI_CODING_AGENT_DIR=$tmp/agent PI_OFFLINE=1 PI_TATUI_SAFE=$safe pi --model stub/canned"
   # The visible screen and its scrollback, wrapped lines joined.
   screen() { tmux -L $socket capture-pane -p -J -S - -t $name }
   # The footer can draw before the startup listing does, so wait for the listing on the first start.
@@ -86,19 +105,36 @@ run_pi() {
   screen > $shot-stopped.txt
   grep -q "Stopped by user" $shot-stopped.txt || fail "$name: Esc did not show Stopped by user"
 
+  tmux -L $socket send-keys -t $name '/tatui-status' Enter
+  sleep 1.5
+  screen > $shot-status.txt
+  grep -q "pi-tatui patches of pi" $shot-status.txt || fail "$name: /tatui-status did not answer"
+  case $mode in
+    normal) ! grep -q " off (" $shot-status.txt || fail "$name: a patch is off: $(grep ' off (' $shot-status.txt)"
+            grep -qE "^ *tui .*: loaded" $shot-status.txt || fail "$name: tui did not load" ;;
+    safe)   ! grep -qE " held| fell back" $shot-status.txt || fail "$name: PI_TATUI_SAFE=1 left a patch on: $(grep -E ' held| fell back' $shot-status.txt)"
+            (( $(grep -c "off (PI_TATUI_SAFE=1)" $shot-status.txt) >= 8 )) || fail "$name: not every patch says off (PI_TATUI_SAFE=1)" ;;
+    no-tui) grep -q "did not load" $shot-status.txt || fail "$name: /tatui-status says tui loaded" ;;
+  esac
+
   node $here/check_screen.mjs $cols $shot-turn-*.txt $shot-idle.txt $shot-stopped.txt
   tmux -L $socket send-keys -t $name '/quit' Enter
   sleep 1
   tmux -L $socket kill-session -t $name 2>/dev/null || true
-  print "ok · $name: loads, thinks, runs a tool, settles, holds still, stops on Esc"
+  print "ok · $name ($mode): loads, thinks, runs a tool, settles, holds still, stops on Esc"
 }
 
 print "== live, with tui"
-run_pi wide 80
-run_pi narrow 44
+run_pi wide 80 normal
+run_pi narrow 44 normal
 
-print "== live, without tui"
-rm -r $tmp/src/node_modules/tui
-run_pi no-tui 60
+print "== live, PI_TATUI_SAFE=1"
+run_pi safe 80 safe
+
+print "== live, installed without the optional tui"
+rm -rf $tmp/src/node_modules $tmp/src/package-lock.json
+(cd $tmp/src && npm $npm_install --omit=optional >/dev/null 2>&1) || fail "npm install --omit=optional failed"
+[[ ! -e $tmp/src/node_modules/tui ]] || fail "tui was installed despite --omit=optional"
+run_pi no-tui 60 no-tui
 
 print "ok · pi-tatui installs and runs on stock pi from $tmp"

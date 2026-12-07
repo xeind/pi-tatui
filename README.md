@@ -37,16 +37,18 @@ pi-tatui is not on npm yet. To install it from a copy of this folder:
 
 ```sh
 cd pi-tatui
-npm install --omit=peer     # installs tui 0.2.0, the only dependency
+npm install --omit=dev --legacy-peer-deps   # tui 0.2.0, optional
 pi install .
 ```
+
+These are the npm arguments pi itself uses when it installs a package from git.
 
 pi supplies `@earendil-works/pi-coding-agent`, `pi-tui`, `pi-ai` and `typebox`. pi-tatui was
 tested on pi 1.8.0.
 
 pi-tatui paints its rows through [tui](https://www.npmjs.com/package/tui) once tui has loaded.
-If tui is missing or fails to load, every row still draws: pi-tatui draws the same glyphs
-itself, in pi's own styles.
+tui is an optional dependency. If it is missing or fails to load, every row still draws:
+pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says which.
 
 ## Settings
 
@@ -85,9 +87,11 @@ zsh tests/install/check_install.zsh
 ```
 
 The check packs pi-tatui and installs it into an empty pi agent folder. tui comes from the npm
-cache, not the network. Then it runs real turns against a model on localhost, at 80 and 44
-columns and once without tui. Every line must fit the width, the screen must hold still when
-idle, and Esc must stop a running command. `zsh tests/install/record_readme_demo.zsh` records
+cache, or from this repo's copy, never the network. Then it runs real turns against a model on
+localhost: at 80 and 44 columns, at 80 with `PI_TATUI_SAFE=1`, and at 60 after an install
+without the optional tui. Every line must fit the width, the screen must hold still when idle,
+Esc must stop a running command, and `/tatui-status` must report the patches and tui as
+expected. `zsh tests/install/record_readme_demo.zsh` records
 `docs/demo.gif` the same way.
 
 ## License
