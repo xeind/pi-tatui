@@ -59,6 +59,8 @@ export function loadPlanSettings(): string[] {
  */
 /** A step that has just become the active one lands this long: its title eases from bright to its own colour. */
 const STEP_START_MS = 300;
+/** The one-line plan names the next step only with this many columns free for it: "next: " and six more. */
+const NEXT_STEP_MIN_COLUMNS = 12;
 
 function stepLine(step: PlanStep, theme: Theme, settle = 0, started = 0): string {
   switch (step.status) {
@@ -171,7 +173,12 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
         const active = current.step.status === "in_progress";
         const started = active && since !== undefined ? settleLevel(now - since, STEP_START_MS) : 0;
         const line = `   ${stepLine(current.step, theme, 0, started)} ${theme.fg("muted", current.place)}${notes}`;
-        if (!active || !agentRunning || since === undefined) return [truncateToWidth(line, width, "…")];
+        if (!active || !agentRunning || since === undefined) {
+          // The next step goes dim at the right edge, cut short or left out so the step in hand stays whole.
+          const room = width - visibleWidth(line) - 2;
+          if (!current.next || room < NEXT_STEP_MIN_COLUMNS) return [truncateToWidth(line, width, "…")];
+          return [atRightEdge(line, theme.fg("dim", truncateToWidth(`next: ${current.next.title}`, room, "…")), width)];
+        }
         return [truncateToWidth(atRightEdge(line, runningTimer(formatDuration(now - since), now - since, theme), width), width, "…")];
       }
       return [

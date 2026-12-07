@@ -102,6 +102,29 @@ function check(name: string, ok: boolean, detail: string): void {
   plan.stop();
 }
 
+// Case: the one-line plan, agent stopped, names the next step dim at the right; a narrow row drops it (plan-inline-rail).
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.plan(list("dipp"));
+  plan.send("agent_end");
+  for (const width of [80, 40, 20]) {
+    const rows = plan.draw(width);
+    if (print) rows.forEach((row) => console.log(`${width}: ${plain(row)}`));
+    const row = rows[0] ?? "";
+    check(`one-line plan is one row (${width} cols)`, rows.length === 1, `${rows.length} rows`);
+    check(`no row wider than ${width}`, visibleWidth(row) <= width, `${visibleWidth(row)}`);
+    check(`step in hand and its place stay whole (${width} cols)`, width < 40 || plain(row).includes("Write the failing test 2/4"), JSON.stringify(plain(row)));
+    if (width === 80) {
+      check("next step at the right edge (80 cols)", plain(row).endsWith("next: Change the code") && visibleWidth(row) === 80, JSON.stringify(plain(row)));
+      check("next step is dim (80 cols)", codesAt(row, "next: Change the code") === DIM, `${codesAt(row, "next: Change the code")} not ${DIM}`);
+    } else check(`next step left out when it does not fit (${width} cols)`, !plain(row).includes("next"), JSON.stringify(plain(row)));
+  }
+  await plan.plan(list("ddi"));
+  check("no next step on the last one", !plain(plan.draw(80)[0] ?? "").includes("next"), JSON.stringify(plain(plan.draw(80)[0] ?? "")));
+  plan.stop();
+}
+
 // Frame cost: the list while a step runs, with the header on, drawn 1000 times 16 ms apart.
 {
   const plan = start();

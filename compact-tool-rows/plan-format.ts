@@ -96,12 +96,15 @@ export type PlanSettings = {
 
 /**
  * The plan on one line: the step in hand and its place, "9/10" + "Subagents". The step in hand is
- * the one in progress, or else the first one pending. Undefined once no step is open.
+ * the one in progress, or else the first one pending; `next` is the first pending step after it.
+ * Undefined once no step is open.
  */
-export function currentStep(steps: PlanStep[]): { index: number; place: string; step: PlanStep } | undefined {
+export function currentStep(steps: PlanStep[]): { index: number; place: string; step: PlanStep; next: PlanStep | undefined } | undefined {
   const active = steps.findIndex((step) => step.status === "in_progress");
   const index = active !== -1 ? active : steps.findIndex((step) => step.status === "pending");
-  return index === -1 ? undefined : { index, place: `${index + 1}/${steps.length}`, step: steps[index] };
+  if (index === -1) return undefined;
+  const next = steps.find((step, later) => later > index && step.status === "pending");
+  return { index, place: `${index + 1}/${steps.length}`, step: steps[index], next };
 }
 
 export const LIST_KINDS = ["line", "steps"] as const;

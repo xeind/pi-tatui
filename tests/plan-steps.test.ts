@@ -104,9 +104,20 @@ test("too many steps, or too little room, leaves the count alone", () => {
 });
 
 test("the one-line plan names the step in hand and its place", () => {
-  assert.deepEqual(currentStep(steps("ddfddddip")), { index: 7, place: "8/9", step: { title: "step 8", status: "in_progress" } });
+  assert.deepEqual(currentStep(steps("ddfddddip")), {
+    index: 7,
+    place: "8/9",
+    step: { title: "step 8", status: "in_progress" },
+    next: { title: "step 9", status: "pending" },
+  });
   assert.equal(currentStep(steps("dpp"))?.place, "2/3", "between steps, the next pending one");
   assert.equal(currentStep(steps("dfs")), undefined);
+});
+
+test("the one-line plan names the next open step after the one in hand, if any", () => {
+  assert.equal(currentStep(steps("dpp"))?.next?.title, "step 3");
+  assert.equal(currentStep(steps("idsp"))?.next?.title, "step 4", "finished steps are passed over");
+  assert.equal(currentStep(steps("ddi"))?.next, undefined);
 });
 
 test("a plan of up to eight steps lists every step", () => {
