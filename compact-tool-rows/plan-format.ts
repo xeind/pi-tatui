@@ -107,6 +107,20 @@ export function currentStep(steps: PlanStep[]): { index: number; place: string; 
   return { index, place: `${index + 1}/${steps.length}`, step: steps[index], next };
 }
 
+/** How many steps an update added (or, below 0, removed) to a plan that stays; undefined when the total holds or the plan starts or ends. */
+export function revisionDelta(before: number, after: number): number | undefined {
+  return before > 0 && after > 0 && after !== before ? after - before : undefined;
+}
+
+export function revisionText(delta: number): string {
+  return `${delta > 0 ? "+" : "-"}${Math.abs(delta)} ${Math.abs(delta) === 1 ? "step" : "steps"}`;
+}
+
+/** The working line's text for a one-line plan: "Fix the test 2/5 +2 steps · 1 failed". */
+export function workingText(current: { place: string; step: PlanStep }, failed: number, delta: number | undefined): string {
+  return `${current.step.title} ${current.place}${delta === undefined ? "" : ` ${revisionText(delta)}`}${failed ? ` · ${failed} failed` : ""}`;
+}
+
 export const LIST_KINDS = ["line", "steps"] as const;
 
 /** The window's own height: a count, the active step, the next step, the rest. */
@@ -251,9 +265,10 @@ export function trackSteps(previous: StepMark[], steps: PlanStep[], now: number,
 /**
  * Whether the checklist needs frames now: while the agent runs (the activity text, the active
  * step's timer, the pips or the wave move) and while a step seen to end done or failed within
- * `settleMs` still settles.
+ * `settleMs` still settles, or a revision tag made at `revisedAt` still lands.
  */
-export function needsFrames(agentRunning: boolean, marks: StepMark[], now: number, settleMs: number): boolean {
+export function needsFrames(agentRunning: boolean, marks: StepMark[], now: number, settleMs: number, revisedAt?: number): boolean {
+  if (revisedAt !== undefined && now - revisedAt < settleMs) return true;
   return agentRunning || marks.some((mark) => (mark.status === "done" || mark.status === "failed") && mark.since !== undefined && now - mark.since < settleMs);
 }
 

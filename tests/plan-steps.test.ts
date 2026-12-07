@@ -17,8 +17,11 @@ import {
   planRows,
   progressCells,
   progressText,
+  revisionDelta,
+  revisionText,
   stepDuration,
   trackSteps,
+  workingText,
   type PlanStep,
 } from "../compact-tool-rows/plan-format.ts";
 
@@ -135,6 +138,22 @@ test("the one-line plan names the next open step after the one in hand, if any",
   assert.equal(currentStep(steps("ddi"))?.next, undefined);
 });
 
+test("a changed step total is a revision; a new, removed or same-sized plan is not", () => {
+  assert.equal(revisionDelta(4, 6), 2);
+  assert.equal(revisionDelta(6, 5), -1);
+  assert.equal(revisionDelta(0, 4), undefined);
+  assert.equal(revisionDelta(4, 0), undefined);
+  assert.equal(revisionDelta(4, 4), undefined);
+  assert.deepEqual([revisionText(2), revisionText(1), revisionText(-1), revisionText(-3)], ["+2 steps", "+1 step", "-1 step", "-3 steps"]);
+});
+
+test("the working line names the step in hand, its place, a revision and the failures", () => {
+  const current = currentStep(steps("dip"));
+  assert.ok(current);
+  assert.equal(workingText(current, 0, undefined), "step 2 2/3");
+  assert.equal(workingText(current, 1, 2), "step 2 2/3 +2 steps · 1 failed");
+});
+
 test("a plan of up to eight steps lists every step", () => {
   assert.deepEqual(
     planRows(steps("ddddddip")).map((row) => (row.kind === "step" ? row.index : row.kind)),
@@ -224,6 +243,9 @@ test("frames run while the agent works or a finished step settles, then stop", (
   const failed = trackSteps(trackSteps([], steps("i"), 0, true), steps("f"), 1_000, false);
   assert.equal(needsFrames(false, failed, 1_300, 600), true);
   assert.equal(needsFrames(false, failed, 1_600, 600), false);
+  // A revision tag lands for as long as a finished step settles.
+  assert.equal(needsFrames(false, [], 1_300, 600, 1_000), true);
+  assert.equal(needsFrames(false, [], 1_600, 600, 1_000), false);
   // A restored plan has nothing settling.
   assert.equal(needsFrames(false, trackSteps([], steps("di"), 0, true), 0, 600), false);
 });

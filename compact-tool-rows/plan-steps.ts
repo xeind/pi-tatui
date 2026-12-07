@@ -30,8 +30,11 @@ import {
   earlierText,
   progressCells,
   progressText,
+  revisionDelta,
+  revisionText,
   stepDuration,
   trackSteps,
+  workingText,
   type PlanRow,
   type PlanSettings,
   type PlanStep,
@@ -119,11 +122,18 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
   let workingMessage: string | undefined;
   /** The plan's owner on the shared frame clock. */
   const planClock = {};
+  /** The step total's change at the last update, shown as "+2 steps" until the next one. */
+  let revision: { delta: number; since: number } | undefined;
 
   function setSteps(next: PlanStep[], baseline: boolean): void {
+    const delta = baseline ? undefined : revisionDelta(steps.length, next.length);
+    revision = delta === undefined ? undefined : { delta, since: Date.now() };
     marks = trackSteps(marks, next, Date.now(), baseline);
     steps = next;
   }
+
+  const revisionTag = (theme: Theme, now: number): string =>
+    revision ? ` ${landingText(revisionText(revision.delta), settleLevel(now - revision.since, SETTLE_MS), theme)}` : "";
 
   const settleOf = (index: number, now: number): number => {
     const since = marks[index]?.since;
@@ -159,7 +169,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
       const now = Date.now();
       const progress = planProgress(steps);
       const notes = [progress.failed ? theme.fg("error", ` · ${progress.failed} failed`) : "", progress.skipped ? theme.fg("dim", ` · ${progress.skipped} skipped`) : ""].join("");
-      const count = `${theme.fg("muted", `${progress.finished}/${progress.total} steps`)}${notes}`;
+      const count = `${theme.fg("muted", `${progress.finished}/${progress.total} steps`)}${revisionTag(theme, now)}${notes}`;
       // The strip may take what is left after the count and a short activity text.
       const cells = progressCells(steps, planSettings.progress, now, width - visibleWidth(count) - 16);
       const lead = cells ? `${cells.map((cell) => cellText(cell, theme)).join(planSettings.progress === "pips" ? " " : "")}  ` : `${theme.fg("dim", "⋮")} `;
@@ -172,7 +182,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
         const since = marks[current.index]?.since;
         const active = current.step.status === "in_progress";
         const started = active && since !== undefined ? settleLevel(now - since, STEP_START_MS) : 0;
-        const line = `   ${stepLine(current.step, theme, 0, started)} ${theme.fg("muted", current.place)}${notes}`;
+        const line = `   ${stepLine(current.step, theme, 0, started)} ${theme.fg("muted", current.place)}${revisionTag(theme, now)}${notes}`;
         if (!active || !agentRunning || since === undefined) {
           // The next step goes dim at the right edge, cut short or left out so the step in hand stays whole.
           const room = width - visibleWidth(line) - 2;
@@ -196,7 +206,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     const current = currentStep(steps);
     const merged = agentRunning && current !== undefined && !(listOpen ?? planSettings.list === "steps");
     const progress = planProgress(steps);
-    const message = merged ? `${current.step.title} ${current.place}${progress.failed ? ` · ${progress.failed} failed` : ""}` : undefined;
+    const message = merged ? workingText(current, progress.failed, revision?.delta) : undefined;
     if (message !== workingMessage) {
       setPlanStepText(message);
       workingMessage = message;
@@ -213,11 +223,11 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
       requestRender = undefined;
     }
     requestRender?.();
-    if (shown && needsFrames(agentRunning, marks, Date.now(), SETTLE_MS)) {
+    if (shown && needsFrames(agentRunning, marks, Date.now(), SETTLE_MS, revision?.since)) {
       // Each tick draws a frame; once nothing moves, that frame was the resting one and the ticks stop.
       runFrames(planClock, (now) => {
         requestRender?.();
-        return needsFrames(agentRunning, marks, now, SETTLE_MS);
+        return needsFrames(agentRunning, marks, now, SETTLE_MS, revision?.since);
       });
     } else {
       stopFrames(planClock);

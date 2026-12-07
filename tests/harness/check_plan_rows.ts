@@ -150,6 +150,31 @@ function check(name: string, ok: boolean, detail: string): void {
   plan.stop();
 }
 
+// Case: a plan that gains steps shows "+2 steps" beside its place; the tag lands, settles to dim and leaves at the next update (plan-revision-tag).
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.plan(list("ipp"));
+  clock += 3_000;
+  await plan.plan(list("dippp"));
+  const revisedAt = clock;
+  plan.send("agent_end");
+  clock = revisedAt + 20;
+  const landing = plan.draw(80)[0] ?? "";
+  if (print) console.log(`20 ms: ${plain(landing)}`);
+  check("tag beside the place", plain(landing).includes("2/5 +2 steps"), JSON.stringify(plain(landing)));
+  check("tag lands bright at 20 ms", !["absent", DIM].includes(codesAt(landing, "+2 steps")), codesAt(landing, "+2 steps"));
+  clock = revisedAt + 700;
+  const settled = plan.draw(80)[0] ?? "";
+  if (print) console.log(`700 ms: ${plain(settled)}`);
+  check("tag settles to dim", codesAt(settled, "+2 steps") === DIM, `${codesAt(settled, "+2 steps")} not ${DIM}`);
+  check("row with the tag fits 80 columns", visibleWidth(settled) <= 80, `${visibleWidth(settled)}`);
+  plan.send("agent_start");
+  await plan.plan(list("ddipp"));
+  check("tag leaves at the next update", !plain(plan.draw(80)[0] ?? "").includes("steps"), JSON.stringify(plain(plan.draw(80)[0] ?? "")));
+  plan.stop();
+}
+
 // Frame cost: the list while a step runs, with the header on, drawn 1000 times 16 ms apart.
 {
   const plan = start();
