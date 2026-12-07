@@ -38,10 +38,10 @@ import {
   BEAT_ENDS_MS,
   COUNTED_STATES,
   DEFAULT_TREE_SETTINGS,
-  STRIP_CELLS,
+  TIDE_CELLS,
   beatCell,
   beatLevel,
-  beatStrip,
+  beatTide,
   finishedSummary,
   parseTreeSettings,
   stateCounts,
@@ -425,9 +425,11 @@ function heartbeat(state: AgentState, seen: Watched | undefined, width: number, 
     if (state !== "working") return "  ";
     return ` ${theme.style(beatCell(beats, now), { fg: blend(theme.colors.border, theme.colors.accent, beatLevel(beats, now), "srgb") })}`;
   }
-  if (state !== "working") return " ".repeat(STRIP_CELLS + 1);
-  const strip = beatStrip(beats, now);
-  return ` ${theme.fg(strip.includes("⢁") ? "accent" : "dim", strip)}`;
+  if (state !== "working") return " ".repeat(TIDE_CELLS + 1);
+  const tide = beatTide(beats, now);
+  // Quiet for a while, the tide lies flat in the same warning floor colour as the agent's wave.
+  if (waveIsQuiet(beats.at(-1), now)) return ` ${theme.style(tide.map((cell) => cell.glyph).join(""), { fg: blend(theme.colors.dim, theme.colors.warning, 0.75, "srgb") })}`;
+  return ` ${tide.map((cell) => theme.style(cell.glyph, { fg: blend(theme.colors.dim, theme.colors.accent, cell.level, "srgb") })).join("")}`;
 }
 
 /** A pane narrower than this has no room for a heartbeat beside the summary. */

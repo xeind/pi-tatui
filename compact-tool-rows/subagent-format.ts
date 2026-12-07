@@ -65,7 +65,7 @@ export function treeSummary(states: AgentState[], short = false): string {
 
 export const FOLDED_KINDS = ["glyphs", "counts", "blocks"] as const;
 export const ASKING_KINDS = ["pill", "plain"] as const;
-export const HEARTBEAT_KINDS = ["cell", "strip", "none"] as const;
+export const HEARTBEAT_KINDS = ["cell", "tide", "none"] as const;
 export const GLYPH_KINDS = ["wave", "spinner"] as const;
 
 /** How the tree is drawn. Each field picks one of the drawings that share a place. */
@@ -74,7 +74,7 @@ export type TreeSettings = {
   foldedHeader: (typeof FOLDED_KINDS)[number];
   /** An agent that asks a question: a pill with the question under it, or the question on the agent's row. */
   asking: (typeof ASKING_KINDS)[number];
-  /** A working agent's activity beside its text: one cell, a ten-cell strip, or nothing. */
+  /** A working agent's activity beside its text: one cell, a six-cell tide of recent beats, or nothing. */
   heartbeat: (typeof HEARTBEAT_KINDS)[number];
   /** A working agent's marker: a four-cell wave whose shape is the agent's own, or a one-cell spinner. */
   glyph: (typeof GLYPH_KINDS)[number];
@@ -205,20 +205,21 @@ export function beatCell(beats: number[], now: number): string {
   return EIGHTHS_UP[Math.round(beatLevel(beats, now) * 7)];
 }
 
-export const STRIP_CELLS = 10;
-/** A beat crosses the strip in this long. */
-export const STRIP_CROSS_MS = 5_000;
+export const TIDE_CELLS = 6;
+const TIDE_STEP_MS = 1_000;
+const TIDE_HEIGHTS = [4, 4, 3, 3, 2, 2];
+const FILLED_ROWS = "⣀⣤⣶⣿";
 
-/** The ten-cell heartbeat: a flat line, with a two-cell bump for each beat that travels left to right. */
-export function beatStrip(beats: number[], now: number): string {
-  const cells = Array.from({ length: STRIP_CELLS }, () => "⠤");
+/** Beats enter full height at the right, step left once a second and sink; `level` 0-1 is for colour. */
+export function beatTide(beats: number[], now: number): { glyph: string; level: number }[] {
+  const heights = new Array<number>(TIDE_CELLS).fill(1);
   for (const beat of beats) {
-    const at = Math.floor(((now - beat) / STRIP_CROSS_MS) * (STRIP_CELLS - 1));
-    if (at < 0 || at >= STRIP_CELLS - 1) continue;
-    cells[at] = "⢁";
-    cells[at + 1] = "⠢";
+    const step = Math.floor((now - beat) / TIDE_STEP_MS);
+    if (step < 0 || step >= TIDE_CELLS) continue;
+    const cell = TIDE_CELLS - 1 - step;
+    heights[cell] = Math.max(heights[cell], TIDE_HEIGHTS[step]);
   }
-  return cells.join("");
+  return heights.map((height) => ({ glyph: FILLED_ROWS[height - 1], level: (height - 1) / 3 }));
 }
 
 type SessionToolCall = { id?: string; type?: string; name?: string; arguments?: Record<string, unknown> };

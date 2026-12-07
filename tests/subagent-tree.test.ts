@@ -4,7 +4,7 @@ import {
   agentState,
   beatCell,
   beatLevel,
-  beatStrip,
+  beatTide,
   callCount,
   changedCells,
   currentAction,
@@ -27,8 +27,8 @@ import {
 
 test("tree settings pick one drawing for each place, and a wrong entry keeps its default", () => {
   assert.deepEqual(parseTreeSettings("{}").tree, DEFAULT_TREE_SETTINGS);
-  const { tree, problems } = parseTreeSettings('{"tree": {"foldedHeader": "counts", "asking": "badge", "heartbeat": "strip", "glyph": "spinner", "foldFinished": true, "rails": 1}}');
-  assert.deepEqual(tree, { foldedHeader: "counts", asking: "pill", heartbeat: "strip", glyph: "spinner", foldFinished: true });
+  const { tree, problems } = parseTreeSettings('{"tree": {"foldedHeader": "counts", "asking": "badge", "heartbeat": "tide", "glyph": "spinner", "foldFinished": true, "rails": 1}}');
+  assert.deepEqual(tree, { foldedHeader: "counts", asking: "pill", heartbeat: "tide", glyph: "spinner", foldFinished: true });
   assert.deepEqual([DEFAULT_TREE_SETTINGS.glyph, DEFAULT_TREE_SETTINGS.heartbeat], ["wave", "none"], "the wave shows activity, so no heartbeat stands beside it");
   assert.equal(DEFAULT_TREE_SETTINGS.foldFinished, false, "every finished agent keeps its row unless asked");
   assert.deepEqual(problems, ['"tree.asking" must be one of "pill", "plain"', '"tree.rails" is not a setting']);
@@ -95,13 +95,30 @@ test("the heartbeat cell jumps on a beat and is flat two seconds later", () => {
   assert.equal(beatCell([], 0), "▁");
 });
 
-test("the heartbeat strip is flat when quiet, and each beat crosses it once", () => {
-  assert.equal(beatStrip([], 9_000), "⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤");
-  assert.equal(beatStrip([9_000], 9_000), "⢁⠢⠤⠤⠤⠤⠤⠤⠤⠤");
-  assert.equal(beatStrip([9_000], 11_500), "⠤⠤⠤⠤⢁⠢⠤⠤⠤⠤");
-  assert.equal(beatStrip([9_000], 14_000), "⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤", "it has left the strip");
-  assert.equal(beatStrip([9_000, 11_500], 11_500), "⢁⠢⠤⠤⢁⠢⠤⠤⠤⠤");
-  for (let now = 9_000; now < 15_000; now += 37) assert.equal([...beatStrip([9_000, 10_100], now)].length, 10);
+test("the heartbeat tide: a beat enters bright at the right, steps left once a second and sinks", () => {
+  const glyphs = (beats: number[], now: number) => beatTide(beats, now).map((cell) => cell.glyph).join("");
+  const levels = (beats: number[], now: number) => beatTide(beats, now).map((cell) => cell.level);
+  assert.equal(glyphs([], 9_000), "⣀⣀⣀⣀⣀⣀", "flat with no beats");
+  assert.deepEqual(levels([], 9_000), [0, 0, 0, 0, 0, 0]);
+  assert.equal(glyphs([9_000], 9_000), "⣀⣀⣀⣀⣀⣿", "a new beat is full height at the right edge");
+  assert.equal(levels([9_000], 9_000)[5], 1, "and full colour");
+  assert.equal(glyphs([9_000], 10_200), "⣀⣀⣀⣀⣿⣀", "a second later it is one cell left");
+  assert.equal(glyphs([9_000], 11_000), "⣀⣀⣀⣶⣀⣀", "and lower");
+  assert.equal(glyphs([9_000], 14_500), "⣤⣀⣀⣀⣀⣀", "at the left edge it is low");
+  assert.equal(glyphs([9_000], 15_000), "⣀⣀⣀⣀⣀⣀", "after six seconds it has left");
+  assert.equal(glyphs([9_000, 11_100], 11_100), "⣀⣀⣀⣶⣀⣿", "two beats stand apart");
+  // The tide's text changes only when a second has passed since a beat: at most once a second for one beat.
+  let last = glyphs([9_000], 9_000);
+  let changes = 0;
+  for (let now = 9_000; now < 16_000; now += 37) {
+    const tide = glyphs([9_000], now);
+    assert.equal([...tide].length, 6);
+    if (tide !== last) changes++;
+    last = tide;
+  }
+  assert.equal(changes, 6, "one step a second, six steps, then still");
+  for (const level of levels([9_000], 11_000)) assert.ok(level >= 0 && level <= 1);
+  assert.ok(levels([9_000], 11_000)[3] < 1 && levels([9_000], 11_000)[3] > 0, "a beat dims as it goes");
 });
 
 test("an agent's current action is the tool call with no result yet", () => {

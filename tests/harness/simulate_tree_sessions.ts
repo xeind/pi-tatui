@@ -163,6 +163,12 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   assert.match(phone[0], new RegExp(String.raw`… +1 asking · 2\/5 done · ${time}$`), "the header's call text gives way to the count and the time");
   assert.match(phone[3], new RegExp(String.raw`^ ├─ [⠀-⣿] delegate  Task 2\..* ${time}$`), "a narrow row has a one-cell spinner, not the wave, and ends in its whole duration");
   assert.doesNotMatch(phone[3], /calls/, "a narrow row drops the call count");
+  // The heartbeat tide: six cells of recent beats beside a working agent's text, and none beside the others.
+  applyTreeSettings({ ...DEFAULT_TREE_SETTINGS, heartbeat: "tide" });
+  lines = show();
+  assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\. +[⣀⣤⣶⣿]{6} +3 calls +${time}$`), "a working agent has a six-cell tide");
+  assert.doesNotMatch(lines[2], /[⣀⣤⣶⣿]{6}/, "a finished agent has none");
+  for (let width = 20; width <= 160; width++) for (const line of view.render(width)) assert.ok(strip(line).length <= width, `the tide fits ${width} columns`);
   // The rest of this case covers the drawings that settings switch on: the spinner, the heartbeat cell, the shared row.
   applyTreeSettings({ ...DEFAULT_TREE_SETTINGS, foldFinished: true, glyph: "spinner", heartbeat: "cell" });
   lines = show();
