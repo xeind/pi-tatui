@@ -8,7 +8,6 @@
 //     gone) returns pi's own result, turns itself off with one notice, and stays off; its wrapper
 //     stays on the prototype, so a wrapper another extension put on top keeps working ("throws");
 //   - a patch whose target lacks a member it needs is not installed, with one notice ("needs").
-// The rare-states compaction patch is not covered yet.
 // Usage, from this folder: node --import ./register.mjs check_patch_guards.ts
 //   With "status" it only loads pi-tatui on the pi the harness runs and prints /tatui-status
 //   (check_pi_update.sh reads it).
@@ -17,11 +16,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AssistantMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { Markdown, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import rows from "../../compact-tool-rows/index.ts";
 import userMessageBar from "../../user-message-bar.ts";
+import rareStates from "../../rare-states.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
@@ -40,6 +40,8 @@ const SLOTS: Slot[] = [
   slot("code panel", Markdown.prototype, "renderToken"),
   slot("code copy", TuiAltScreen.prototype, "getActiveSelectionText"),
   slot("fullscreen hover", TuiAltScreen.prototype, "handleTerminalInput", false),
+  slot("compaction line", CompactionSummaryMessageComponent.prototype, "render"),
+  slot("compaction click", CompactionSummaryMessageComponent.prototype, "handleMouse"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {
@@ -76,6 +78,7 @@ function run(): { patched: string[]; renderers: number; status: () => Promise<st
   const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
   rows(pi);
   userMessageBar(pi);
+  rareStates(pi);
   for (const fn of handlers.get("session_start") ?? []) fn({}, ctx);
   const changed = () => SLOTS.filter((s) => s.proto[s.method] !== pristine.get(s)).map((s) => s.name);
   return {
@@ -107,7 +110,7 @@ if (result.renderers === 0) failures.push("PI_TATUI_SAFE=1 also turned the core 
 // /tatui-status names every patch and why it is off.
 const safeStatus = await result.status();
 if (!safeStatus) failures.push("no /tatui-status command");
-else if ((safeStatus.match(/off \(PI_TATUI_SAFE=1\)/g) ?? []).length < 6) failures.push(`/tatui-status in safe mode: ${JSON.stringify(safeStatus)}`);
+else if ((safeStatus.match(/off \(PI_TATUI_SAFE=1\)/g) ?? []).length < 7) failures.push(`/tatui-status in safe mode: ${JSON.stringify(safeStatus)}`);
 result.shutdown();
 report.push(`PI_TATUI_SAFE=1: ${result.patched.length} patched, ${result.renderers} tool renderers`);
 delete process.env.PI_TATUI_SAFE;
@@ -129,7 +132,7 @@ result = run();
 const status = await result.status();
 const FEATURES = ["prompt bar", "queued messages", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"];
 for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
-if ((status?.match(/ held$/gm) ?? []).length !== 6) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
+if ((status?.match(/ held$/gm) ?? []).length !== 7) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
 if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);
 if (status) report.push(`/tatui-status lists ${FEATURES.length} patches and tui`);
 const missing = SLOTS.map((s) => s.name).filter((name) => !result.patched.includes(name));
@@ -183,6 +186,7 @@ function loadOn(ui: object) {
   };
   rows(pi);
   userMessageBar(pi);
+  rareStates(pi);
   for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } });
 }
 
@@ -208,6 +212,7 @@ async function checkThrows(): Promise<number> {
     prompt: ["pi prompt"],
     queued: ["pi queued"],
     reply: ["pi reply"],
+    compaction: ["pi compaction"],
     code: ["pi code"],
     copy: "pi copy",
     input: "pi input",
@@ -216,12 +221,14 @@ async function checkThrows(): Promise<number> {
     prompt: slots(UserMessageComponent.prototype),
     queued: slots(TruncatedText.prototype),
     reply: slots(AssistantMessageComponent.prototype),
+    compaction: slots(CompactionSummaryMessageComponent.prototype),
     code: slots(Markdown.prototype),
     screen: slots(TuiAltScreen.prototype),
   };
   protos.prompt.render = () => pi.prompt;
   protos.queued.render = () => pi.queued;
   protos.reply.render = () => pi.reply;
+  protos.compaction.render = () => pi.compaction;
   protos.code.renderToken = () => pi.code;
   protos.screen.getActiveSelectionText = () => pi.copy;
   protos.screen.handleTerminalInput = () => pi.input;
@@ -231,6 +238,7 @@ async function checkThrows(): Promise<number> {
     prompt: method(protos.prompt, "render"),
     queued: method(protos.queued, "render"),
     reply: method(protos.reply, "render"),
+    compaction: method(protos.compaction, "render"),
     code: method(protos.code, "renderToken"),
     copy: method(protos.screen, "getActiveSelectionText"),
     input: method(protos.screen, "handleTerminalInput"),
@@ -244,6 +252,10 @@ async function checkThrows(): Promise<number> {
   expect("prompt bar", wrapped.prompt.call({ outputPad: 1 }, 80), pi.prompt);
   expect("queued messages", wrapped.queued.call({ text: "Steering: fix it", paddingX: 0 }, 80), pi.queued);
   expect("thinking line", wrapped.reply.call({ hiddenThinkingLabel: "Thinking..." }, 80), pi.reply);
+  state.broken = false;
+  // A compaction view whose expanded field pi renamed: the one line must not hide an open summary.
+  expect("compaction line", wrapped.compaction.call({ isExpanded: true, message: { tokensBefore: 42_000 } }, 80), pi.compaction);
+  state.broken = true;
   state.broken = false;
   // Markdown without its private theme field, as if pi renamed it; a non-shell block reads it to highlight.
   expect("code panel", wrapped.code.call({}, { type: "code", text: "let a = 1", lang: "ts" }, 80, undefined), pi.code);
@@ -261,7 +273,7 @@ async function checkThrows(): Promise<number> {
   if (protos.prompt.render !== wrapped.prompt) failed.push("the prompt bar's wrapper left the prototype");
   if (protos.code.renderToken !== wrapped.code) failed.push("the code panel's wrapper left the prototype");
   await tick();
-  const features = ["prompt bar", "queued messages", "thinking line", "code panel", "code copy", "fullscreen hover"];
+  const features = ["prompt bar", "queued messages", "thinking line", "compaction line", "code panel", "code copy", "fullscreen hover"];
   for (const feature of features) {
     const sent = state.notices.filter((notice) => notice.includes(feature));
     if (sent.length !== 1) failed.push(`${feature}: ${sent.length} notices, want 1`);
@@ -276,6 +288,10 @@ async function checkNeeds(): Promise<number> {
   const screen = slots(TuiAltScreen.prototype);
   const copy = screen.getActiveSelectionText;
   delete screen.getSelectionBounds;
+  // The compaction view without setExpanded: its click could not open the summary the one line hides.
+  const compaction = slots(CompactionSummaryMessageComponent.prototype);
+  const [render, click] = [compaction.render, compaction.handleMouse];
+  delete compaction.setExpanded;
   const { state, ui } = breakableUi();
   loadOn(ui);
   await tick();
@@ -283,7 +299,10 @@ async function checkNeeds(): Promise<number> {
   if (screen.getActiveSelectionText !== copy) failed.push("the copy filter was installed without getSelectionBounds");
   const sent = state.notices.filter((notice) => notice.includes("code copy"));
   if (sent.length !== 1 || !sent[0].includes("getSelectionBounds")) failed.push(`code copy notices: ${JSON.stringify(sent)}`);
+  if (compaction.render !== render || compaction.handleMouse !== click) failed.push("the compaction line was installed without setExpanded");
+  const folded = state.notices.filter((notice) => notice.includes("compaction line"));
+  if (folded.length !== 1 || !folded[0].includes("setExpanded")) failed.push(`compaction line notices: ${JSON.stringify(folded)}`);
   for (const failure of failed) console.log(`FAIL ${failure}`);
-  console.log(`${failed.length ? "FAIL" : "needs ok"}: the copy filter stays off without getSelectionBounds, with ${sent.length} notice`);
+  console.log(`${failed.length ? "FAIL" : "needs ok"}: the copy filter stays off without getSelectionBounds and the compaction line without setExpanded, one notice each`);
   return failed.length ? 1 : 0;
 }

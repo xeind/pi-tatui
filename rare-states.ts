@@ -12,6 +12,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
+import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { SETTLE_STEPS, formatDuration, runningGlyph, settleLevel } from "./compact-tool-rows/format.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
@@ -113,14 +114,15 @@ export default function (pi: ExtensionAPI) {
   // Pi draws a collapsed compaction as a padded box ("[compaction] Compacted from 42k tokens") and has
   // no hook for it, so its render is wrapped: collapsed, it is one line, "─── ✓ 42k → 11k tok ───",
   // whose sides close in from the edges for COMPACTION_FOLD_MS after the compaction, then hold still.
-  // Expanded (ctrl+o), pi draws the summary as before.
+  // Expanded (ctrl+o), pi draws the summary as before. Both wraps go through the patch layer
+  // (compact-tool-rows/pi-patches.ts) as one feature: when either cannot hold, pi draws its own box.
   type CompactionView = { expanded?: boolean; message?: { tokensBefore?: number } };
   type Render = (this: CompactionView, width: number) => string[];
-  const compactionPrototype = CompactionSummaryMessageComponent?.prototype as unknown as Record<PropertyKey, unknown> | undefined;
-  const compactionOriginal = (compactionPrototype?.[COMPACTION_ORIGINAL] ?? compactionPrototype?.render) as Render | undefined;
-  const compactionWrapper: Render = function (width) {
+  const compactionWrapper = (compactionOriginal: Render): Render => function (width) {
+    // The one line hides the summary: without pi's expanded field it could hide an open one.
+    if (typeof this.expanded !== "boolean") throw new Error("pi has no CompactionSummaryMessageComponent.expanded");
     const rawTheme = ui?.theme;
-    if (!rawTheme || this.expanded || !compactionOriginal) return (compactionOriginal as Render).call(this, width);
+    if (!rawTheme || this.expanded) return compactionOriginal.call(this, width);
     const theme = rowTheme(rawTheme);
     const before = this.message?.tokensBefore;
     const seen = before !== undefined ? compactions.get(before) : undefined;
@@ -130,24 +132,19 @@ export default function (pi: ExtensionAPI) {
     const lead = " ".repeat(Math.max(0, Math.floor((width - 2 * side - label.length - 2) / 2)));
     return [truncateToWidth(`${lead}${rule} ${theme.fg("success", mark)}${theme.fg("dim", rest.join(""))} ${rule}`, width, "…")];
   };
-  if (compactionPrototype && compactionOriginal) {
-    compactionPrototype[COMPACTION_ORIGINAL] = compactionOriginal;
-    compactionPrototype.render = compactionWrapper;
-  }
   // Pi's box opens on a click through a child laid out under its padding; the one line has no such child,
   // so while it is collapsed a left click on it opens the summary here, as pi's own click does.
   type MouseEvent = { type?: string; button?: string };
   type HandleMouse = (this: CompactionView & { setExpanded?: (expanded: boolean) => void }, event: MouseEvent) => unknown;
-  const mouseOriginal = (compactionPrototype?.[COMPACTION_MOUSE_ORIGINAL] ?? compactionPrototype?.handleMouse) as HandleMouse | undefined;
-  const mouseWrapper: HandleMouse = function (event) {
-    if (this.expanded || !ui?.theme || event.type !== "click" || event.button !== "left") return mouseOriginal?.call(this, event);
+  const mouseWrapper = (mouseOriginal: HandleMouse): HandleMouse => function (event) {
+    if (this.expanded || !ui?.theme || event.type !== "click" || event.button !== "left") return mouseOriginal.call(this, event);
     this.setExpanded?.(true);
     return { handled: true };
   };
-  if (compactionPrototype && mouseOriginal) {
-    compactionPrototype[COMPACTION_MOUSE_ORIGINAL] = mouseOriginal;
-    compactionPrototype.handleMouse = mouseWrapper;
-  }
+  // The click first: the one line is drawn only where a click can open it.
+  const compactionTarget = CompactionSummaryMessageComponent?.prototype;
+  const compactionClick = patchMethod<HandleMouse>("compaction line", compactionTarget, "handleMouse", COMPACTION_MOUSE_ORIGINAL, mouseWrapper, ["setExpanded"]);
+  const compactionLineView = compactionClick && patchMethod<Render>("compaction line", compactionTarget, "render", COMPACTION_ORIGINAL, compactionWrapper);
 
 
   const renderLines = (width: number, rawTheme: Theme): string[] => {
@@ -310,15 +307,9 @@ export default function (pi: ExtensionAPI) {
     clearTimeout(switchTimer);
     ui?.setWidget(FOLD_WIDGET, undefined);
     redraw = undefined;
-    // After a reload the newer instance's wrapper is in place; leave it.
-    if (compactionPrototype && compactionPrototype.render === compactionWrapper) {
-      compactionPrototype.render = compactionPrototype[COMPACTION_ORIGINAL];
-      delete compactionPrototype[COMPACTION_ORIGINAL];
-    }
-    if (compactionPrototype && compactionPrototype.handleMouse === mouseWrapper) {
-      compactionPrototype.handleMouse = compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
-      delete compactionPrototype[COMPACTION_MOUSE_ORIGINAL];
-    }
+    // After a reload the newer instance's wrapper is in place; restore() leaves it.
+    compactionLineView?.restore();
+    compactionClick?.restore();
     state = { kind: "none" };
     activeCompaction = undefined;
     retryAttempt = 0;
