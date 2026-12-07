@@ -5,13 +5,15 @@
 //
 // The same wrapper gives bold text in a reply a colour of its own (see emphasis-format.ts).
 //
-// Pi has no hook for how an assistant message is drawn, so this wraps AssistantMessageComponent.render.
+// Pi has no hook for how an assistant message is drawn, so this wraps AssistantMessageComponent.render,
+// through the patch layer (pi-patches.ts): with the layer off, replies draw as pi draws them.
 import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { indexedColor } from "@earendil-works/pi-tui";
 import { COLOR_SETTINGS_PATH, rowTheme } from "./drawing.ts";
 import { colorBold, parseReplyBold } from "./emphasis-format.ts";
+import { patchMethod } from "./pi-patches.ts";
 import { stripClosedThoughtLines } from "./thought-format.ts";
 
 /**
@@ -32,11 +34,6 @@ type Message = {
 type Render = (this: Message, width: number) => string[];
 
 export function registerThinkingLine(pi: ExtensionAPI): void {
-  const prototype = AssistantMessageComponent?.prototype as unknown as Record<PropertyKey, unknown> | undefined;
-  if (typeof prototype?.render !== "function") return;
-  const original = (prototype[ORIGINAL] ?? prototype.render) as Render;
-  prototype[ORIGINAL] = original;
-
   /** Cached output keyed by the lines array pi returns, so repeated frames are O(1). */
   const drawnCache = new WeakMap<readonly string[], { label: string; bold: string; lines: string[] }>();
 
@@ -56,7 +53,7 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
     return boldFor.code;
   };
 
-  const wrapper: Render = function (width) {
+  const wrapper = (original: Render): Render => function (width) {
     const lines = original.call(this, width);
     const label = this.hiddenThinkingLabel?.trim() ?? "";
     const bold = boldCode();
@@ -76,7 +73,8 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
     drawnCache.set(lines, { label, bold, lines: result });
     return result;
   };
-  prototype.render = wrapper;
+  const patched = patchMethod<Render>("thinking line", AssistantMessageComponent?.prototype, "render", ORIGINAL, wrapper);
+  if (!patched) return;
 
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
@@ -89,8 +87,6 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
   });
   pi.on("session_shutdown", () => {
     ui = undefined;
-    if (prototype.render !== wrapper) return;
-    prototype.render = original;
-    delete prototype[ORIGINAL];
+    patched.restore();
   });
 }

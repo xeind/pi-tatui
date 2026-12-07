@@ -4,13 +4,14 @@
 //
 // Pi has no hook for how a user message is drawn, so this wraps the render method of its exported
 // UserMessageComponent and puts the bar before each line, at the cost of the right padding
-// column. If a pi release
-// changes that component, the bar is skipped and messages draw as pi draws them.
+// column. The wrap goes through pi-tatui's patch layer (compact-tool-rows/pi-patches.ts): when the
+// layer is off, or a pi release changes that component, messages draw as pi draws them.
 import { UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { TruncatedText, sliceByColumn, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
+import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
@@ -49,11 +50,6 @@ function colorKey(color: Color | undefined): string {
 }
 
 export default function (pi: ExtensionAPI) {
-  const prototype = UserMessageComponent?.prototype as unknown as Record<PropertyKey, unknown> | undefined;
-  if (typeof prototype?.render !== "function") return;
-  const original = (prototype[ORIGINAL] ?? prototype.render) as Render;
-  prototype[ORIGINAL] = original;
-
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   const drawn = new WeakMap<readonly string[], { paletteKey: string; settled: boolean; expanded: boolean; lines: string[] }>();
@@ -79,7 +75,7 @@ export default function (pi: ExtensionAPI) {
     });
   };
 
-  const wrapper = function (this: { outputPad?: number }, width: number): readonly string[] {
+  const promptWrapper = (original: Render): Render => function (this: { outputPad?: number }, width: number): readonly string[] {
     const lines = original.call(this, width);
     const theme = ui?.theme && rowTheme(ui.theme);
     if (!theme || lines.length === 0 || (this.outputPad ?? 0) < 1) return lines;
@@ -180,20 +176,18 @@ export default function (pi: ExtensionAPI) {
     }
     return barred;
   };
-  prototype.render = wrapper;
+  const prompt = patchMethod<Render>("prompt bar", UserMessageComponent?.prototype, "render", ORIGINAL, promptWrapper);
 
   // Messages that wait for the agent. Pi draws them as dim text through TruncatedText and has no
   // hook for them, so that component's render is wrapped the same way. A steering message gets a
   // solid bar breathing from border to dim; a follow-up gets a dashed bar; each has its own tag.
-  const queuedPrototype = TruncatedText?.prototype as unknown as Record<PropertyKey, unknown> | undefined;
   type QueuedRender = (this: { text?: string; paddingX?: number }, width: number) => string[];
-  const queuedOriginal = (queuedPrototype?.[QUEUED_ORIGINAL] ?? queuedPrototype?.render) as QueuedRender | undefined;
   /** When each waiting row first appeared and was last drawn, by kind and text. */
   const queuedRows = new Map<string, { appearedAt: number; drawnAt: number }>();
-  const queuedWrapper: QueuedRender = function (width) {
+  const queuedWrapper = (queuedOriginal: QueuedRender): QueuedRender => function (width) {
     const theme = ui?.theme && rowTheme(ui.theme);
     const queued = theme && typeof this.text === "string" ? queuedLine(this.text) : undefined;
-    if (!theme || !queued) return (queuedOriginal as QueuedRender).call(this, width);
+    if (!theme || !queued) return queuedOriginal.call(this, width);
     const pad = " ".repeat(this.paddingX ?? 0);
     const now = Date.now();
     queuedDrawnAt = now;
@@ -231,10 +225,7 @@ export default function (pi: ExtensionAPI) {
     const tagText = theme.style(tag, { fg: landing(waiting), bg: "userMessageBg" });
     return [truncateToWidth(pad + bar + fill + tagText, width, "…")];
   };
-  if (queuedPrototype && queuedOriginal) {
-    queuedPrototype[QUEUED_ORIGINAL] = queuedOriginal;
-    queuedPrototype.render = queuedWrapper;
-  }
+  const queued = patchMethod<QueuedRender>("queued messages", TruncatedText?.prototype, "render", QUEUED_ORIGINAL, queuedWrapper);
 
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
@@ -263,7 +254,7 @@ export default function (pi: ExtensionAPI) {
       keepDrawing(BAR_SETTLE_MS + 2 * FRAME_MS);
     }
   });
-  pi.registerCommand("prompt-expand", {
+  if (prompt) pi.registerCommand("prompt-expand", {
     description: "Toggle between 2-line clamped user prompts and full prompt text",
     handler: async (_args, ctx) => {
       expandAllPrompts = !expandAllPrompts;
@@ -279,13 +270,8 @@ export default function (pi: ExtensionAPI) {
     requestRender = undefined;
     activeMessage = undefined;
     queuedRows.clear();
-    // After a reload the newer instance's wrapper is in place; leave it.
-    if (queuedPrototype?.render === queuedWrapper) {
-      queuedPrototype.render = queuedOriginal;
-      delete queuedPrototype[QUEUED_ORIGINAL];
-    }
-    if (prototype.render !== wrapper) return;
-    prototype.render = original;
-    delete prototype[ORIGINAL];
+    // After a reload the newer instance's wrapper is in place; restore() leaves it.
+    queued?.restore();
+    prompt?.restore();
   });
 }

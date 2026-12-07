@@ -5,11 +5,13 @@
 // A row's code starts one pad cell in. Pi's fullscreen copy takes every selected cell, so the
 // copy method of pi-tui's TuiAltScreen is wrapped too: on a panel row it drops the pad and pi's
 // margin before it. It relies on three TuiAltScreen methods pi-tui does not publish;
-// tests/harness/simulate_code_panel.ts fails by name if one goes.
+// tests/harness/simulate_code_panel.ts fails by name if one goes. Both wraps go through the patch
+// layer (pi-patches.ts): with the layer off, code blocks and copies are pi's own.
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, TuiAltScreen, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { codePanelRows, trimPanelPad } from "./code-panel-format.ts";
 import { rowTheme } from "./drawing.ts";
+import { patchMethod } from "./pi-patches.ts";
 import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
@@ -79,13 +81,9 @@ function tintCodes(theme: Theme): { open: string; close: string } | undefined {
 }
 
 export function registerCodePanel(pi: ExtensionAPI): void {
-  const prototype = (Markdown as unknown as { prototype?: Record<PropertyKey, unknown> }).prototype;
-  if (typeof prototype?.renderToken !== "function") return;
-  const original = (prototype[ORIGINAL] ?? prototype.renderToken) as RenderToken;
-  prototype[ORIGINAL] = original;
   let ui: ExtensionContext["ui"] | undefined;
 
-  const wrapper: RenderToken = function (token, width, nextTokenType, ...rest) {
+  const wrapper = (original: RenderToken): RenderToken => function (token, width, nextTokenType, ...rest) {
     const theme = token.type === "code" && width >= MIN_WIDTH && ui?.theme ? rowTheme(ui.theme) : undefined;
     const tint = theme && tintCodes(theme);
     if (!theme || !tint) return original.call(this, token, width, nextTokenType, ...rest);
@@ -106,27 +104,16 @@ export function registerCodePanel(pi: ExtensionAPI): void {
     // The blank row pi puts after a block, unless a space token follows.
     return nextTokenType && nextTokenType !== "space" ? [...rows, ""] : rows;
   };
-  prototype.renderToken = wrapper;
+  const panel = patchMethod<RenderToken>("code panel", Markdown?.prototype, "renderToken", ORIGINAL, wrapper);
 
-  const screen: object | undefined = TuiAltScreen?.prototype;
-  const copy = screen && (Reflect.get(screen, ORIGINAL_COPY) ?? Reflect.get(screen, "getActiveSelectionText"));
-  const copyFilter = typeof copy === "function" ? withoutPads(copy) : undefined;
-  if (screen && copyFilter) {
-    Reflect.set(screen, ORIGINAL_COPY, copy);
-    Reflect.set(screen, "getActiveSelectionText", copyFilter);
-  }
+  const copy = patchMethod<SelectionText>("code copy", TuiAltScreen?.prototype, "getActiveSelectionText", ORIGINAL_COPY, withoutPads);
 
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
   });
   pi.on("session_shutdown", () => {
     ui = undefined;
-    if (screen && copyFilter && Reflect.get(screen, "getActiveSelectionText") === copyFilter) {
-      Reflect.set(screen, "getActiveSelectionText", copy);
-      Reflect.deleteProperty(screen, ORIGINAL_COPY);
-    }
-    if (prototype.renderToken !== wrapper) return;
-    prototype.renderToken = original;
-    delete prototype[ORIGINAL];
+    copy?.restore();
+    panel?.restore();
   });
 }

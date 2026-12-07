@@ -10,6 +10,7 @@ import { type Run, tuiRuns } from "../tui-bridge/settle-line.ts";
 export type { Run };
 import { tuiSweep } from "../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
+import { patchesAllowed } from "./pi-patches.ts";
 import type { Role, Span } from "./command-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
 import {
@@ -724,23 +725,23 @@ function clearHoverOnPointerReport(data: string): void {
 // Patching the prototype covers the TUI pi builds on a switch to fullscreen; the hook lives on
 // the prototype under a global symbol so a reloaded extension replaces it instead of stacking.
 const FULLSCREEN_INPUT_HOOK = Symbol.for("pi-display.fullscreen-input-hook");
-type HookedInput = {
-  handleTerminalInput(data: string): void;
-  [FULLSCREEN_INPUT_HOOK]?: (data: string) => void;
-};
+type InputHook = ((data: string) => void) | undefined;
 
 function watchFullscreenInput(onInput: (data: string) => void): () => void {
-  const proto = TuiAltScreen.prototype as unknown as HookedInput;
+  // A patch of pi's internals: off with the patch layer (pi-patches.ts), or when pi has no such method.
+  // handleTerminalInput is private to TuiAltScreen, so it is read and written by name.
+  const proto: object | undefined = TuiAltScreen?.prototype;
+  const original: unknown = proto && Reflect.get(proto, "handleTerminalInput");
+  if (!proto || typeof original !== "function" || !patchesAllowed()) return () => {};
   if (!Object.hasOwn(proto, FULLSCREEN_INPUT_HOOK)) {
-    const original = proto.handleTerminalInput;
-    proto.handleTerminalInput = function (this: HookedInput, data: string) {
-      proto[FULLSCREEN_INPUT_HOOK]?.(data);
+    Reflect.set(proto, "handleTerminalInput", function (this: object, data: string) {
+      (Reflect.get(proto, FULLSCREEN_INPUT_HOOK) as InputHook)?.(data);
       return original.call(this, data);
-    };
+    });
   }
-  proto[FULLSCREEN_INPUT_HOOK] = onInput;
+  Reflect.set(proto, FULLSCREEN_INPUT_HOOK, onInput);
   return () => {
-    if (proto[FULLSCREEN_INPUT_HOOK] === onInput) proto[FULLSCREEN_INPUT_HOOK] = undefined;
+    if (Reflect.get(proto, FULLSCREEN_INPUT_HOOK) === onInput) Reflect.set(proto, FULLSCREEN_INPUT_HOOK, undefined);
   };
 }
 
