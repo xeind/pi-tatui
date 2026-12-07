@@ -1,9 +1,9 @@
-// Draw a code block through pi's real Markdown with the code panel on, and check what a mouse copy
-// in pi would take from it: each row's text with terminal codes stripped and trailing spaces trimmed.
+// Draw a code block through pi's real Markdown with the code panel on, then copy it the way pi's
+// fullscreen mode does: real mouse input to pi-tui's TuiAltScreen, which owns selection and copy.
 // Usage, from this folder: gtimeout 30 node --import ./register.mjs simulate_code_panel.ts [width]
 import assert from "node:assert/strict";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { Markdown, stripTerminalSequences, type Terminal, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
 
 const WIDTH = Number(process.argv[2] ?? 72);
@@ -22,6 +22,12 @@ const pi: any = {
   registerToolRenderer: () => {},
 };
 const before = (Markdown.prototype as any).renderToken;
+// The copy filter relies on these TuiAltScreen methods, which pi-tui does not publish. A pi update
+// that renames or drops one must fail here, by name, before a copy quietly keeps the pad.
+for (const name of ["getActiveSelectionText", "getSelectionBounds", "getSelectionSourceLine"]) {
+  assert.equal(typeof Reflect.get(TuiAltScreen.prototype, name), "function", `pi-tui's TuiAltScreen has no ${name}(): the code panel's copy filter needs it`);
+}
+const copyBefore = Reflect.get(TuiAltScreen.prototype, "getActiveSelectionText");
 extension(pi);
 const ui: any = { theme, setWidget: () => {}, onTerminalInput: () => () => {}, notify: () => {} };
 const emit = (name: string) => handlers.get(name)?.forEach((fn) => fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } }));
@@ -29,32 +35,88 @@ emit("session_start");
 
 const draw = () => new Markdown(TEXT, 1, 0, getMarkdownTheme()).render(WIDTH);
 const lines = draw();
-const copied = lines.map((line) => stripTerminalSequences(line).trimEnd());
+const shown = lines.map((line) => stripTerminalSequences(line).trimEnd());
 for (const [index, line] of lines.entries()) assert.ok(visibleWidth(line) <= WIDTH, `line ${index} fits (${visibleWidth(line)} > ${WIDTH})`);
-assert.ok(!copied.some((line) => line.includes("```")), "no fence is drawn");
+assert.ok(!shown.some((line) => line.includes("```")), "no fence is drawn");
 
-// The command's rows, read back the way a copy reads them, hold the command and nothing else.
-const commandStart = copied.findIndex((line) => line.trim().startsWith("ssh -t"));
-const commandRows = copied.slice(commandStart, commandStart + Math.ceil(COMMAND.length / (WIDTH - 2)) + 1).filter((line) => line.trim() !== "");
+// pi's fullscreen screen with this message, and a mouse. Copies land in `copies`.
+let input: (data: string) => void = () => {};
+const terminal: Terminal = {
+  start: (onInput: (data: string) => void) => (input = onInput),
+  stop: () => {},
+  drainInput: async () => {},
+  write: () => {},
+  columns: WIDTH,
+  rows: lines.length + 4,
+  kittyProtocolActive: false,
+  moveBy: () => {},
+  hideCursor: () => {},
+  showCursor: () => {},
+  clearLine: () => {},
+  clearFromCursor: () => {},
+  clearScreen: () => {},
+  setTitle: () => {},
+  setProgress: () => {},
+  setProgramStatus: () => {},
+};
+const copies: string[] = [];
+/** pi's fullscreen renderer, drawn on demand instead of on its next tick. */
+class Screen extends TuiAltScreen {
+  draw(): void {
+    this.doRender();
+  }
+}
+const screen = new Screen(terminal, false, undefined, { copySelection: (text: string) => (copies.push(text), true) });
+screen.addChild(new Markdown(TEXT, 1, 0, getMarkdownTheme()));
+screen.start();
+screen.draw();
+const rows = screen.getScreenLines().map((line) => stripTerminalSequences(line).trimEnd());
+/** Press at (x, y), drag to (toX, toY), release; columns and rows from 0. Returns what pi copied. */
+const copy = (x: number, y: number, toX = x, toY = y, clicks = 1): string => {
+  const at = (button: number, cx: number, cy: number, end: string) => input(`\x1b[<${button};${cx + 1};${cy + 1}${end}`);
+  for (let click = 0; click < clicks; click++) {
+    at(0, x, y, "M");
+    if (toX !== x || toY !== y) at(32, toX, toY, "M");
+    at(0, toX, toY, "m");
+  }
+  screen.draw();
+  return copies.at(-1) ?? "";
+};
+const rowOf = (start: string) => rows.findIndex((line) => line.trim().startsWith(start));
+
 // A wrap breaks at a space, and the copy trims it, so a row break stands where that space was.
-assert.equal(commandRows.map((line) => line.slice(1)).join(" "), COMMAND, "the command copies whole, a row break for each wrap");
+const commandStart = rowOf("ssh -t");
+const commandEnd = rows.findIndex((line, index) => index > commandStart && line.trim() === "");
+const command = copy(0, commandStart, WIDTH - 1, commandEnd - 1);
+assert.equal(command.split("\n").join(" "), COMMAND, "the command's rows, dragged from the screen's left edge, copy as the command alone");
+
+// Every way into a row copies exactly its code: no margin, no pad, no added indent.
+const defRow = rowOf("def f():");
+assert.equal(copy(4, defRow, 4, defRow, 3), "def f():", "a triple-click copies the whole row as its code");
+assert.equal(copy(0, defRow, WIDTH - 1, defRow + 1), "def f():\n    return 1", "a drag from the left edge copies the code and its own indent");
+assert.equal(copy(2, defRow, WIDTH - 1, defRow + 1), "def f():\n    return 1", "so does a drag from the first character of code");
+assert.equal(copy(6, defRow, 8, defRow), "f()", "a drag inside the code copies what it covers");
+const textRow = rowOf("Run this:");
+assert.equal(copy(0, textRow, WIDTH - 1, textRow), rows[textRow], "a row outside a panel copies as pi copies it");
+screen.stop();
 // A shell block is coloured part by part: the command word and its option each in their theme colour.
 const opening = (color: string) => theme.fg(color, "\u0000").split("\u0000")[0];
 assert.ok(lines[commandStart].includes(`${opening("syntaxFunction")}ssh`), "the command word has the function colour");
 assert.ok(lines[commandStart].includes(`${opening("syntaxType")}-t`), "the option has the type colour");
-// Python keeps its own indent and gains none: the second row has 4 spaces after the 1-column margin, not 6.
-const defRow = copied.findIndex((line) => line === " def f():");
-assert.ok(defRow > 0, "the def row starts at the text column");
-assert.equal(copied[defRow + 1], "     return 1", "the body keeps exactly its own indent");
+// Code starts one cell inside the tint, after pi's 1-column margin: the body keeps its own 4-space indent.
+const drawnDef = shown.findIndex((line) => line === "  def f():");
+assert.ok(drawnDef > 0, "the def row starts one cell in from the panel's edge");
+assert.equal(shown[drawnDef + 1], "      return 1", "the body keeps exactly its own indent after the pad");
 // Every row of a panel is tinted: the top row (language), the code rows and the bottom row.
 const tinted = (line: string) => line.includes(theme.bg("customMessageBg", "\u0000").split("\u0000")[0]);
-assert.ok(tinted(lines[defRow - 1]) && tinted(lines[defRow]) && tinted(lines[defRow + 2]), "the panel's rows are tinted");
-assert.match(copied[defRow - 1], /^ +python$/, "the language sits alone at the right end of the top row");
+assert.ok(tinted(lines[drawnDef - 1]) && tinted(lines[drawnDef]) && tinted(lines[drawnDef + 2]), "the panel's rows are tinted");
+assert.match(shown[drawnDef - 1], /^ +python$/, "the language sits alone at the right end of the top row");
 
 emit("session_shutdown");
 assert.equal((Markdown.prototype as any).renderToken, before, "shutdown gives pi its own drawing back");
+assert.equal(Reflect.get(TuiAltScreen.prototype, "getActiveSelectionText"), copyBefore, "shutdown gives pi its own copy back");
 assert.ok(draw().some((line) => stripTerminalSequences(line).includes("```")), "after shutdown pi draws its fences again");
 
 for (const line of lines) console.log(line);
-console.log(`ok · ${lines.length} lines at width ${WIDTH}; the command and the python copy exactly; pi's drawing restored at shutdown`);
+console.log(`ok · ${lines.length} lines at width ${WIDTH}; code starts one cell in; 6 screen copies give exactly the code; pi's drawing and copy restored at shutdown`);
 process.exit(0);

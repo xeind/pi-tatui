@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { codePanelRows } from "../compact-tool-rows/code-panel-format.ts";
+import { codePanelRows, trimPanelPad } from "../compact-tool-rows/code-panel-format.ts";
 
 /** Plain-text stand-ins for pi-tui's functions: one column a character, wrap at the width. */
 const measure = (text: string) => text.replace(/[[\]<>]/g, "").length;
 const wrap = (text: string, width: number) => text.match(new RegExp(`.{1,${width}}`, "g")) ?? [""];
-const marked = { width: measure, wrap, tint: (row: string) => `[${row}]`, label: (text: string) => `<${text}>` };
-const plain = { width: measure, wrap, tint: (row: string) => row, label: (text: string) => text };
-/** What pi's mouse copy takes from a row: its text with trailing spaces trimmed. */
-const copied = (row: string) => row.trimEnd();
+const marked = { width: measure, wrap, tint: (row: string) => `[${row}]`, label: (text: string) => `<${text}>`, pad: " " };
+const plain = { width: measure, wrap, tint: (row: string) => row, label: (text: string) => text, pad: " " };
+/** What pi's mouse copy takes from a whole row of a panel at column 0: its text with trailing spaces trimmed, then the pad dropped. */
+const copied = (row: string) => trimPanelPad(row.trimEnd(), 0, 0);
 
 test("every row is the panel's width and tinted to its edge", () => {
   const rows = codePanelRows(["echo hi", "", "ls"], "sh", 20, marked);
@@ -17,6 +17,22 @@ test("every row is the panel's width and tinted to its edge", () => {
     assert.ok(row.startsWith("[") && row.endsWith("]"));
     assert.equal(measure(row), 20);
   }
+});
+
+test("code starts one cell in from the panel's left edge, inside the tint", () => {
+  const rows = codePanelRows(["echo hi"], "sh", 20, marked);
+  assert.equal(rows[1], `[ echo hi${" ".repeat(12)}]`);
+  const wrapped = codePanelRows(["x".repeat(30)], undefined, 20, plain).slice(1, -1);
+  assert.deepEqual(wrapped, [` ${"x".repeat(19)}`, ` ${"x".repeat(11)}${" ".repeat(8)}`], "a long line wraps one cell earlier");
+});
+
+test("a copy drops the blank cells up to the pad, and only those", () => {
+  assert.equal(trimPanelPad("  def f():", 0, 1), "def f():", "a whole row: pi's margin and the pad");
+  assert.equal(trimPanelPad(" def f():", 1, 1), "def f():", "from the pad");
+  assert.equal(trimPanelPad("def f():", 2, 1), "def f():", "from the code: nothing to drop");
+  assert.equal(trimPanelPad("f():", 6, 1), "f():", "from inside the code");
+  assert.equal(trimPanelPad("", 0, 1), "", "an empty code line");
+  assert.equal(trimPanelPad("ab    return 1", 0, 1), "ab    return 1", "cells that are not blank are never dropped");
 });
 
 test("the language sits at the right end of the top row; no language leaves it empty", () => {
