@@ -80,11 +80,11 @@ export function earlierText(done: number, skipped: number): string {
   return [done ? `${DONE_MARK} ${done}` : "", skipped ? `─ ${skipped} skipped` : ""].filter(Boolean).join(" · ");
 }
 
-export const PROGRESS_KINDS = ["pips", "wave", "none"] as const;
+export const PROGRESS_KINDS = ["pips", "wave", "cell", "none"] as const;
 
 /** How the plan checklist is drawn. */
 export type PlanSettings = {
-  /** Beside the step count: one pip per step, one braille cell per step, or the count alone. */
+  /** Beside the step count: one pip per step, one braille cell per step, one braille cell for the plan, or the count alone. */
   progress: (typeof PROGRESS_KINDS)[number];
   /** The line above the steps: the progress strip, the count and what the agent is doing. Off: the steps alone. */
   header: boolean;
@@ -169,21 +169,35 @@ export function brailleColumns(left: number, right: number): string {
   return String.fromCodePoint(0x2800 | bits);
 }
 
+/** The order a plan's cell fills in: bottom row first, left dot then right. */
+const CELL_DOTS = [0x40, 0x80, 0x04, 0x20, 0x02, 0x10, 0x01, 0x08];
+
+/** The plan's one cell: a dot per eighth of the steps finished; while a step runs, the next dot blinks. */
+function planCell(steps: PlanStep[], now: number): ProgressCell {
+  const finished = steps.filter((step) => isFinished(step.status)).length;
+  const filled = finished === steps.length ? 8 : Math.min(7, Math.max(finished ? 1 : 0, Math.round((finished / steps.length) * 8)));
+  let bits = CELL_DOTS.slice(0, filled).reduce((all, dot) => all | dot, 0);
+  if (filled < 8 && steps.some((step) => step.status === "in_progress") && now % PIP_PULSE_MS < PIP_PULSE_MS / 2) bits |= CELL_DOTS[filled];
+  return { glyph: String.fromCodePoint(0x2800 | bits), state: finished ? "done" : "pending", level: 0 };
+}
+
 const PIP_GLYPHS = { done: "━", active: "▸", pending: "·", failed: "✗", skipped: "─" };
 const WAVE_GLYPHS = { done: brailleColumns(4, 4), pending: brailleColumns(1, 1), failed: "✗", skipped: "⠒" };
 
 /** The columns a strip of `cells` takes: pips have a space between them so no two touch. */
 export function stripWidth(kind: PlanSettings["progress"], cells: number): number {
-  return kind === "pips" ? Math.max(0, 2 * cells - 1) : kind === "wave" ? cells : 0;
+  return kind === "pips" ? Math.max(0, 2 * cells - 1) : kind === "wave" ? cells : kind === "cell" ? 1 : 0;
 }
 
 /**
- * The strip beside the step count, one cell per step in plan order. Undefined when the settings
+ * The strip beside the step count, one cell per step in plan order ("cell": one for the plan). Undefined when the settings
  * pick none, when there are more than MAX_PROGRESS_CELLS steps, or when the strip needs more than
  * `room` columns; the header then shows the count alone.
  */
 export function progressCells(steps: PlanStep[], kind: PlanSettings["progress"], now: number, room: number): ProgressCell[] | undefined {
-  if (kind === "none" || steps.length === 0 || steps.length > MAX_PROGRESS_CELLS || stripWidth(kind, steps.length) > room) return undefined;
+  if (kind === "none" || steps.length === 0 || stripWidth(kind, steps.length) > room) return undefined;
+  if (kind === "cell") return [planCell(steps, now)];
+  if (steps.length > MAX_PROGRESS_CELLS) return undefined;
   const active = steps.findIndex((step) => step.status === "in_progress");
   return steps.map((step, index): ProgressCell => {
     const state = index === active ? "active" : step.status === "in_progress" ? "pending" : step.status;

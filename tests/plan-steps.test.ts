@@ -67,7 +67,7 @@ test("settings pick the progress strip; a wrong entry keeps the default and is r
   assert.deepEqual(parsePlanSettings('{"plan":{"progress":"wave"}}'), { plan: { progress: "wave", header: false, window: false, list: "line" }, problems: [] });
   assert.deepEqual(parsePlanSettings('{"plan":{"progress":"bar","speed":2}}'), {
     plan: { progress: "pips", header: false, window: false, list: "line" },
-    problems: ['"plan.progress" must be one of "pips", "wave", "none"', '"plan.speed" is not a setting'],
+    problems: ['"plan.progress" must be one of "pips", "wave", "cell", "none"', '"plan.speed" is not a setting'],
   });
   assert.deepEqual(parsePlanSettings('{"plan":[]}').problems, ['"plan" must be an object']);
   assert.deepEqual(parsePlanSettings("not json"), { plan: { progress: "pips", header: false, window: false, list: "line" }, problems: [] });
@@ -93,6 +93,21 @@ test("wave: done cells are solid, pending cells flat, the active cell moves and 
   }
   assert.ok(frames.size > 2);
   assert.equal(glyphs("fs", "wave"), "✗⠒");
+});
+
+test("cell: one braille cell fills from the bottom with the finished steps, and the next dot blinks while a step runs", () => {
+  const cell = (statuses: string, now = 0) => progressCells(steps(statuses), "cell", now, 80);
+  assert.equal(parsePlanSettings('{"plan":{"progress":"cell"}}').plan.progress, "cell");
+  assert.deepEqual(cell("pppp"), [{ glyph: "⠀", state: "pending", level: 0 }]);
+  assert.deepEqual(cell("ddpp"), [{ glyph: "⣤", state: "done", level: 0 }]);
+  assert.deepEqual(cell("dfsd"), [{ glyph: "⣿", state: "done", level: 0 }], "failed and skipped steps count, as in N/M steps");
+  assert.equal(cell("dipp", 0)?.[0].glyph, "⣄", "the next dot is on in the first half of the pulse");
+  assert.equal(cell("dipp", PIP_PULSE_MS / 2)?.[0].glyph, "⣀", "and off in the second");
+  // A single finished step of many still shows; a plan one step short of done is never full.
+  assert.equal(cell("d" + "p".repeat(19))?.[0].glyph, "⡀");
+  assert.equal(cell("d".repeat(19) + "p")?.[0].glyph, "⣷");
+  assert.equal(cell("d".repeat(40))?.[0].glyph, "⣿", "no step limit: it is one cell");
+  assert.equal(progressCells(steps("dp"), "cell", 0, 0), undefined);
 });
 
 test("too many steps, or too little room, leaves the count alone", () => {
