@@ -12,6 +12,7 @@ import { TruncatedText, sliceByColumn, truncateToWidth, visibleWidth } from "@ea
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
+import { type Turn, turnSummary } from "./compact-tool-rows/turn-summary-format.ts";
 import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
@@ -52,7 +53,10 @@ function colorKey(color: Color | undefined): string {
 export default function (pi: ExtensionAPI) {
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
-  const drawn = new WeakMap<readonly string[], { paletteKey: string; settled: boolean; expanded: boolean; lines: string[] }>();
+  const drawn = new WeakMap<readonly string[], { paletteKey: string; settled: boolean; expanded: boolean; summary: string; lines: string[] }>();
+  /** The turn each sent prompt started: its tool calls and time, at the row's right edge. */
+  const turns = new WeakMap<object, Turn>();
+  let currentTurn: Turn | undefined;
   /** When each message's fade began; 0 for a message that does not fade. */
   const firstDrawn = new WeakMap<object, number>();
   /** When each message's turn ended (1 for history messages already settled; undefined while active). */
@@ -96,6 +100,10 @@ export default function (pi: ExtensionAPI) {
       }
       firstDrawn.set(this, justSent ? now : 0);
       if (justSent) {
+        // A sent prompt starts its turn; one sent while another runs (a steer) ends that one's count.
+        if (currentTurn && currentTurn.endedAt === undefined) currentTurn.endedAt = now;
+        currentTurn = { startedAt: now, tools: 0 };
+        turns.set(this, currentTurn);
         if (activeMessage && activeMessage !== this && !completedAt.has(activeMessage)) {
           completedAt.set(activeMessage, now);
           keepDrawing(BAR_SETTLE_MS + 2 * FRAME_MS);
@@ -114,6 +122,9 @@ export default function (pi: ExtensionAPI) {
     const settling = !still && endedAt !== undefined && endedAt !== 1 && settle < 1;
     const { accent, border, userMessageBg, userMessageText, dim } = theme.colors;
     const paletteKey = `${colorKey(accent)}|${colorKey(border)}|${colorKey(userMessageBg)}|${colorKey(userMessageText)}|${colorKey(dim)}`;
+    // The turn summary, where history may change: in regular mode the row stays as it was drawn.
+    const turn = still ? undefined : turns.get(this);
+    const summary = turn && turnSummary(turn, now);
     const cached = drawn.get(lines);
     if (
       !fading &&
@@ -121,7 +132,8 @@ export default function (pi: ExtensionAPI) {
       cached &&
       cached.paletteKey === paletteKey &&
       cached.settled === (settle >= 1) &&
-      cached.expanded === expandAllPrompts
+      cached.expanded === expandAllPrompts &&
+      cached.summary === (summary?.text ?? "")
     ) {
       return cached.lines;
     }
@@ -140,27 +152,34 @@ export default function (pi: ExtensionAPI) {
       });
       const marks = ZONE_MARKS.exec(line)?.[0] ?? "";
       const rest = line.slice(marks.length);
-      const isLastWithChip = chip !== "" && index === rows.length - 1;
-      const chipPad = isLastWithChip ? ` ${chip} ` : "";
-      const bodyLimit = Math.max(4, width - 1 - chipPad.length);
+      // The right edge: the turn summary on the first row, the overflow chip on the last. The summary
+      // gives way where it would leave the text fewer than 12 columns.
+      const parts: { text: string; color: Color }[] = [];
+      if (index === 0 && summary && width - 1 - visibleWidth(summary.text) - 2 >= 12) parts.push({ text: summary.text, color: summary.running ? accent : dim });
+      if (chip !== "" && index === rows.length - 1) parts.push({ text: chip, color: dim });
+      const right = parts.length ? ` ${parts.map((part) => part.text).join("  ")} ` : "";
+      const rightStyled = parts.length
+        ? theme.style(" ", { bg: "userMessageBg" }) +
+          parts.map((part) => theme.style(part.text, { fg: part.color, bg: "userMessageBg" })).join(theme.style("  ", { bg: "userMessageBg" })) +
+          theme.style(" ", { bg: "userMessageBg" })
+        : "";
+      const bodyLimit = Math.max(4, width - 1 - visibleWidth(right));
       const rawBody = visibleWidth(rest) > bodyLimit ? sliceByColumn(rest, 0, bodyLimit) : rest;
 
       if (fading) {
         const plainText = rawBody.replace(STYLE_CODES, "");
         const textColor = blend(theme.colors.userMessageBg, theme.colors.userMessageText, amount, "srgb");
         const body = theme.style(plainText, { fg: textColor, bg: "userMessageBg" });
-        if (!isLastWithChip) return marks + bar + body;
+        if (!right) return marks + bar + body;
         const padSpaces = Math.max(0, bodyLimit - visibleWidth(plainText));
         const fillGap = padSpaces > 0 ? theme.style(" ".repeat(padSpaces), { fg: theme.colors.dim, bg: "userMessageBg" }) : "";
-        const chipStyled = theme.style(chipPad, { fg: theme.colors.dim, bg: "userMessageBg" });
-        return marks + bar + body + fillGap + chipStyled;
+        return marks + bar + body + fillGap + rightStyled;
       }
 
-      if (isLastWithChip) {
+      if (right) {
         const padSpaces = Math.max(0, bodyLimit - visibleWidth(rawBody));
         const fillGap = padSpaces > 0 ? theme.style(" ".repeat(padSpaces), { fg: theme.colors.dim, bg: "userMessageBg" }) : "";
-        const chipStyled = theme.style(chipPad, { fg: theme.colors.dim, bg: "userMessageBg" });
-        return marks + truncateToWidth(`${bar}${rawBody}\x1b[0m${fillGap}${chipStyled}`, width, "…");
+        return marks + truncateToWidth(`${bar}${rawBody}\x1b[0m${fillGap}${rightStyled}`, width, "…");
       }
 
       return marks + bar + rawBody;
@@ -172,8 +191,10 @@ export default function (pi: ExtensionAPI) {
       const remaining = BAR_SETTLE_MS - (now - endedAt);
       keepDrawing(Math.max(FRAME_MS, remaining + FRAME_MS));
     } else {
-      drawn.set(lines, { paletteKey, settled: settle >= 1, expanded: expandAllPrompts, lines: barred });
+      drawn.set(lines, { paletteKey, settled: settle >= 1, expanded: expandAllPrompts, summary: summary?.text ?? "", lines: barred });
     }
+    // A running turn's time ticks on the shared clock while its prompt is drawn.
+    if (summary?.running) keepDrawing(4 * FRAME_MS);
     return barred;
   };
   const prompt = patchMethod<Render>("prompt bar", UserMessageComponent?.prototype, "render", ORIGINAL, promptWrapper);
@@ -247,7 +268,13 @@ export default function (pi: ExtensionAPI) {
   pi.on("input", () => {
     sentAt = Date.now();
   });
+  // A turn counts the tool calls the agent makes itself; a subagent's nested calls are its own.
+  pi.on("tool_execution_start", (event) => {
+    if (currentTurn?.endedAt === undefined && currentTurn && !(event as { parentToolCallId?: string }).parentToolCallId) currentTurn.tools++;
+  });
   pi.on("agent_settled", () => {
+    if (currentTurn?.endedAt === undefined && currentTurn) currentTurn.endedAt = Date.now();
+    currentTurn = undefined;
     if (activeMessage && !completedAt.has(activeMessage)) {
       completedAt.set(activeMessage, Date.now());
       activeMessage = undefined;
@@ -265,6 +292,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", () => {
     stopFrames(owner);
     fadeEnds = 0;
+    currentTurn = undefined;
     ui?.setWidget(WIDGET, undefined);
     ui = undefined;
     requestRender = undefined;
