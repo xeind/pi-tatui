@@ -13,6 +13,7 @@ import type { Color } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { type Turn, turnSummary } from "./compact-tool-rows/turn-summary-format.ts";
+import { registerUserBashRows } from "./compact-tool-rows/user-bash-rows.ts";
 import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
@@ -51,6 +52,8 @@ function colorKey(color: Color | undefined): string {
 }
 
 export default function (pi: ExtensionAPI) {
+  // The user's own ! and !! runs, as one row each: what the user typed, like a prompt.
+  registerUserBashRows(pi);
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   const drawn = new WeakMap<readonly string[], { paletteKey: string; settled: boolean; expanded: boolean; summary: string; lines: string[] }>();

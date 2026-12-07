@@ -16,7 +16,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AssistantMessageComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
+import { AssistantMessageComponent, BashExecutionComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { Markdown, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import rows from "../../compact-tool-rows/index.ts";
@@ -42,6 +42,7 @@ const SLOTS: Slot[] = [
   slot("fullscreen hover", TuiAltScreen.prototype, "handleTerminalInput", false),
   slot("compaction line", CompactionSummaryMessageComponent.prototype, "render"),
   slot("compaction click", CompactionSummaryMessageComponent.prototype, "handleMouse"),
+  slot("user bash rows", BashExecutionComponent.prototype, "render"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {
@@ -110,7 +111,7 @@ if (result.renderers === 0) failures.push("PI_TATUI_SAFE=1 also turned the core 
 // /tatui-status names every patch and why it is off.
 const safeStatus = await result.status();
 if (!safeStatus) failures.push("no /tatui-status command");
-else if ((safeStatus.match(/off \(PI_TATUI_SAFE=1\)/g) ?? []).length < 7) failures.push(`/tatui-status in safe mode: ${JSON.stringify(safeStatus)}`);
+else if ((safeStatus.match(/off \(PI_TATUI_SAFE=1\)/g) ?? []).length < 8) failures.push(`/tatui-status in safe mode: ${JSON.stringify(safeStatus)}`);
 result.shutdown();
 report.push(`PI_TATUI_SAFE=1: ${result.patched.length} patched, ${result.renderers} tool renderers`);
 delete process.env.PI_TATUI_SAFE;
@@ -130,9 +131,9 @@ rmSync(agentDir, { recursive: true });
 
 result = run();
 const status = await result.status();
-const FEATURES = ["prompt bar", "queued messages", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"];
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"];
 for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
-if ((status?.match(/ held$/gm) ?? []).length !== 7) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
+if ((status?.match(/ held$/gm) ?? []).length !== 8) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
 if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);
 if (status) report.push(`/tatui-status lists ${FEATURES.length} patches and tui`);
 const missing = SLOTS.map((s) => s.name).filter((name) => !result.patched.includes(name));
@@ -213,6 +214,7 @@ async function checkThrows(): Promise<number> {
     queued: ["pi queued"],
     reply: ["pi reply"],
     compaction: ["pi compaction"],
+    bash: ["pi bash"],
     code: ["pi code"],
     copy: "pi copy",
     input: "pi input",
@@ -222,6 +224,7 @@ async function checkThrows(): Promise<number> {
     queued: slots(TruncatedText.prototype),
     reply: slots(AssistantMessageComponent.prototype),
     compaction: slots(CompactionSummaryMessageComponent.prototype),
+    bash: slots(BashExecutionComponent.prototype),
     code: slots(Markdown.prototype),
     screen: slots(TuiAltScreen.prototype),
   };
@@ -229,6 +232,7 @@ async function checkThrows(): Promise<number> {
   protos.queued.render = () => pi.queued;
   protos.reply.render = () => pi.reply;
   protos.compaction.render = () => pi.compaction;
+  protos.bash.render = () => pi.bash;
   protos.code.renderToken = () => pi.code;
   protos.screen.getActiveSelectionText = () => pi.copy;
   protos.screen.handleTerminalInput = () => pi.input;
@@ -239,6 +243,7 @@ async function checkThrows(): Promise<number> {
     queued: method(protos.queued, "render"),
     reply: method(protos.reply, "render"),
     compaction: method(protos.compaction, "render"),
+    bash: method(protos.bash, "render"),
     code: method(protos.code, "renderToken"),
     copy: method(protos.screen, "getActiveSelectionText"),
     input: method(protos.screen, "handleTerminalInput"),
@@ -273,7 +278,12 @@ async function checkThrows(): Promise<number> {
   if (protos.prompt.render !== wrapped.prompt) failed.push("the prompt bar's wrapper left the prototype");
   if (protos.code.renderToken !== wrapped.code) failed.push("the code panel's wrapper left the prototype");
   await tick();
-  const features = ["prompt bar", "queued messages", "thinking line", "compaction line", "code panel", "code copy", "fullscreen hover"];
+  // A ! run whose command field pi renamed.
+  state.broken = false;
+  expect("user bash rows", wrapped.bash.call({ cmd: "ls", status: "running", expanded: false, colorKey: "bashMode" }, 80), pi.bash);
+  state.broken = true;
+  await tick();
+  const features = ["prompt bar", "queued messages", "user bash rows", "thinking line", "compaction line", "code panel", "code copy", "fullscreen hover"];
   for (const feature of features) {
     const sent = state.notices.filter((notice) => notice.includes(feature));
     if (sent.length !== 1) failed.push(`${feature}: ${sent.length} notices, want 1`);
