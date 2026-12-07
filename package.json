@@ -3,14 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "description": "How pi draws a session: compact tool rows, the subagent tree, plan steps, thinking and phase lines, code panels, the prompt bar and subagent status.",
+  "license": "MIT",
   "type": "module",
+  "files": [
+    "compact-tool-rows/",
+    "rare-states.ts",
+    "subagent-status.ts",
+    "user-message-bar.ts",
+    "tui-bridge/frame-clock.ts",
+    "tui-bridge/line.ts",
+    "tui-bridge/paint-frame.ts",
+    "tui-bridge/settle-line.ts",
+    "tui-bridge/shimmer-level.ts",
+    "tui-bridge/sweep-line.ts"
+  ],
   "pi": {
     "extensions": [
       "./compact-tool-rows/index.ts",
       "./user-message-bar.ts",
       "./subagent-status.ts",
-      "./rare-states.ts",
-      "./tui-comparisons/index.ts"
+      "./rare-states.ts"
     ]
   },
   "dependencies": {
