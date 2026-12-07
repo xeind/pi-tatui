@@ -1,4 +1,4 @@
-// Compare a running row's sweep drawn by pi-display's shimmer() and through tui cells (sweep.ts).
+// Compare a running row's sweep drawn by pi-tatui's shimmer() and through tui cells (sweep.ts).
 // Run, from this folder: node --import ./register.mjs measure_sweep.ts [--256]
 // --256 runs pi in 256-colour mode, as in a terminal without truecolor.
 // 1. Widths 8-160, the band at 140 points of its pass: every line fits its width, no style code is
@@ -8,7 +8,7 @@ import { performance } from "node:perf_hooks";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
 import { rowTheme, runningText, shimmer, sweepText, truncatePlain } from "../../compact-tool-rows/drawing.ts";
 import { SETTLE_STEPS } from "../../compact-tool-rows/format.ts";
-import { loadTui } from "../../../tui-bridge/paint-frame.ts";
+import { loadTui } from "../../tui-bridge/paint-frame.ts";
 import { SWEEP_SAMPLES, sweepLines, sweepWithShimmer, sweepWithTui } from "../../tui-comparisons/sweep.ts";
 
 const { initTheme, theme: piTheme } = await import(
@@ -81,7 +81,7 @@ for (let width = 8; width <= 160; width++) {
 console.log(`widths: ${lines} lines at widths 8-160, ${failures.length} problems`);
 console.log(`inks: ${inked} characters compared for colour and bold, shimmer() against tui cells`);
 
-// 1b. The real rows: pi-display's runningText(), which running rows call, against shimmer().
+// 1b. The real rows: pi-tatui's runningText(), which running rows call, against shimmer().
 let rowInks = 0;
 let throughTui = 0;
 // A decomposed accent (e + U+0301) has no cell of its own: runningText() must keep shimmer() for it.

@@ -1,4 +1,4 @@
-// tui's cells as lines pi-tui prints. Imports only pi-tui, so pi-display's drawing code can use it
+// tui's cells as lines pi-tui prints. Imports only pi-tui, so pi-tatui's drawing code can use it
 // without loading tui-bridge's widget.
 import { backgroundAnsi, colorToRgb, foregroundAnsi, indexedColor, rgbColor } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";

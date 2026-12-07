@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { loadTui } from "../../../tui-bridge/paint-frame.ts";
+import { loadTui } from "../../tui-bridge/paint-frame.ts";
 import { THINKING_WAVES } from "../../compact-tool-rows/breathing-waves.ts";
 import { type BorderState, stateToken, stateWave, stateWaveToken } from "../../compact-tool-rows/phase-format.ts";
 import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
@@ -83,8 +83,18 @@ const print = process.argv.includes("--print");
 // Its pure partner phase-format.ts comes from HEAD too, so the two always agree.
 const scratch = mkdtempSync(join(tmpdir(), "phase-line-head-"));
 const HEAD_FILES = ["phase-line.ts", "phase-format.ts"];
+/** The file's path at HEAD: here, or the one compact-tool-rows/<name> HEAD has while a move of the package is not yet committed. */
+function headPath(name: string): string {
+  const here = execFileSync("git", ["ls-tree", "--name-only", "HEAD", `./${name}`], { cwd: ROWS, encoding: "utf8" }).trim();
+  if (here !== "") return `HEAD:./${name}`;
+  const moved = execFileSync("git", ["ls-tree", "-r", "--name-only", "--full-tree", "HEAD"], { cwd: ROWS, encoding: "utf8" })
+    .split("\n")
+    .filter((path) => path.endsWith(`/compact-tool-rows/${name}`));
+  if (moved.length !== 1) throw new Error(`${name}: not at HEAD here, and ${moved.length} compact-tool-rows copies at HEAD`);
+  return `HEAD:${moved[0]}`;
+}
 for (const name of HEAD_FILES) {
-  const source = execFileSync("git", ["show", `HEAD:./${name}`], { cwd: ROWS, encoding: "utf8" });
+  const source = execFileSync("git", ["show", headPath(name)], { cwd: ROWS, encoding: "utf8" });
   writeFileSync(join(scratch, name), source.replace(/from "\.\/([^"]+)"/g, (whole, file) => (HEAD_FILES.includes(file) ? whole : `from "${pathToFileURL(join(ROWS, file)).href}"`)));
 }
 const today = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;

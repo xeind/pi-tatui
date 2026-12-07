@@ -1,5 +1,5 @@
 // The landed push in /tui-git, at rest: the end dot `●` of tui's side must be drawn in the same codes
-// as pi-display's side. Exits 1 if they differ (in nightingale, success is palette green 2). The wire
+// as pi-tatui's side. Exits 1 if they differ (in nightingale, success is palette green 2). The wire
 // is left out: how far it has landed by now is /tui-git's animation, not its colours.
 // Run, from this folder: node --import ./register.mjs check_git_tip_ink.ts [theme]
 import { registerGitPush } from "../../tui-comparisons/git-push.ts";
@@ -55,7 +55,7 @@ for (let ms = 0; ms <= 3_400; ms += 40) {
 let failed = false;
 for (const glyph of ["●"]) {
   const [a, b] = [codesAt(today, glyph), codesAt(tui, glyph)];
-  console.log(`${glyph} at rest · pi-display ${a} · tui ${b}${a === b ? "" : "  DIFFERENT"}`);
+  console.log(`${glyph} at rest · pi-tatui ${a} · tui ${b}${a === b ? "" : "  DIFFERENT"}`);
   failed ||= a !== b;
 }
 await commands.get("tui-git")?.handler("", ctx);

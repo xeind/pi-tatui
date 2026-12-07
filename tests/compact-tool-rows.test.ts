@@ -173,14 +173,14 @@ test("a command reads as what it does: a verb and the one thing that names it", 
     [`sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth' subagent-tree.ts`, "read | subagent-tree.ts 150-180 · find currentAction|truncateToWidth"],
     [`cat README.md`, "read | README.md"],
     [`rg -n "TODO" src`, "find | TODO"],
-    [`node --test pi/packages/pi-display/tests/live-format.test.ts`, "test | live-format.test.ts"],
+    [`node --test pi/packages/pi-tatui/tests/live-format.test.ts`, "test | live-format.test.ts"],
     [`npm test`, "test | npm test"],
     [`gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'`, "run | simulate_tree_sessions.ts"],
     [`python3 -I label_icon_samples.py`, "run | label_icon_samples.py"],
     [`sleep 30 && gh pr checks 412 --watch`, "run | gh pr checks"],
     [`date '+%T'; cd ~/.agents && git log -1`, "check | git log · date"],
     [`ls -la`, "list | ."],
-    [`git diff pi/packages/pi-display/compact-tool-rows/index.ts`, "check | git diff index.ts"],
+    [`git diff pi/packages/pi-tatui/compact-tool-rows/index.ts`, "check | git diff index.ts"],
     [`git status --short && echo --- && git diff --stat`, "check | git status · diff"],
     [`./.agents/verify.sh 2>&1 | tail -25`, "run | verify.sh"],
     [`rex session rename pi-display-flicker`, "run | rex session rename"],
@@ -216,7 +216,7 @@ test("a line with steps nothing names still names what it can", () => {
   const cases: [string, string][] = [
     // An unknown step is its program and up to two subcommands; known steps keep their names.
     [`rex session rename pi-display-breathing-waves`, "run | rex session rename"],
-    [`rex session rename pi-display-wrap-bug; cd pi/packages/pi-display && git status --short . | head -40; git log --oneline -5`, "check | git status · log · rex session rename"],
+    [`rex session rename pi-display-wrap-bug; cd pi/packages/pi-tatui && git status --short . | head -40; git log --oneline -5`, "check | git status · log · rex session rename"],
     [`gtimeout 30 agy models 2>&1 | head -30`, "run | agy models"],
     [`git -C /Users/demo/.agents/pi/animation-demos ls-files --full-name | rg -i changelog`, "run | git ls-files"],
     // Leading VAR=$(…) assignments go, as cd does.
@@ -227,10 +227,10 @@ test("a line with steps nothing names still names what it can", () => {
     [`cd ~/.agents && git push 2>&1 | tail -2; git status -sb | head -1; git status --short; rm -rf /tmp/commit-split`, "push | origin"],
     [`mkdir -p ~/Documents/archive/rex && ls -A ~/Documents/archive/rex`, "list | rex"],
     // A loop is named by its body.
-    [`cd ~/.agents/pi/packages/pi-display/tests/harness && for w in 100 79 50; do PRINT_WIDTH=$w gtimeout 60 node --import ./register.mjs check_row_widths.ts sweep 2>&1 | grep -E "^--- running" | head -2; done`, "run | loop · check_row_widths.ts"],
+    [`cd ~/.agents/pi/packages/pi-tatui/tests/harness && for w in 100 79 50; do PRINT_WIDTH=$w gtimeout 60 node --import ./register.mjs check_row_widths.ts sweep 2>&1 | grep -E "^--- running" | head -2; done`, "run | loop · check_row_widths.ts"],
     [`for i in $(seq 1 12); do echo "compiled $i modules"; sleep 0.4; done`, `run | for i in $(seq 1 12); do echo "compiled $i modules"; sleep 0.4; done | shell`],
     // New verbs.
-    [`cd /Users/demo/.agents/pi/packages/pi-display/tests/harness && ls; head -30 check_row_widths.ts`, "list | . · read check_row_widths.ts"],
+    [`cd /Users/demo/.agents/pi/packages/pi-tatui/tests/harness && ls; head -30 check_row_widths.ts`, "list | . · read check_row_widths.ts"],
     [`wc -l ~/.agents/skills/ui-craft/references/motion.md ~/.agents/skills/ui-craft/references/motion-review.md`, "read | 2 files"],
     [`cat ~/.config/app/CLAUDE.md; wc -l ~/.config/app/*.lua; rg -n -i "copy|mode\\(" ~/.config/app/*.lua`, "read | CLAUDE.md · app/*.lua · find copy|mode\\("],
     [`jq -r '.packages[]' ~/.pi/agent/settings.json; ls ~/.agents/pi-extensions; rg -l '▌' ~/.agents/pi-extensions --glob '!node_modules' | head`, "read | settings.json · list pi-extensions · find ▌"],
@@ -264,7 +264,7 @@ test("a path too long for its row keeps its file name: the folders go first", ()
 });
 
 test("a leading cd is left off the shown command; the command it runs stays", () => {
-  assert.equal(withoutLeadingCd("cd /Users/demo/.agents/pi/packages/pi-display && sleep 6 && ls"), "sleep 6 && ls");
+  assert.equal(withoutLeadingCd("cd /Users/demo/.agents/pi/packages/pi-tatui && sleep 6 && ls"), "sleep 6 && ls");
   assert.equal(withoutLeadingCd("cd ~/dev; git status"), "git status");
   assert.equal(withoutLeadingCd("cd 'My Docs' && cd sub && make"), "make", "every leading cd goes");
   assert.equal(withoutLeadingCd("cd /tmp"), "cd /tmp", "a cd alone is the whole command");

@@ -1,4 +1,4 @@
-// /tui-meters: small visuals drawn with tui, on fake data, so the user can judge whether pi-display
+// /tui-meters: small visuals drawn with tui, on fake data, so the user can judge whether pi-tatui
 // wants them. One widget, three rows:
 // - context: a usage bar (e.g. 298K/1.0M) that turns the theme's warning colour past 60%;
 // - output: lines a second of command output over the last 20 s, as a sparkline;

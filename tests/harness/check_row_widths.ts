@@ -45,7 +45,7 @@ const cases: [string, any][] = [
   ["bash", { command: "sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth\\(' subagent-tree.ts" }],
   ["bash", { command: "gtimeout 90 node --import ./register.mjs simulate_tree_sessions.ts 2>&1 | grep -E 'ok'" }],
   ["bash", { command: "ls -la" }],
-  ["bash", { command: "node --test pi/packages/pi-display/tests/live-format.test.ts", timeout: 60 }],
+  ["bash", { command: "node --test pi/packages/pi-tatui/tests/live-format.test.ts", timeout: 60 }],
   ["bash", { command: "git pull --rebase origin main" }],
   ["bash", { command: "ééé combining marks éééééé && sleep 1" }],
 ];

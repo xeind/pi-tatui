@@ -1,5 +1,5 @@
-// A running row's sweep painted into tui cells: the band pi-display's shimmer() draws, through
-// tui-bridge. It imports no pi-display drawing code, so pi-display's drawing.ts can call it.
+// A running row's sweep painted into tui cells: the band pi-tatui's shimmer() draws, through
+// tui-bridge. It imports no pi-tatui drawing code, so pi-tatui's drawing.ts can call it.
 import { colorToRgb, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
 import { SHIMMER_STEPS, shimmerLevel } from "./shimmer-level.ts";

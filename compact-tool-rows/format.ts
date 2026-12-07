@@ -1,5 +1,5 @@
 // Pure text and grouping logic for compact-tool-rows. No pi runtime imports, so node:test can load it.
-import { loadedTui } from "../../tui-bridge/paint-frame.ts";
+import { loadedTui } from "../tui-bridge/paint-frame.ts";
 import { brailleGlyphs } from "./braille-dots.ts";
 import { COMMAND_VERBS, withoutLeadingCd } from "./command-format.ts";
 import { PLAN_TOOL } from "./plan-format.ts";
@@ -347,8 +347,8 @@ export function commandLine(command: string): string {
   return command.trim().split(/\s*\n\s*/).join(" ");
 }
 
-// The sweep's timing lives in tui-bridge, so its sweep painter needs nothing from pi-display.
-export { SHIMMER_STEPS, shimmerLevel } from "../../tui-bridge/shimmer-level.ts";
+// The sweep's timing lives in tui-bridge, so its sweep painter needs nothing from these rows.
+export { SHIMMER_STEPS, shimmerLevel } from "../tui-bridge/shimmer-level.ts";
 
 /**
  * The lines that say most about a failure, most telling first. A traceback ends with its

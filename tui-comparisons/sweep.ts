@@ -1,22 +1,22 @@
-// /tui-sweep: a running row's sweep drawn two ways, one above the other: pi-display's shimmer() as
+// /tui-sweep: a running row's sweep drawn two ways, one above the other: pi-tatui's shimmer() as
 // it draws today (pi-tui strings), and the same band painted into tui cells and turned into a line
 // by the bridge. Both cut the text the same way and take the band's timing and colours from
-// pi-display, so only the drawing path differs. pi-display is imported, never changed.
+// pi-tatui, so only the drawing path differs. pi-tatui is imported, never changed.
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { blend, rowTheme, shimmer, truncatePlain } from "../compact-tool-rows/drawing.ts";
 import { SHIMMER_STEPS } from "../compact-tool-rows/format.ts";
 import { runFrames, stopFrames } from "../compact-tool-rows/frame-clock.ts";
-import { loadTui } from "../../tui-bridge/paint-frame.ts";
-import { tuiSweep } from "../../tui-bridge/sweep-line.ts";
+import { loadTui } from "../tui-bridge/paint-frame.ts";
+import { tuiSweep } from "../tui-bridge/sweep-line.ts";
 
 const WIDGET = "tui-bridge-sweep";
 /** Each row's label column. */
 const LABEL = 11;
 /** Commands as running rows show them: plain ASCII, then wide characters and an emoji. */
 export const SWEEP_SAMPLES = [
-  "npm test -- --runInBand pi/packages/pi-display/tests/compact-tool-rows.test.ts",
+  "npm test -- --runInBand pi/packages/pi-tatui/tests/compact-tool-rows.test.ts",
   "rg -n 'currentAction|truncateToWidth\\(' subagent-tree.ts · 読み込み中 📦 ビルド",
 ];
 
@@ -37,7 +37,7 @@ export function sweepWithShimmer(text: string, width: number, now: number, theme
   return shimmer(truncatePlain(text, width), now, theme);
 }
 
-/** The tui path: the same cut text through tuiSweep, the painter pi-display calls. Throws before tui has loaded. */
+/** The tui path: the same cut text through tuiSweep, the painter pi-tatui calls. Throws before tui has loaded. */
 export function sweepWithTui(text: string, width: number, now: number, theme: Theme): string {
   const line = tuiSweep(truncatePlain(text, width), now, bandColors(theme), theme.getColorMode());
   if (line === undefined) throw new Error("tui has not loaded");
@@ -89,7 +89,7 @@ export function registerSweep(pi: ExtensionAPI): void {
   };
 
   pi.registerCommand("tui-sweep", {
-    description: "Toggle a running row's sweep drawn two ways: pi-display's shimmer() and tui cells",
+    description: "Toggle a running row's sweep drawn two ways: pi-tatui's shimmer() and tui cells",
     handler: async (_args, ctx) => {
       if (close) close();
       else await open(ctx);

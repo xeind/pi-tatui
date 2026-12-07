@@ -1,6 +1,6 @@
 // Braille glyphs from lit dots, drawn with tui's braille canvas (tui-bridge) once tui has loaded,
 // and packed by hand until then or when it cannot load: both give the same glyphs.
-import { loadTui, loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
+import { loadTui, loadedTui, paintFrame } from "../tui-bridge/paint-frame.ts";
 
 const LEFT_DOTS = [0x01, 0x02, 0x04, 0x40];
 const RIGHT_DOTS = [0x08, 0x10, 0x20, 0x80];

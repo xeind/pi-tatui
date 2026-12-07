@@ -1,6 +1,6 @@
-// Runs of styled text painted into tui cells as one line: what pi-display's finish settle draws
+// Runs of styled text painted into tui cells as one line: what pi-tatui's finish settle draws
 // (the landing glyph, changed text, the green pass, the duration) while a row settles. It imports no
-// pi-display drawing code, so pi-display's drawing.ts can call it.
+// pi-tatui drawing code, so pi-tatui's drawing.ts can call it.
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
 import { cellsToLines, tuiColor } from "./line.ts";

@@ -1,5 +1,5 @@
 // The "own hue" ramp of a wave's cells (option A of lab/animation-demos/colour_wave_preview.ts).
-// Run: node --import ./tests/harness/register.mjs --test tests/wave-colour.test.ts   (from pi-display/)
+// Run: node --import ./tests/harness/register.mjs --test tests/wave-colour.test.ts   (from pi-tatui/)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Rgb, WAVE_LEVELS, ownHueRamp, ownHueStops, waveLevel } from "../compact-tool-rows/wave-colour.ts";

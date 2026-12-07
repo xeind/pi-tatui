@@ -1,4 +1,4 @@
-// A terminal program that hosts pi-display's real tool rows on fake tool events, for Bombadil to fuzz.
+// A terminal program that hosts pi-tatui's real tool rows on fake tool events, for Bombadil to fuzz.
 // No model and no pi: keys start, finish and fail calls, stream output, and toggle settings; a left
 // click goes to the row under it (opening a group or a panel), as in pi's fullscreen mode.
 //
@@ -56,9 +56,9 @@ const COMMANDS: Record<string, [string, Record<string, unknown>]> = {
   a: ["bash", { command: "cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch" }],
   b: ["bash", { command: "echo 日本語のコマンドです 日本語のコマンドです 日本語のコマンドです" }],
   c: ["bash", { command: "git add a.ts && git commit -m \"fix: a subject long enough to be cut at a narrow width\" && git push" }],
-  d: ["bash", { command: "node --test pi/packages/pi-display/tests/live-format.test.ts", timeout: 60 }],
+  d: ["bash", { command: "node --test pi/packages/pi-tatui/tests/live-format.test.ts", timeout: 60 }],
   // No emoji joined by zero-width joiners (👩‍👩‍👧‍👦): pi-tui measures one as 2 cells, as Ghostty draws it, but
-  // Bombadil's terminal draws its parts apart (8 cells), a terminal difference outside pi-display.
+  // Bombadil's terminal draws its parts apart (8 cells), a terminal difference outside pi-tatui.
   e: ["bash", { command: "printf 'a\\tb\\tc\\td'; echo 🎉🎉🎉 done" }],
   f: ["bash", { command: "git pull --rebase origin main" }],
   g: ["bash", { command: "sed -n 150,180p subagent-tree.ts; rg -n 'currentAction|truncateToWidth\\(' subagent-tree.ts" }],
@@ -90,7 +90,7 @@ function start(key: string): void {
   content = [...content, { type: "toolCall", id, name: tool, arguments: args }];
   emit("message_update", { message: { role: "assistant", content } });
   // As pi's ToolExecution: invalidate runs the call renderer again with its last component, then the
-  // result renderer with the last result. pi-display's frame clock calls it to move a row.
+  // result renderer with the last result. pi-tatui's frame clock calls it to move a row.
   const context = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => rerender(live) };
   const live: Live = { id, tool, args, view: resolve(tool).renderCall(args, theme, context), context, output: [] };
   emit("tool_execution_start", { toolCallId: id });

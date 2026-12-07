@@ -1,5 +1,5 @@
 // Play one loop of /tui-git on a fake clock and print both versions every 40 ms, one line pair per frame
-// that changes: pi-display's push diagram today, then tui's. Exits 1 if a line is wider than the width.
+// that changes: pi-tatui's push diagram today, then tui's. Exits 1 if a line is wider than the width.
 // Run, from this folder: node --import ./register.mjs print_git_push.ts [width]
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { registerGitPush } from "../../tui-comparisons/git-push.ts";

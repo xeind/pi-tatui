@@ -1,4 +1,4 @@
-// Git Dots Status Design System renderer for pi-display.
+// Git Dots Status Design System renderer for pi-tatui.
 // Renders 2-line connected git dot diagrams under git `run` rows, mobile-Rex friendly (<= 36-40 cols).
 // Each animation matches its situation:
 //   - commit / push / pull: directional non-linear wire wave into white-shimmer landing dot
@@ -7,7 +7,7 @@
 // All colours come from rowTheme(theme) + blend(..., "srgb") + emphasisColor(theme); zero RGB literals.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
+import { loadedTui, paintFrame } from "../tui-bridge/paint-frame.ts";
 import { blend, emphasisColor } from "./drawing.ts";
 import type { GitCommandSpec, GitOutcome } from "./git-diagram-format.ts";
 

@@ -1,8 +1,8 @@
-// /tui-git: pi-display's git push diagram as it draws today, and the same diagram drawn with tui,
+// /tui-git: pi-tatui's git push diagram as it draws today, and the same diagram drawn with tui,
 // one above the other on one loop: 2 s pushing, then the landing, then a rest.
 //
 // The tui version keeps today's layout and colours, and draws the wire on the centre line with the
-// nodes, in box lines (design A in pi-display's git-diagram.ts). While pushing, a heavy segment one
+// nodes, in box lines (design A in pi-tatui's git-diagram.ts). While pushing, a heavy segment one
 // cell long moves half a cell at a time with ╼ and ╾. On landing, a tui spring carries a heavy ━
 // front along the wire in the success colour, a short transition lands the tip, and the wire rests
 // as a plain ─ line.
@@ -10,7 +10,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { rowTheme } from "../compact-tool-rows/drawing.ts";
 import { classifyGitCommand, parseGitOutcome } from "../compact-tool-rows/git-diagram-format.ts";
 import { renderGitDiagram } from "../compact-tool-rows/git-diagram.ts";
-import { type Paint, type TuiWidget, mix, tuiWidget } from "../../tui-bridge/widget.ts";
+import { type Paint, type TuiWidget, mix, tuiWidget } from "../tui-bridge/widget.ts";
 
 const TODAY = "tui-bridge-git-today";
 const TUI = "tui-bridge-git-tui";
@@ -106,13 +106,13 @@ export function registerGitPush(pi: ExtensionAPI): void {
 
   const open = async (ctx: ExtensionContext) => {
     if (!spec) return;
-    // Today's version: pi-display's own renderer, drawn on the frames the tui widget asks for.
+    // Today's version: pi-tatui's own renderer, drawn on the frames the tui widget asks for.
     ctx.ui.setWidget(TODAY, (_tui, theme) => ({
       invalidate() {},
       render(width: number): string[] {
         const at = phase(Date.now());
         const lines = renderGitDiagram(spec, outcome, at.running, Date.now(), at.running ? 0 : at.settled, width, rowTheme(theme));
-        return [theme.fg("muted", " git push · pi-display today"), ...lines];
+        return [theme.fg("muted", " git push · pi-tatui today"), ...lines];
       },
     }));
     today = ctx.ui;
@@ -138,7 +138,7 @@ export function registerGitPush(pi: ExtensionAPI): void {
   };
 
   pi.registerCommand("tui-git", {
-    description: "Toggle the git push diagram as pi-display draws it today, above the same diagram drawn with tui",
+    description: "Toggle the git push diagram as pi-tatui draws it today, above the same diagram drawn with tui",
     handler: async (_args, ctx) => {
       if (shown) close();
       else await open(ctx);

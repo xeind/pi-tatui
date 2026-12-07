@@ -10,7 +10,7 @@
 # Usage: measure_compaction_fold.sh   Needs: rex, pi. Costs one turn and one summary.
 LOG="$HOME/.pi/agent/pi-tui-debug.log"
 OUT=${TMPDIR:-/tmp}/compaction-fold
-P=$HOME/.agents/pi/packages/pi-display/compact-tool-rows
+P=$HOME/.agents/pi/packages/pi-tatui/compact-tool-rows
 rm -rf "$OUT" && mkdir -p "$OUT"
 rm -f "$LOG"
 

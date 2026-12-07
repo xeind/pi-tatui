@@ -16,7 +16,7 @@ const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases
 
 initTheme("nightingale");
 const theme = rowTheme(piTheme);
-// pi loads tui as pi-display starts; push and pull wires draw in dots once it has. BOX=1 records without it.
+// pi loads tui as pi-tatui starts; push and pull wires draw in dots once it has. BOX=1 records without it.
 if (process.env.BOX !== "1") await loadBrailleCanvas();
 const op = process.argv[2] ?? "push";
 const width = Number(process.argv[3] ?? 74);

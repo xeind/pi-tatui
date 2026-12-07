@@ -1,4 +1,4 @@
-// Record a finishing row frame by frame: pi-display's real rows, one call that ends well and one that
+// Record a finishing row frame by frame: pi-tatui's real rows, one call that ends well and one that
 // fails, each rendered every 10 ms from 50 ms before its end to 700 ms after, on a fake clock, so two
 // runs give the same frames at the same times. Writes one JSON line per frame to `out`.
 // Run, from this folder: node --import ./register.mjs probe_settle_frames.ts <out> [width]
@@ -8,7 +8,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import extension from "../../compact-tool-rows/index.ts";
 import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-format.ts";
-import { loadTui } from "../../../tui-bridge/paint-frame.ts";
+import { loadTui } from "../../tui-bridge/paint-frame.ts";
 
 const [out, width = "100"] = process.argv.slice(2);
 let clock = 1_800_000_000_000;

@@ -1,4 +1,4 @@
-// Does a running row animate? Hosts pi-display's real rows as the fuzz host does, starts one bash
+// Does a running row animate? Hosts pi-tatui's real rows as the fuzz host does, starts one bash
 // call, streams an output line every 0.5 s, and renders the row every 40 ms for 4 s, counting how
 // many different frames it draws and whether the band (bold) or the breathe shows.
 // `invalidate` is the context's: "noop" as the fuzz host passes it, "wired" as pi does (the row

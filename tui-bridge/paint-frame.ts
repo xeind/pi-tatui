@@ -1,5 +1,5 @@
 // Loading tui and painting into its cells off screen. No Node or pi imports, so any package that
-// draws with tui (tui-bridge's widgets, pi-display's braille) can share it.
+// draws with tui (tui-bridge's widgets, pi-tatui's braille) can share it.
 
 export type Tui = typeof import("tui");
 export type Frame = import("tui").Frame;

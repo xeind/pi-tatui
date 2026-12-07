@@ -86,8 +86,8 @@ test("two copies of the module share one clock", async () => {
   assert.equal(timers(), before);
 });
 
-test("importers of pi-display's old path share the clock", async () => {
-  const old = await import("../../pi-display/compact-tool-rows/frame-clock.ts");
+test("importers of the old compact-tool-rows path share the clock", async () => {
+  const old = await import("../../compact-tool-rows/frame-clock.ts");
   const owner = {};
   old.runFrames(owner, () => true);
   assert.equal(runsFrames(owner), true);

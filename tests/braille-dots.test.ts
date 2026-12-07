@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brailleGlyphs, loadBrailleCanvas } from "../compact-tool-rows/braille-dots.ts";
-import { loadedTui } from "../../tui-bridge/paint-frame.ts";
+import { loadedTui } from "../tui-bridge/paint-frame.ts";
 import { ROLE_WAVES, THINKING_WAVES, breathingGlyphs } from "../compact-tool-rows/breathing-waves.ts";
 import { WAVE_SHAPES, flatWave, waveGlyphs } from "../compact-tool-rows/wave-format.ts";
 import { waveCells } from "../compact-tool-rows/format.ts";
 
-/** Every wave pi-display draws in braille, over 6 s at 40 ms, as one string per wave. */
+/** Every wave pi-tatui draws in braille, over 6 s at 40 ms, as one string per wave. */
 function everyWave(): string[] {
   const films: string[] = [];
   const film = (frame: (ms: number) => { glyph: string }[]) => {

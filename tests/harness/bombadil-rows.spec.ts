@@ -1,4 +1,4 @@
-// Bombadil spec for fuzz_rows_host.ts: pi-display's tool rows under random keys, clicks and resizes.
+// Bombadil spec for fuzz_rows_host.ts: pi-tatui's tool rows under random keys, clicks and resizes.
 // Run (from this folder; Bombadil 0.8.0 lives in ~/dev/demo.site):
 //   ~/dev/demo.site/node_modules/.bin/bombadil terminal test --specification bombadil-rows.spec.ts \
 //     --time-limit 1m --exit-on-violation --columns 74 --rows 30 --output-path /tmp/rows.bin \

@@ -1,8 +1,8 @@
-// pi-display's drawings beside the same drawings through tui-bridge's widget API: /tui (this file),
-// /tui-git (git-push.ts) and /tui-sweep (sweep.ts). Development comparisons; they import pi-display
+// pi-tatui's drawings beside the same drawings through tui-bridge's widget API: /tui (this file),
+// /tui-git (git-push.ts) and /tui-sweep (sweep.ts). Development comparisons; they import pi-tatui
 // and tui-bridge and never change either.
 //
-// /tui toggles the gallery above the editor. Each running-row wave shows twice: as pi-display
+// /tui toggles the gallery above the editor. Each running-row wave shows twice: as pi-tatui
 // draws it, and through tui's canvas, where a spring eases its height down to a resting floor and
 // back every few seconds (what a finished row could do instead of stopping in one frame). Below
 // them, a comet drawn with Codixel (tui-bridge/sprites/comet-16x4.png), in blocks and in braille, in the
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { rowWave, waveGlyphs } from "../compact-tool-rows/wave-format.ts";
 import { waveCells } from "../compact-tool-rows/format.ts";
 import { ROLE_WAVES, THINKING_WAVES, breathingGlyphs } from "../compact-tool-rows/breathing-waves.ts";
-import { type Paint, type Pixels, type TuiWidget, drawPixels, mix, readSheet, tuiWidget } from "../../tui-bridge/widget.ts";
+import { type Paint, type Pixels, type TuiWidget, drawPixels, mix, readSheet, tuiWidget } from "../tui-bridge/widget.ts";
 import { registerGitPush } from "./git-push.ts";
 import { registerSweep } from "./sweep.ts";
 
@@ -23,7 +23,7 @@ const CELLS = 3;
 /** Where the breathing waves start: a second column, right of the row waves and the comet. */
 const BREATHING_X = 57;
 const BREATHING_LABEL = 12;
-const COMET = fileURLToPath(new URL("../../tui-bridge/sprites/comet-16x4.png", import.meta.url));
+const COMET = fileURLToPath(new URL("../tui-bridge/sprites/comet-16x4.png", import.meta.url));
 
 const KINDS: [string, string, string?][] = [
   ["run, build", "command", "run"],
@@ -42,7 +42,7 @@ function dotRows(glyph: string): [number[], number[]] {
   return [[0, 1, 2, 3].filter((row) => bits & left[row]), [0, 1, 2, 3].filter((row) => bits & right[row])];
 }
 
-/** The glyphs pi-display draws for a kind of work at `now`. */
+/** The glyphs pi-tatui draws for a kind of work at `now`. */
 function rowGlyphs(kind: string, verb: string | undefined, now: number): { glyph: string; crest: number }[] {
   const wave = rowWave(kind, verb);
   return wave ? waveGlyphs(wave.shape, CELLS, now, wave.reverse) : waveCells(now, CELLS);
@@ -57,7 +57,7 @@ function gallery(paint: Paint, height: ReturnType<Paint["tui"]["createSpring"]>,
   // Rest for 1.5 s in every 4 s: the spring carries the wave down to its floor and back up.
   height.to(now % 4000 < 2500 ? 1 : 0);
   height.update(frame);
-  text(0, "wave".padEnd(LABEL) + "pi-display  tui canvas + spring", colors.muted);
+  text(0, "wave".padEnd(LABEL) + "pi-tatui    tui canvas + spring", colors.muted);
   KINDS.forEach(([label, kind, verb], index) => {
     const y = index + 1;
     text(y, label.padEnd(LABEL));
@@ -92,7 +92,7 @@ function gallery(paint: Paint, height: ReturnType<Paint["tui"]["createSpring"]>,
   fill.update(frame);
   text(top + 6, "meter + transition".padEnd(LABEL));
   tui.drawMeter(frame, { x: 1 + LABEL, y: top + 6, columns: 16, rows: 1 }, fill.value);
-  // The breathing waves pi-display draws: each agent role's 4-cell rail and each thinking level's strip.
+  // The breathing waves pi-tatui draws: each agent role's 4-cell rail and each thinking level's strip.
   const at = now / 1000;
   const dots = (x: number, y: number, glyphs: { glyph: string; crest: number }[]) =>
     glyphs.forEach(({ glyph, crest }, cell) => tui.text(frame, x + cell, y, glyph, { fg: `#${mix(colors.dim, colors.accent, 0.35 + 0.65 * crest).toString(16).padStart(6, "0")}` }));
@@ -139,7 +139,7 @@ export default function (pi: ExtensionAPI) {
   };
 
   pi.registerCommand("tui", {
-    description: "Toggle the tui-bridge gallery: pi-display's waves through tui's canvas, the breathing waves, a Codixel sprite, a meter",
+    description: "Toggle the tui-bridge gallery: pi-tatui's waves through tui's canvas, the breathing waves, a Codixel sprite, a meter",
     handler: async (_args, ctx) => {
       if (shown) {
         shown.close();
