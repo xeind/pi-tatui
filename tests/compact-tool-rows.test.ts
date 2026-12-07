@@ -17,6 +17,7 @@ import {
   formatRunningDuration,
   SETTLE_STEPS,
   settleLevel,
+  staggerLevel,
   groupCalls,
   groupText,
   outputSpans,
@@ -28,6 +29,19 @@ import {
   type RunState,
   type TranscriptMessage,
 } from "../compact-tool-rows/format.ts";
+
+test("changed characters settle one after another, left to right, and all are at rest by 300 ms", () => {
+  // Each starts bright, and none settles before its turn.
+  for (const count of [1, 3, 5, 40]) assert.equal(staggerLevel(0, count - 1, count), SETTLE_STEPS);
+  assert.equal(staggerLevel(30, 1, 3), SETTLE_STEPS, "a short run waits 30 ms per character");
+  assert.ok(staggerLevel(30, 0, 3) < SETTLE_STEPS);
+  for (const count of [1, 2, 5, 12, 40, 200]) {
+    for (let since = 0; since <= 400; since += 10) {
+      for (let order = 1; order < count; order++) assert.ok(staggerLevel(since, order - 1, count) <= staggerLevel(since, order, count), `${count} chars at ${since} ms`);
+    }
+    for (let order = 0; order < count; order++) assert.equal(staggerLevel(299, order, count), 0, `${count} chars: character ${order} at rest by 300 ms`);
+  }
+});
 
 test("a shell line is summarized as its programs, pipes kept", () => {
   assert.equal(commandSummary("rg -n 'a|b' src | head -8; git log --oneline"), "rg | head; git");

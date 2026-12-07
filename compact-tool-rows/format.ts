@@ -271,6 +271,18 @@ export function settleLevel(sinceMs: number, spanMs: number): number {
   return Math.round((1 - easeOut(sinceMs / spanMs)) * SETTLE_STEPS);
 }
 
+/** Each changed character settles over this long, starting STAGGER_STEP_MS after the one before it. */
+const STAGGER_SETTLE_MS = 160;
+const STAGGER_STEP_MS = 30;
+/** The last changed character starts settling no later than this, so the whole run ends by 280 ms. */
+const STAGGER_SPREAD_MS = 120;
+
+/** How bright the changed character `order` (0 is the leftmost) of `count` still is, `sinceMs` after the text landed. */
+export function staggerLevel(sinceMs: number, order: number, count: number): number {
+  const step = count > 1 ? Math.min(STAGGER_STEP_MS, STAGGER_SPREAD_MS / (count - 1)) : 0;
+  return settleLevel(sinceMs - order * step, STAGGER_SETTLE_MS);
+}
+
 /** "21ms", "1.5s", "12s", "3m 05s". Empty without a duration. */
 export function formatDuration(ms: number | undefined): string {
   if (ms === undefined) return "";

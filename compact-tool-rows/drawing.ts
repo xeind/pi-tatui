@@ -27,7 +27,7 @@ import {
   type TimerSettings,
 } from "./time-format.ts";
 import type { Color } from "@earendil-works/pi-tui";
-import { SETTLE_STEPS, SHIMMER_STEPS, durationHeat, runningGlyph, shimmerLevel, waveCells } from "./format.ts";
+import { SETTLE_STEPS, SHIMMER_STEPS, durationHeat, runningGlyph, shimmerLevel, staggerLevel, waveCells } from "./format.ts";
 import { waveGlyphs } from "./wave-format.ts";
 
 /**
@@ -407,11 +407,15 @@ export function emphasisColor(theme: Theme): Color {
  * Text that has just changed. A character marked in `changed` starts in the emphasis colour, bold,
  * and settles to its own colour as `level` falls from SETTLE_STEPS to 0. With `fadeIn`, the other
  * characters rise from dim over the same steps, which is how a line lands after a long call.
+ * With `landedFor` (ms since the text landed), the changed characters settle one after another.
  */
-export function settleText(segments: Segment[], changed: boolean[], level: number, fadeIn: boolean, theme: Theme, sweep?: number): string {
+export function settleText(segments: Segment[], changed: boolean[], level: number, fadeIn: boolean, theme: Theme, sweep?: number, landedFor?: number): string {
   const amount = level / SETTLE_STEPS;
   const emphasis = emphasisColor(theme);
   const total = segments.reduce((sum, segment) => sum + [...segment.text].length, 0);
+  const count = changed.slice(0, total).filter(Boolean).length;
+  let order = 0;
+  const levels = Array.from({ length: total }, (_, at) => (changed[at] !== true ? level : landedFor === undefined ? level : staggerLevel(landedFor, order++, count)));
   // `sweep` (0 to 1) is where a band in the success colour is as it passes over the text once.
   const band = sweep === undefined ? -1 : Math.round(sweep * (total + 2 * SWEEP_HALF_WIDTH + 1)) - SWEEP_HALF_WIDTH - 1;
   const inBand = (at: number) => sweep !== undefined && Math.abs(at - band) <= SWEEP_HALF_WIDTH;
@@ -422,13 +426,14 @@ export function settleText(segments: Segment[], changed: boolean[], level: numbe
     const chars = [...segment.text];
     let from = 0;
     for (let at = 1; at <= chars.length; at++) {
-      const same = (changed[index + at] === true) === (changed[index + from] === true) && inBand(index + at) === inBand(index + from);
+      const same = (changed[index + at] === true) === (changed[index + from] === true) && inBand(index + at) === inBand(index + from) && levels[index + at] === levels[index + from];
       if (at < chars.length && same) continue;
       const part = chars.slice(from, at).join("");
       if (inBand(index + from)) {
         runs.push({ text: part, fg: theme.colors.success, bold: true, underline: segment.underline });
       } else if (changed[index + from] === true) {
-        runs.push({ text: part, fg: blend(rest, emphasis, amount), bold: segment.bold || level >= SETTLE_STEPS / 2, underline: segment.underline });
+        const own = levels[index + from];
+        runs.push({ text: part, fg: blend(rest, emphasis, own / SETTLE_STEPS), bold: segment.bold || own >= SETTLE_STEPS / 2, underline: segment.underline });
       } else if (fadeIn) {
         runs.push({ text: part, fg: blend(rest, theme.colors.dim, amount, "srgb"), bold: segment.bold, underline: segment.underline });
       } else {
