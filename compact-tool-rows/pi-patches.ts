@@ -11,8 +11,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
 
-/** The features that patch pi, one name each. */
-export type PatchFeature = "prompt bar" | "queued messages" | "compaction line" | "thinking line" | "fullscreen hover" | "code panel" | "code copy";
+/** The features that patch pi, one name each, in the order /tatui-status lists them. */
+const FEATURES = ["prompt bar", "queued messages", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"] as const;
+export type PatchFeature = (typeof FEATURES)[number];
 
 /** What became of a patch: in place, given back to pi's own method after a problem, or switched off by the user. */
 export type PatchState = { state: "held" | "fell back" | "off"; reason?: string };
@@ -24,6 +25,16 @@ let notify: ((message: string) => void) | undefined;
 /** Each patch's state in this pi process. */
 export function patchStates(): ReadonlyMap<PatchFeature, PatchState> {
   return states;
+}
+
+/** /tatui-status's lines: each patch's state and reason, then `tui`, a line on Vercel's tui library. */
+export function patchStatusLines(tui: string): string[] {
+  const width = Math.max(...FEATURES.map((feature) => feature.length));
+  const line = (feature: PatchFeature) => {
+    const { state, reason } = states.get(feature) ?? { state: "not loaded" };
+    return `  ${feature.padEnd(width)}  ${state}${reason ? ` (${reason})` : ""}`;
+  };
+  return [`pi-tatui patches of pi ${VERSION}:`, ...FEATURES.map(line), tui];
 }
 
 /** Where notices go: a session's ui.notify, or undefined between sessions, when they wait. */

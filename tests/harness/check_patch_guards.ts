@@ -41,13 +41,14 @@ const SLOTS: Slot[] = [
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 
 /** Load both extensions on a fake pi, start a session, and report what they patched and registered. */
-function run(): { patched: string[]; renderers: number; shutdown: () => string[] } {
+function run(): { patched: string[]; renderers: number; status: () => Promise<string | undefined>; shutdown: () => string[] } {
   const handlers = new Map<string, Function[]>();
+  const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
   let renderers = 0;
   const pi: any = {
     on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
     events: { on: () => () => {}, emit: () => {} },
-    registerCommand: () => {},
+    registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => Promise<void> }) => commands.set(name, command),
     registerTool: () => {},
     registerMessageRenderer: () => {},
     registerEntryRenderer: () => {},
@@ -55,10 +56,11 @@ function run(): { patched: string[]; renderers: number; shutdown: () => string[]
     appendEntry: () => {},
     getThinkingLevel: () => "medium",
   };
+  const notices: string[] = [];
   const ui = {
     theme,
     setWidget: () => {},
-    notify: () => {},
+    notify: (message: string) => notices.push(message),
     onTerminalInput: () => () => {},
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
@@ -72,6 +74,14 @@ function run(): { patched: string[]; renderers: number; shutdown: () => string[]
   return {
     patched: changed(),
     renderers,
+    /** What /tatui-status says, or undefined when there is no such command. */
+    status: async () => {
+      const command = commands.get("tatui-status");
+      if (!command) return undefined;
+      notices.length = 0;
+      await command.handler("", ctx);
+      return notices.join("\n");
+    },
     shutdown: () => {
       for (const fn of handlers.get("session_shutdown") ?? []) fn({}, ctx);
       return SLOTS.filter((s) => s.restored && s.proto[s.method] !== pristine.get(s)).map((s) => s.name);
@@ -87,6 +97,10 @@ process.env.PI_TATUI_SAFE = "1";
 let result = run();
 if (result.patched.length) failures.push(`PI_TATUI_SAFE=1 still patched: ${result.patched.join(", ")}`);
 if (result.renderers === 0) failures.push("PI_TATUI_SAFE=1 also turned the core off: no tool renderer");
+// /tatui-status names every patch and why it is off.
+const safeStatus = await result.status();
+if (!safeStatus) failures.push("no /tatui-status command");
+else if ((safeStatus.match(/off \(PI_TATUI_SAFE=1\)/g) ?? []).length < 6) failures.push(`/tatui-status in safe mode: ${JSON.stringify(safeStatus)}`);
 result.shutdown();
 report.push(`PI_TATUI_SAFE=1: ${result.patched.length} patched, ${result.renderers} tool renderers`);
 delete process.env.PI_TATUI_SAFE;
@@ -105,6 +119,12 @@ else process.env.PI_CODING_AGENT_DIR = home;
 rmSync(agentDir, { recursive: true });
 
 result = run();
+const status = await result.status();
+const FEATURES = ["prompt bar", "queued messages", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"];
+for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
+if ((status?.match(/ held$/gm) ?? []).length !== 6) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
+if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);
+if (status) report.push(`/tatui-status lists ${FEATURES.length} patches and tui`);
 const missing = SLOTS.map((s) => s.name).filter((name) => !result.patched.includes(name));
 if (missing.length) failures.push(`with the layer on, not patched: ${missing.join(", ")}`);
 const left = result.shutdown();

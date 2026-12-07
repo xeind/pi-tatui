@@ -8,6 +8,7 @@
 //
 // Pi puts a blank line above every tool row, so the first call of a run draws the whole list
 // and the other calls of the run draw nothing.
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
@@ -62,7 +63,8 @@ import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
-import { reportPatchesTo } from "./pi-patches.ts";
+import { patchStatusLines, reportPatchesTo } from "./pi-patches.ts";
+import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
 import {
   COMPACT_TOOLS,
@@ -1158,6 +1160,17 @@ function rebuild(ctx: ExtensionContext): void {
   for (const record of calls.values()) record.invalidate();
 }
 
+/** The tui version pi-tatui's package asks for; tui itself does not say which it is. */
+function tuiVersion(): string {
+  try {
+    const path = decodeURIComponent(new URL("../package.json", import.meta.url).pathname);
+    const manifest = JSON.parse(readFileSync(path, "utf8")) as { dependencies?: Record<string, string> };
+    return manifest.dependencies?.tui ?? "(not listed)";
+  } catch {
+    return "(version unknown)";
+  }
+}
+
 export default function (pi: ExtensionAPI) {
   // Waves draw through tui's braille canvas once it loads; until then, and if it cannot, by hand.
   void loadBrailleCanvas();
@@ -1299,6 +1312,13 @@ export default function (pi: ExtensionAPI) {
     animate();
   });
 
+  pi.registerCommand("tatui-status", {
+    description: "List pi-tatui's patches of pi's internals (held, fell back or off) and whether tui loaded",
+    handler: async (_args, ctx) => {
+      const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
+      ctx.ui.notify(patchStatusLines(`tui ${tuiVersion()}: ${tui}`).join("\n"), "info");
+    },
+  });
   pi.registerCommand("tool-calls", {
     description: "Pick a recent tool call and open its full input and output",
     handler: async (_args, ctx) => {
