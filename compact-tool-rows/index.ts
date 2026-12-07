@@ -177,6 +177,8 @@ type LineTarget = { kind: "group"; group: CallGroup } | { kind: "row"; id: strin
 
 const HOME = homedir();
 const FINISH_BAND_MS = 240;
+/** A failed call's "└ why" line rises from dim to the error colour this long after the call was seen to end. */
+const FAILURE_RISE_MS = 200;
 const NAME_COLUMN = 7;
 /** Calls of an opened group sit this far right of the group's line. */
 const ROW_INDENT = 2;
@@ -1004,7 +1006,10 @@ class CallView implements Component {
           const why = errorSummary(record.toolName, outputText(record.result));
           const which = records.length > 1 && !opened ? `${truncateToWidth(summaryOf(record), 30, "…")} · ` : "";
           if (why) {
-            lines.push(truncateToWidth(`${pad}${" ".repeat(WIDE_GLYPH_COLUMNS + 1)}${opened ? " ".repeat(ROW_INDENT + NAME_COLUMN + 1) : ""}${theme.fg("error", `└ ${which}${why}`)}`, width));
+            const rise = record.endedAt === undefined ? 1 : 1 - settleLevel(now - record.endedAt, FAILURE_RISE_MS) / SETTLE_STEPS;
+            const whyText = `└ ${which}${why}`;
+            const painted = rise >= 1 ? theme.fg("error", whyText) : theme.style(whyText, { fg: blend(theme.colors.dim, theme.colors.error, rise, "srgb") });
+            lines.push(truncateToWidth(`${pad}${" ".repeat(WIDE_GLYPH_COLUMNS + 1)}${opened ? " ".repeat(ROW_INDENT + NAME_COLUMN + 1) : ""}${painted}`, width));
             targets.push({ kind: "row", id });
           }
         }
