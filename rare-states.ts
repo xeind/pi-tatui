@@ -44,6 +44,7 @@ type RareState =
   | { kind: "none" }
   | { kind: "retry"; status: number; attempt: number; maxRetries: number | undefined; retryAt: number | undefined; since: number }
   | { kind: "compacting"; tokensBefore: number | undefined; reason: string; since: number }
+  | { kind: "turn-retry"; since: number }
   | { kind: "compaction-failed"; detail: string; since: number }
   | { kind: "model-divider"; label: string; since: number }
   | { kind: "branch-marker"; label: string; since: number };
@@ -181,9 +182,24 @@ export default function (pi: ExtensionAPI) {
       const strip = compactionFoldStrip(since);
       const before = formatTokens(state.tokensBefore);
       const tail = [before ? `${before} tokens` : "", formatDuration(since)].filter(Boolean).join(" · ");
+      // The context filled mid-turn: the row names that cause, as the turn stopped for it.
+      const head =
+        state.reason === "overflow"
+          ? `${theme.fg("warning", "▲")} ${theme.fg("warning", "Context full")} ${theme.fg("dim", "·")} ${theme.fg("text", "compacting")}`
+          : `${theme.fg("accent", runningGlyph(now, 0))} ${theme.fg("text", "Compacting")}`;
       return [
         truncateToWidth(
-          ` ${theme.fg("accent", runningGlyph(now, 0))} ${theme.fg("text", "Compacting")}  ${theme.fg("accent", strip)}  ${theme.fg("dim", tail)}`,
+          ` ${head}  ${theme.fg("accent", strip)}  ${theme.fg("dim", tail)}`,
+          width,
+          "…",
+        ),
+      ];
+    }
+
+    if (state.kind === "turn-retry") {
+      return [
+        truncateToWidth(
+          ` ${theme.fg("accent", runningGlyph(now, 0))} ${theme.fg("warning", "Context full")} ${theme.fg("dim", "·")} ${theme.fg("text", "retrying the turn")}`,
           width,
           "…",
         ),
@@ -327,12 +343,12 @@ export default function (pi: ExtensionAPI) {
       });
     } else if (status > 0 && status < 400) {
       retryAttempt = 0;
-      if (state.kind === "retry") setState({ kind: "none" });
+      if (state.kind === "retry" || state.kind === "turn-retry") setState({ kind: "none" });
     }
   });
   pi.on("agent_settled", () => {
     retryAttempt = 0;
-    if (state.kind === "retry") setState({ kind: "none" });
+    if (state.kind === "retry" || state.kind === "turn-retry") setState({ kind: "none" });
   });
   pi.on("session_before_compact", (event) => {
     const info = event as { preparation?: { tokensBefore?: number }; reason?: string };
@@ -351,7 +367,8 @@ export default function (pi: ExtensionAPI) {
     const usage = (ctx as { getContextUsage?: () => { tokens?: number } | undefined }).getContextUsage?.();
     const at = Date.now();
     if (tokensBefore !== undefined) compactions.set(tokensBefore, { tokensAfter: usage?.tokens, at });
-    setState({ kind: "none" });
+    // After an overflow pi runs the stopped turn again; the row says so until the provider answers.
+    setState((event as { willRetry?: boolean }).willRetry ? { kind: "turn-retry", since: at } : { kind: "none" });
     runFrames(foldOwner, (now) => {
       redraw?.();
       return now - at <= COMPACTION_FOLD_MS + FRAME_MS;
