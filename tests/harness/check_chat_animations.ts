@@ -32,6 +32,7 @@ const pi = {
   on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
   registerEntryRenderer: (customType: string, renderer: Renderer) => renderers.set(customType, renderer),
   appendEntry: (customType: string, data: unknown) => appended.push({ customType, data }),
+  registerCommand: () => {},
 };
 let redraws = 0;
 const ui = { theme, setWidget: (_key: string, factory?: (tui: object) => unknown) => factory?.({ requestRender: () => redraws++ }) };
