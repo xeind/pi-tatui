@@ -14,6 +14,7 @@
   },
   "type": "module",
   "files": [
+    "CHANGELOG.md",
     "compact-tool-rows/",
     "docs/demo.gif",
     "rare-states.ts",
