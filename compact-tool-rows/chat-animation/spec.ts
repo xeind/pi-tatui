@@ -7,7 +7,9 @@ export const COLOR_TOKENS = ["accent", "mdLink", "success", "warning", "error", 
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 /** No animation plays longer than this; then it holds its final frame. */
 export const PLAY_MAX_MS = 3_000;
-export const KINDS = ["progress", "flow", "wave", "steps"] as const;
+export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline"] as const;
+export const GIT_OPS = ["push", "pull", "commit", "merge", "branch", "rebase"] as const;
+export const GIT_RESULTS = ["ok", "rejected", "conflict"] as const;
 /** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
 export const WAVE_NAMES = [...WAVE_SHAPES.map((shape) => shape.name), "comet wake", "ekg"];
 export const STEP_STATUSES = ["done", "active", "pending", "failed", "skipped"] as const;
@@ -21,11 +23,18 @@ export type FlowSpec = { kind: "flow"; nodes: string[]; label?: string; color?: 
 export type WaveSpec = { kind: "wave"; shape: string; label: string; cells?: number; durationMs?: number; color?: ColorToken };
 /** A short checklist whose marks land one by one. */
 export type StepsSpec = { kind: "steps"; steps: { title: string; status: StepStatus }[]; label?: string; color?: ColorToken };
-export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec;
+/** pi-tatui's git diagram: the wire runs, then lands as the result. */
+export type GitSpec = { kind: "git"; op: (typeof GIT_OPS)[number]; branch?: string; result?: (typeof GIT_RESULTS)[number]; range?: string };
+/** A share of a limit, turning to the warning colour past `warnAt`. */
+export type MeterSpec = { kind: "meter"; label: string; value: number; max: number; unit?: string; warnAt?: number };
+/** How a number moved: the values come in from the right, newest last. */
+export type SparklineSpec = { kind: "sparkline"; label: string; values: number[]; unit?: string; color?: ColorToken };
+export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec | GitSpec | MeterSpec | SparklineSpec;
 
 const LABEL_MAX = 40;
 const PIPS_MAX = 20;
 const NODE_MAX = 12;
+const UNIT_MAX = 8;
 
 /** `input` as a spec, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
@@ -74,6 +83,26 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
           if (!STEP_STATUSES.includes(step.status as StepStatus)) errors.push(`steps[${i}].status must be ${STEP_STATUSES.slice(0, -1).join(", ")} or ${STEP_STATUSES.at(-1)}`);
         });
       text("label", LABEL_MAX, false);
+      break;
+    case "git":
+      if (!GIT_OPS.includes(o.op as GitSpec["op"])) errors.push(`op must be ${GIT_OPS.slice(0, -1).join(", ")} or ${GIT_OPS.at(-1)}`);
+      // A commit happens on the branch in hand; every other op names one.
+      text("branch", LABEL_MAX, o.op !== "commit");
+      if (o.result !== undefined && !GIT_RESULTS.includes(o.result as NonNullable<GitSpec["result"]>)) errors.push(`result must be ${GIT_RESULTS.slice(0, -1).join(", ")} or ${GIT_RESULTS.at(-1)}`);
+      text("range", LABEL_MAX, false);
+      break;
+    case "meter":
+      text("label", LABEL_MAX);
+      if (!(typeof o.max === "number" && o.max > 0)) errors.push("max must be a number above 0");
+      else if (!(typeof o.value === "number" && o.value >= 0 && o.value <= o.max)) errors.push("value must be a number from 0 to max");
+      text("unit", UNIT_MAX, false);
+      if (o.warnAt !== undefined && !(typeof o.warnAt === "number" && o.warnAt > 0 && o.warnAt <= 1)) errors.push("warnAt must be a share above 0, up to 1");
+      break;
+    case "sparkline":
+      text("label", LABEL_MAX);
+      if (!Array.isArray(o.values) || o.values.length < 2 || o.values.length > 40 || !o.values.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0))
+        errors.push("values must list 2 to 40 numbers, none below 0");
+      text("unit", UNIT_MAX, false);
       break;
     default:
       errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);

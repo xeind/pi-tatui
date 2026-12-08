@@ -2,10 +2,15 @@
 // depend on when pi draws it. From playMs() on it is the final frame, also for a reopened session.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { waveCellsText } from "../drawing.ts";
+import type { Color } from "@earendil-works/pi-tui";
+import { cellsToLines, tuiColor } from "../../tui-bridge/line.ts";
+import { type Frame, type Tui, loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
+import { rowTheme, waveCellsText } from "../drawing.ts";
+import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "../git-diagram.ts";
+import { type GitOutcome, classifyGitCommand } from "../git-diagram-format.ts";
 import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
-import type { ChatAnimationSpec, StepStatus } from "./spec.ts";
+import type { ChatAnimationSpec, GitSpec, StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
 const PROGRESS_MS = 900;
@@ -15,6 +20,20 @@ const LAND_MS = 400;
 /** How long each step of a checklist takes to land. */
 const STEP_MS = 300;
 const WAVE_MS = 2_000;
+/** How long a git wire runs before it lands; the landing then takes GIT_DIAGRAM_SETTLE_MS. */
+const GIT_RUN_MS = 1_100;
+const GIT_MS = 1_500;
+/** How long a meter or a sparkline takes to fill in. */
+const FILL_MS = 900;
+/** The commands each git op stands for, as pi-tatui's git diagram reads them. */
+const GIT_COMMANDS: Record<GitSpec["op"], (branch: string) => string> = {
+  push: (branch) => `git push origin ${branch}`,
+  pull: (branch) => `git pull origin ${branch}`,
+  commit: () => "git commit",
+  merge: (branch) => `git merge ${branch}`,
+  branch: (branch) => `git switch -c ${branch}`,
+  rebase: (branch) => `git rebase ${branch}`,
+};
 const EIGHTHS = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
 const easeOut = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
 
@@ -29,7 +48,35 @@ export function playMs(spec: ChatAnimationSpec): number {
       return spec.durationMs ?? WAVE_MS;
     case "steps":
       return STEP_MS * spec.steps.length + STEP_MS;
+    case "git":
+      return GIT_MS;
+    case "meter":
+    case "sparkline":
+      return FILL_MS;
   }
+}
+
+/** "680K", "1.0M", "42": an amount in a few characters. */
+export function shortAmount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 10_000) return `${Math.round(value / 1_000)}K`;
+  return `${Math.round(value * 10) / 10}`;
+}
+
+/** One row painted with tui into `columns` cells, or undefined before tui has loaded. */
+function tuiRow(columns: number, theme: Theme, paint: (tui: Tui, frame: Frame) => void): string | undefined {
+  const tui = loadedTui();
+  if (!tui || columns < 1) return undefined;
+  const cells = tui.createCells(columns, 1);
+  const styles = tui.createStyles();
+  paint(tui, paintFrame(tui, cells, styles));
+  return cellsToLines(cells, styles, theme.getColorMode())[0];
+}
+
+/** A bar of eighth blocks, by hand: what tui's meter draws, for before tui has loaded. */
+function eighthBar(share: number, columns: number, fill: Color, theme: Theme): string {
+  const eighths = Math.round(Math.min(1, Math.max(0, share)) * columns * 8);
+  return theme.style("█".repeat(eighths >> 3) + EIGHTHS[eighths & 7], { fg: fill }) + theme.fg("border", "░".repeat(Math.max(0, columns - Math.ceil(eighths / 8))));
 }
 
 /** The rows of `spec` `elapsedMs` after it landed, each cut to `width`. */
@@ -37,7 +84,7 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
   const play = playMs(spec);
   const t = Math.min(elapsedMs, play);
   const resting = elapsedMs >= play;
-  const token = spec.color ?? "accent";
+  const token = ("color" in spec ? spec.color : undefined) ?? "accent";
   const ink = (text: string) => theme.fg(token, text);
   const dim = (text: string) => theme.fg("dim", text);
   const cut = (line: string) => truncateToWidth(line, width, "…");
@@ -91,6 +138,51 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
         return cut(`   ${mark(status, lit)} ${words}`);
       });
       return [...(spec.label ? [cut(` ${dim(spec.label)}  ${spec.steps.map(({ status }, i) => mark(status, i < landed)).join(" ")}`)] : []), ...rows];
+    }
+    case "git": {
+      // pi-tatui's own git diagram, as a running row draws it: the wire runs, then lands as the result.
+      const git = classifyGitCommand(GIT_COMMANDS[spec.op](spec.branch ?? ""));
+      if (!git) return [cut(` ${dim(`git ${spec.op}`)}`)];
+      const result = spec.result ?? "ok";
+      const outcome: GitOutcome = { kind: result === "ok" ? (spec.op === "merge" ? "merge" : "ok") : result, range: spec.range, branch: spec.branch };
+      const running = !resting && t < GIT_RUN_MS;
+      const settle = resting ? GIT_DIAGRAM_SETTLE_MS * 4 : Math.max(0, t - GIT_RUN_MS);
+      return renderGitDiagram(git, outcome, running, t, settle, width, rowTheme(theme)).map(cut);
+    }
+    case "meter": {
+      // tui's meter, as tui-bridge's context meter draws it: warning once past warnAt.
+      const share = spec.value / spec.max;
+      const shown = resting ? share : share * easeOut(t / play);
+      const warn = share > (spec.warnAt ?? 0.6);
+      const fill = warn ? theme.colors.warning : theme.colors.accent;
+      const amount = `${shortAmount(spec.value)}/${shortAmount(spec.max)}${spec.unit ? ` ${spec.unit}` : ""}`;
+      const label = truncateToWidth(spec.label, Math.max(4, width - 18), "…");
+      const room = Math.max(4, Math.min(32, width - visibleWidth(label) - visibleWidth(amount) - 5));
+      const bar =
+        tuiRow(room, theme, (tui, frame) =>
+          tui.drawMeter(frame, { x: 0, y: 0, columns: room, rows: 1 }, shown, { style: { fg: tuiColor(fill) }, track: { fg: tuiColor(theme.colors.border) } }),
+        ) ?? eighthBar(shown, room, fill, theme);
+      return [cut(` ${label}  ${bar} ${theme.fg(warn ? "warning" : "dim", amount)}`)];
+    }
+    case "sparkline": {
+      // tui's sparkline: the values come in from the right, newest last, scaled from just under the least.
+      const count = spec.values.length;
+      const shown = spec.values.slice(0, resting ? count : Math.max(1, Math.ceil(count * easeOut(t / play))));
+      const last = `${shortAmount(spec.values[count - 1])}${spec.unit ? ` ${spec.unit}` : ""}`;
+      const columns = Math.min(count, Math.max(4, width - visibleWidth(spec.label) - visibleWidth(last) - 6));
+      const [min, max] = [Math.min(...spec.values) * 0.8, Math.max(...spec.values)];
+      const fill = (theme.colors as Record<string, Color | undefined>)[token] ?? theme.colors.accent;
+      const line =
+        tuiRow(columns, theme, (tui, frame) => tui.drawSparkline(frame, { x: 0, y: 0, columns, rows: 1 }, shown, { min, max, style: { fg: tuiColor(fill) } })) ??
+        theme.style(
+          shown
+            .slice(-columns)
+            .map((v) => "▁▂▃▄▅▆▇█"[Math.round(((v - min) / (max - min || 1)) * 7)])
+            .join("")
+            .padStart(columns),
+          { fg: fill },
+        );
+      return [cut(` ${line}  ${resting ? theme.fg("text", spec.label) : ink(spec.label)} ${dim(last)}`)];
     }
   }
 }

@@ -45,7 +45,7 @@ const { tool, emit } = load();
 if (!tool) throw new Error("show_animation was not registered");
 if (tool.name !== "show_animation") failures.push(`the tool is named ${tool.name}`);
 for (const words of ["only when", "clearer", "Do not use it to decorate", "At most 2"]) if (!tool.description.includes(words)) failures.push(`the description lacks "${words}"`);
-for (const kind of ["progress", "flow", "wave", "steps"]) {
+for (const kind of ["progress", "flow", "wave", "steps", "git", "meter", "sparkline"]) {
   if (!tool.parameters.properties?.kind?.enum?.includes(kind)) failures.push(`the schema does not offer the ${kind} kind`);
   if (!tool.description.includes(`(${kind})`)) failures.push(`the description does not name ${kind}`);
 }
@@ -73,10 +73,17 @@ const flow = await tool.execute("c6", { kind: "flow", nodes: ["edit", "test", "p
 const wave = await tool.execute("c7", { kind: "wave", shape: "comet", label: "Uploading" });
 emit("agent_start");
 const steps = await tool.execute("c8", { kind: "steps", steps: [{ title: "Bump", status: "done" }, { title: "Push", status: "active" }, { title: "Notes", status: "pending" }] });
+const git = await tool.execute("c9", { kind: "git", op: "push", branch: "main", range: "1413b23..f79512c" });
+emit("agent_start");
+const meter = await tool.execute("c10", { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" });
+const sparkline = await tool.execute("c11", { kind: "sparkline", label: "Build time", values: [42, 40, 31], unit: "s" });
 for (const [result, want] of [
   [flow, 'Shown: flow edit → test → push (mdLink), 1.4 s, then still.'],
   [wave, 'Shown: wave comet "Uploading", 2.0 s, then still.'],
   [steps, "Shown: steps 1 done, 1 active, 1 pending, 1.2 s, then still."],
+  [git, "Shown: git push main, ok, 1413b23..f79512c, 1.5 s, then still."],
+  [meter, 'Shown: meter "Context" at 680K of 1.0M tokens (68%), 0.9 s, then still.'],
+  [sparkline, 'Shown: sparkline "Build time", 3 values from 42 to 31 s, 0.9 s, then still.'],
 ] as const) {
   if (text(result) !== want) failures.push(`told ${JSON.stringify(text(result))}, want ${JSON.stringify(want)}`);
 }

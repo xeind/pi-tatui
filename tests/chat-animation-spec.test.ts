@@ -15,6 +15,10 @@ test("each kind's sample is accepted", () => {
     { kind: "flow", nodes: ["edit", "push"] },
     { kind: "wave", shape: "comet wake", label: "Writing" },
     { kind: "steps", steps: [{ title: "a", status: "done" }, { title: "b", status: "active" }] },
+    { kind: "git", op: "push", branch: "main", range: "1413b23..f79512c" },
+    { kind: "git", op: "commit" },
+    { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" },
+    { kind: "sparkline", label: "Build time", values: [42, 40, 31], unit: "s" },
   ]) {
     assert.deepEqual(errors(spec), [], JSON.stringify(spec));
   }
@@ -41,6 +45,25 @@ test("steps: 2 to 6 steps, each with a title and a known status", () => {
   ]);
 });
 
+test("git: a known op, a branch but for a commit, a known result", () => {
+  assert.deepEqual(errors({ kind: "git", op: "fetch", result: "maybe" }), [
+    "op must be push, pull, commit, merge, branch or rebase",
+    "branch must be a non-empty string",
+    "result must be ok, rejected or conflict",
+  ]);
+  assert.deepEqual(errors({ kind: "git", op: "push" }), ["branch must be a non-empty string"]);
+});
+
+test("meter: value from 0 to max, a share for warnAt", () => {
+  assert.deepEqual(errors({ kind: "meter", label: "Disk", value: 12, max: 10, warnAt: 2 }), ["value must be a number from 0 to max", "warnAt must be a share above 0, up to 1"]);
+  assert.deepEqual(errors({ kind: "meter", label: "Disk", value: 1, max: 0 }), ["max must be a number above 0"]);
+});
+
+test("sparkline: 2 to 40 numbers, none below 0", () => {
+  assert.deepEqual(errors({ kind: "sparkline", label: "x", values: [3] }), ["values must list 2 to 40 numbers, none below 0"]);
+  assert.deepEqual(errors({ kind: "sparkline", label: "x", values: [3, -1] }), ["values must list 2 to 40 numbers, none below 0"]);
+});
+
 test("an unknown kind names the kinds there are", () => {
-  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave or steps"]);
+  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter or sparkline"]);
 });

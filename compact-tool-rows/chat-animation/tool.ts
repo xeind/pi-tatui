@@ -9,9 +9,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { stopFrames } from "../frame-clock.ts";
-import { playMs } from "./draw.ts";
+import { playMs, shortAmount } from "./draw.ts";
 import { animationView } from "./entry.ts";
-import { type ChatAnimationSpec, COLOR_TOKENS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
+import { type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_TOOL = "show_animation";
 /** Animations the model may show in one agent run. */
@@ -19,7 +19,8 @@ const PER_RUN = 2;
 
 const DESCRIPTION = [
   "Draw a short animation in the chat: a progress bar or pips (progress), stages a pulse travels along (flow),",
-  "a labelled wave (wave), or a short checklist whose marks land one by one (steps).",
+  "a labelled wave (wave), a short checklist whose marks land one by one (steps), a git push, pull, commit,",
+  "merge, branch or rebase landing (git), a share of a limit (meter), or how a number moved (sparkline).",
   "Use it only when motion makes a flow of steps or a state clearer than text, such as the stages a change went through or how far a job got.",
   "Do not use it to decorate a reply.",
   `At most ${PER_RUN} a turn.`,
@@ -27,9 +28,9 @@ const DESCRIPTION = [
 ].join(" ");
 
 const PARAMETERS = Type.Object({
-  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave or steps" }),
-  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress and wave need one" })),
-  value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give done and total)" })),
+  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave, steps, git, meter or sparkline" }),
+  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress, wave, meter and sparkline need one" })),
+  value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give done and total); meter: the amount, 0 to max" })),
   done: Type.Optional(Type.Integer({ description: "progress: pips done, with total" })),
   total: Type.Optional(Type.Integer({ description: "progress: pips in all, 1 to 20" })),
   nodes: Type.Optional(Type.Array(Type.String(), { description: "flow: 2 to 5 stage names, up to 12 characters each" })),
@@ -39,6 +40,14 @@ const PARAMETERS = Type.Object({
   steps: Type.Optional(
     Type.Array(Type.Object({ title: Type.String(), status: StringEnum(STEP_STATUSES) }), { description: "steps: 2 to 6 steps, each a title up to 40 characters and a status" }),
   ),
+  op: Type.Optional(StringEnum(GIT_OPS, { description: "git: what was done" })),
+  branch: Type.Optional(Type.String({ description: "git: the branch, up to 40 characters; not needed for commit" })),
+  result: Type.Optional(StringEnum(GIT_RESULTS, { description: "git: how it ended; ok by default" })),
+  range: Type.Optional(Type.String({ description: "git: the commits it moved, such as 1413b23..f79512c" })),
+  max: Type.Optional(Type.Number({ description: "meter: the limit, above 0" })),
+  unit: Type.Optional(Type.String({ description: "meter, sparkline: the unit, up to 8 characters" })),
+  warnAt: Type.Optional(Type.Number({ description: "meter: the share past which it turns to the warning colour; 0.6 by default" })),
+  values: Type.Optional(Type.Array(Type.Number(), { description: "sparkline: 2 to 40 numbers, none below 0, oldest first" })),
   color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
 });
 
@@ -59,9 +68,16 @@ export function describeAnimation(spec: ChatAnimationSpec): string {
           .filter(([, count]) => count > 0)
           .map(([status, count]) => `${count} ${status}`)
           .join(", ");
+      case "git":
+        return [`${spec.op}${spec.branch ? ` ${spec.branch}` : ""}`, spec.result ?? "ok", spec.range].filter(Boolean).join(", ");
+      case "meter":
+        return `"${spec.label}" at ${shortAmount(spec.value)} of ${shortAmount(spec.max)}${spec.unit ? ` ${spec.unit}` : ""} (${Math.round((spec.value / spec.max) * 100)}%)`;
+      case "sparkline":
+        return `"${spec.label}", ${spec.values.length} values from ${shortAmount(spec.values[0])} to ${shortAmount(spec.values[spec.values.length - 1])}${spec.unit ? ` ${spec.unit}` : ""}`;
     }
   })();
-  return `${spec.kind} ${what}${spec.color ? ` (${spec.color})` : ""}`;
+  const color = "color" in spec ? spec.color : undefined;
+  return `${spec.kind} ${what}${color ? ` (${color})` : ""}`;
 }
 
 /** Whether the user left the tool on: "chatAnimations": false in compact-tool-rows.json turns it off. */

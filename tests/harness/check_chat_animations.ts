@@ -1,6 +1,6 @@
 // Chat animations (chat-animation-tool-brief.md): an animation is a transcript entry that plays once when
 // it lands, then holds its final frame. Checked on a fake clock, through the entry renderer pi-tatui
-// registers, for every kind (progress, flow, wave, steps):
+// registers, for every kind (progress, flow, wave, steps, git, meter, sparkline):
 //   - rows change while it plays and are byte-identical from its play time on, at every width 8-160,
 //     each row inside its width with no split style code;
 //   - an entry from an hour ago (a reopened session) draws its final frame on its first render;
@@ -15,6 +15,7 @@ import { PI_THEME } from "./pi-release.mjs";
 import { chatAnimation, registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
 import { playMs } from "../../compact-tool-rows/chat-animation/draw.ts";
 import { drawFrames, setScreenModeSource, setScreenSource } from "../../compact-tool-rows/frame-clock.ts";
+import { loadTui, loadedTui } from "../../tui-bridge/paint-frame.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
@@ -141,10 +142,19 @@ const KINDS = [
   { kind: "wave", shape: "comet", label: "Uploading the build", durationMs: 2_000 },
   { kind: "wave", shape: "ekg", label: "Waiting on the review", cells: 6 },
   { kind: "steps", label: "Release", steps: [{ title: "Bump the version", status: "done" }, { title: "Run the suite", status: "failed" }, { title: "Tag and push", status: "active" }, { title: "Publish notes", status: "pending" }, { title: "Tweet", status: "skipped" }] },
+  { kind: "git", op: "push", branch: "main", range: "1413b23..f79512c" },
+  { kind: "git", op: "pull", branch: "main", result: "rejected" },
+  { kind: "git", op: "merge", branch: "feature/login" },
+  { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" },
+  { kind: "sparkline", label: "Build time", values: [42, 40, 44, 39, 51, 47, 38, 36, 35, 33, 31, 29], unit: "s", color: "mdLink" },
 ];
 let kinds = 0;
+// Twice: drawn by hand before tui has loaded, then through tui (the meter and the sparkline paint with it).
+for (const pass of ["before tui", "with tui"]) {
+if (pass === "before tui" && loadedTui()) failures.push("tui had loaded before the hand-drawn pass");
+if (pass === "with tui" && !(await loadTui())) failures.push("tui did not load");
 for (const spec of KINDS) {
-  const name = `${spec.kind}${"shape" in spec ? ` ${spec.shape}` : ""}`;
+  const name = `${spec.kind}${"shape" in spec ? ` ${spec.shape}` : ""} (${pass})`;
   const before = appended.length;
   const result = chatAnimation(pi as never, spec);
   if (!("ok" in result) || appended.length !== before + 1) {
@@ -177,6 +187,7 @@ for (const spec of KINDS) {
       }
     }
   }
+}
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
