@@ -26,6 +26,7 @@ extension({
   events: { on: () => () => {} },
   registerCommand: () => {},
   registerTool: () => {},
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: (tool: string, next: () => unknown) => unknown) => resolvers.push(fn),
   registerShortcut: () => {},
 } as never);

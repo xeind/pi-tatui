@@ -21,7 +21,7 @@ const theme: any = {
 };
 const handlers = new Map<string, Function[]>();
 const resolvers: any[] = [];
-const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerToolRenderer: (f: any) => resolvers.push(f) };
+const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerEntryRenderer: () => {}, registerToolRenderer: (f: any) => resolvers.push(f) };
 extension(pi);
 const ctx: any = { hasUI: true, ui: { onTerminalInput: () => () => {}, setWidget: () => {} }, sessionManager: { getBranch: () => [] } };
 const emit = (n: string, e: any) => handlers.get(n)?.forEach((f) => f(e, ctx));

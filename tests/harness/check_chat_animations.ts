@@ -1,0 +1,138 @@
+// Chat animations (chat-animation-tool-brief.md): an animation is a transcript entry that plays once when
+// it lands, then holds its final frame. Checked on a fake clock, through the entry renderer pi-tatui
+// registers:
+//   - rows change while it plays and are byte-identical from its play time on, at every width 8-160,
+//     each row inside its width with no split style code;
+//   - an entry from an hour ago (a reopened session) draws its final frame on its first render;
+//   - the shared frame clock runs for it only while it plays;
+//   - in regular mode an entry above the window draws its final frame (history holds still), and one
+//     in the window plays;
+//   - a stored spec that is no longer valid, or a renderer that throws, draws one dim row, never a throw;
+//   - chatAnimation() refuses a bad spec with one sentence per field and appends nothing.
+// Usage, from this folder: node --import ./register.mjs check_chat_animations.ts
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { PI_THEME } from "./pi-release.mjs";
+import { chatAnimation, registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
+import { playMs } from "../../compact-tool-rows/chat-animation/draw.ts";
+import { drawFrames, setScreenModeSource, setScreenSource } from "../../compact-tool-rows/frame-clock.ts";
+
+const { initTheme, theme } = await import(PI_THEME);
+initTheme("nightingale");
+let clock = 1_000_000_000_000;
+Date.now = () => clock;
+const clockFrames = () => (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames;
+const tick = () => drawFrames(clockFrames(), Date.now());
+
+type Renderer = (entry: { customType: string; timestamp: string; data?: unknown; id?: string }, options: object, theme: unknown) => { render(width: number): string[]; invalidate(): void };
+const renderers = new Map<string, Renderer>();
+const appended: { customType: string; data: unknown }[] = [];
+const handlers = new Map<string, Function[]>();
+const pi = {
+  on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
+  registerEntryRenderer: (customType: string, renderer: Renderer) => renderers.set(customType, renderer),
+  appendEntry: (customType: string, data: unknown) => appended.push({ customType, data }),
+};
+let redraws = 0;
+const ui = { theme, setWidget: (_key: string, factory?: (tui: object) => unknown) => factory?.({ requestRender: () => redraws++ }) };
+registerChatAnimations(pi as never);
+for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui });
+
+const failures: string[] = [];
+const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m/g, "");
+const SPEC = { kind: "progress", label: "Indexing the repo", value: 0.72 };
+
+// chatAnimation() appends a valid spec, refuses a bad one.
+const accepted = chatAnimation(pi as never, SPEC);
+if (!("ok" in accepted) || appended.length !== 1) failures.push(`a valid spec was not appended: ${JSON.stringify(accepted)}`);
+const refused = chatAnimation(pi as never, { kind: "progress", label: "", value: 2, color: "#f00" });
+if (!("errors" in refused) || refused.errors.length !== 3 || appended.length !== 1) failures.push(`a bad spec: ${JSON.stringify(refused)} (appended ${appended.length})`);
+const [{ customType, data }] = appended;
+const renderer = renderers.get(customType);
+if (!renderer) failures.push(`no renderer for ${customType}`);
+
+const entryAt = (landed: number, entryData: unknown = data) => renderer!({ customType, timestamp: new Date(landed).toISOString(), data: entryData, id: `e${landed}` }, { expanded: false }, theme);
+
+if (renderer) {
+  // Playing, then still.
+  const landed = clock;
+  const view = entryAt(landed);
+  const play = playMs(SPEC as never);
+  const seen = new Set<string>();
+  for (let ms = 0; ms < play; ms += 40) {
+    clock = landed + ms;
+    seen.add(view.render(80).join("\n"));
+  }
+  if (seen.size < 3) failures.push(`the entry barely moved while playing: ${seen.size} different frames`);
+  clock = landed + play;
+  const still = view.render(80).join("\n");
+  for (const later of [play + 40, play + 5_000, 3_600_000]) {
+    clock = landed + later;
+    if (view.render(80).join("\n") !== still) failures.push(`the entry changed ${later} ms after landing`);
+  }
+  if (!plain(still).includes("72%")) failures.push(`the final frame: ${JSON.stringify(plain(still))}`);
+
+  // A reopened session: the first render of an hour-old entry is the final frame.
+  clock = landed + 3_600_000;
+  const restored = entryAt(landed).render(80).join("\n");
+  if (restored !== still) failures.push(`a restored entry draws ${JSON.stringify(plain(restored))}`);
+
+  // Widths, while playing and at rest.
+  for (const at of [0, play / 2, play + 1_000]) {
+    for (let width = 8; width <= 160; width++) {
+      clock = landed + at;
+      for (const line of entryAt(landed).render(width)) {
+        if (visibleWidth(line) > width) failures.push(`width ${width} at ${at} ms: ${visibleWidth(line)} columns`);
+        if (/\[[0-9;]*m/.test(plain(line))) failures.push(`width ${width} at ${at} ms: a split style code`);
+      }
+    }
+  }
+
+  // The frame clock runs while it plays, then stops.
+  clock = 2_000_000_000_000;
+  const fresh = entryAt(clock);
+  fresh.render(80);
+  if (clockFrames().size === 0) failures.push("no frames run while the entry plays");
+  redraws = 0;
+  for (let ms = 0; ms <= play + 120; ms += 40) {
+    clock += 40;
+    tick();
+  }
+  if (redraws === 0) failures.push("the playing entry asked pi for no redraw");
+  if (clockFrames().size !== 0) failures.push(`${clockFrames().size} frame owners still run after the play time`);
+
+  // Regular mode: an entry that is not in the window draws its final frame at once.
+  setScreenModeSource(() => "regular");
+  setScreenSource(() => ({ lines: ["some other line"], top: 0 }));
+  clock = 3_000_000_000_000;
+  const scrolled = entryAt(clock);
+  scrolled.render(80);
+  const held = scrolled.render(80).join("\n");
+  if (held !== still) failures.push(`in regular mode an entry above the window draws ${JSON.stringify(plain(held))}`);
+  // ...and one still in the window plays, from its first frame on.
+  clock = 3_100_000_000_000;
+  const inWindow = entryAt(clock);
+  const first = inWindow.render(80);
+  setScreenSource(() => ({ lines: [...first], top: 0 }));
+  clock += 300;
+  const next = inWindow.render(80);
+  if (first.join("\n") === still || next.join("\n") === still || next.join("\n") === first.join("\n")) failures.push("in regular mode an entry in the window does not play");
+  setScreenModeSource(() => "fullscreen");
+
+  // A stored spec that is no longer valid, and a theme that throws: one dim row, no throw.
+  try {
+    const stale = entryAt(clock, { spec: { kind: "progress", label: "Old", value: 7 } }).render(80);
+    if (stale.length !== 1 || !plain(stale[0]).includes("value")) failures.push(`a stale spec draws ${JSON.stringify(stale.map(plain))}`);
+    const broken = renderer({ customType, timestamp: new Date(clock).toISOString(), data, id: "broken" }, { expanded: false }, {
+      fg: () => {
+        throw new Error("theme changed");
+      },
+    }).render(80);
+    if (broken.length !== 1) failures.push(`a throwing renderer drew ${broken.length} rows`);
+  } catch (error) {
+    failures.push(`the renderer threw: ${(error as Error).message}`);
+  }
+}
+
+for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · a progress entry plays once then holds; restored, scrolled away and broken entries draw still; widths 8-160`);
+process.exit(failures.length ? 1 : 0);

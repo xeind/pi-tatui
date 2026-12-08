@@ -22,6 +22,7 @@ const pi: any = {
   events: { on: () => () => {} },
   registerCommand: () => {},
   registerTool: () => {},
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: any) => resolvers.push(fn),
 };
 extension(pi);

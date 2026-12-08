@@ -19,6 +19,7 @@ const pi: any = {
   events: { on: () => () => {}, emit: () => {} },
   registerCommand: () => {},
   registerTool: () => {},
+  registerEntryRenderer: () => {},
   registerToolRenderer: () => {},
 };
 const before = (Markdown.prototype as any).renderToken;

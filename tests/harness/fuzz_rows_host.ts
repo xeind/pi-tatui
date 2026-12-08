@@ -34,6 +34,7 @@ const pi = {
   registerCommand: (name: string, spec: { handler: Function }) => commands.set(name, spec),
   registerTool: () => {},
   registerMessageRenderer: () => {},
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: Function) => resolvers.push(fn),
 };
 extension(pi as never);

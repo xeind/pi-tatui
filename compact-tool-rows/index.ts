@@ -66,6 +66,7 @@ import { registerCodePanel } from "./code-panel.ts";
 import { patchStatusLines, reportPatchesTo } from "./pi-patches.ts";
 import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
+import { registerChatAnimations } from "./chat-animation/entry.ts";
 import {
   COMPACT_TOOLS,
   callColumns,
@@ -1190,6 +1191,7 @@ export default function (pi: ExtensionAPI) {
   registerCodePanel(pi);
   registerPhaseLine(pi);
   registerWorkflowSummary(pi);
+  registerChatAnimations(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
   pi.on("session_tree", (_event, ctx) => rebuild(ctx));
   let stopWatchingPointer: (() => void) | undefined;

@@ -75,6 +75,7 @@ const pi = {
   registerCommand: () => {},
   registerTool: () => {},
   registerMessageRenderer: () => {},
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: Function) => resolvers.push(fn),
 };
 extension(pi as never);

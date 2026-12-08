@@ -20,7 +20,7 @@ Date.now = () => clock;
 
 const handlers = new Map<string, Function[]>();
 const resolvers: Function[] = [];
-const pi = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerMessageRenderer: () => {}, registerToolRenderer: (f: Function) => resolvers.push(f) };
+const pi = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerToolRenderer: (f: Function) => resolvers.push(f) };
 extension(pi as never);
 const ctx = { hasUI: true, ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {} }, sessionManager: { getBranch: () => [] } };
 const emit = (n: string, e: unknown) => handlers.get(n)?.forEach((f) => f(e, ctx));
