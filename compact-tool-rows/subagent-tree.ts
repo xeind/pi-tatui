@@ -12,7 +12,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import {
-  COLOR_SETTINGS_PATH,
+  settingsPath,
   blend,
   PANEL_ROWS,
   boxLines,
@@ -322,8 +322,8 @@ let treeSettings: TreeSettings = DEFAULT_TREE_SETTINGS;
 /** Read the tree settings from the shared settings file. Returns what is wrong with them. */
 export function loadTreeSettings(): string[] {
   applyTreeSettings(DEFAULT_TREE_SETTINGS);
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { tree, problems } = parseTreeSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  if (!existsSync(settingsPath())) return [];
+  const { tree, problems } = parseTreeSettings(readFileSync(settingsPath(), "utf8"));
   applyTreeSettings(tree);
   return problems;
 }

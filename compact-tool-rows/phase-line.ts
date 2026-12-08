@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
-import { COLOR_SETTINGS_PATH, blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
+import { settingsPath, blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
 import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { EKG, stateGlyphs } from "./state-waves.ts";
@@ -50,11 +50,11 @@ export function setPlanStepText(text: string | undefined): void {
   planStepChanged?.();
 }
 
-/** Read `{ "phase": ... }` from compact-tool-rows.json. Call at session_start from index.ts. */
+/** Read `{ "phase": ... }` from pi-tatui.json. Call at session_start from index.ts. */
 export function loadPhaseSettings(): string[] {
   phaseSettings = { ...DEFAULT_PHASE_SETTINGS };
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { phase, problems } = parsePhaseSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  if (!existsSync(settingsPath())) return [];
+  const { phase, problems } = parsePhaseSettings(readFileSync(settingsPath(), "utf8"));
   phaseSettings = phase;
   return problems;
 }

@@ -44,7 +44,7 @@ import {
   finishesQuietly,
   groupsCommands,
   loadColorSettings,
-  COLOR_SETTINGS_PATH,
+  settingsPath,
   settledGlyph,
   statusGlyph,
   WIDE_GLYPH_COLUMNS,
@@ -1213,7 +1213,7 @@ export default function (pi: ExtensionAPI) {
     if (ctx.hasUI && ctx.ui.theme) {
       const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings()];
       loadDurationHistory();
-      if (problems.length) ctx.ui.notify(`${COLOR_SETTINGS_PATH}: ${problems.join("; ")}`, "warning");
+      if (problems.length) ctx.ui.notify(`${settingsPath()}: ${problems.join("; ")}`, "warning");
     }
   });
   pi.on("session_shutdown", () => {

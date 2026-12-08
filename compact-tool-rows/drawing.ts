@@ -10,6 +10,7 @@ import { type Run, tuiRuns } from "../tui-bridge/settle-line.ts";
 export type { Run };
 import { tuiSweep } from "../tui-bridge/sweep-line.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
+import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
 import { guardedCall, mayPatch } from "./pi-patches.ts";
 import type { Role, Span } from "./command-format.ts";
 import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
@@ -118,8 +119,13 @@ export function roleSegments(text: string, spans: Span[], theme: Theme): Segment
 
 const emphasisColors = new WeakMap<Theme, Color>();
 
-/** The file that sets which colour a theme token is drawn in, in these rows only. */
-export const COLOR_SETTINGS_PATH = `${getAgentDir()}/compact-tool-rows.json`;
+/**
+ * pi-tatui's settings file to read: pi-tatui.json, or compact-tool-rows.json while only that exists.
+ * Looked up at each read, so a file written during the session counts from the next read.
+ */
+export function settingsPath(): string {
+  return readPath(getAgentDir(), SETTINGS_FILE, LEGACY_SETTINGS_FILE, existsSync);
+}
 
 let colorSettings: ColorSettings = {};
 let rowThemes = new WeakMap<Theme, { source: Theme["colors"]; theme: Theme }>();
@@ -129,8 +135,8 @@ let timerSettings: TimerSettings = DEFAULT_TIMER_SETTINGS;
 /** Read the timer settings from the same file. Returns what is wrong with them. */
 export function loadTimerSettings(): string[] {
   timerSettings = DEFAULT_TIMER_SETTINGS;
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { timer, problems } = parseTimerSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  if (!existsSync(settingsPath())) return [];
+  const { timer, problems } = parseTimerSettings(readFileSync(settingsPath(), "utf8"));
   timerSettings = timer;
   return problems;
 }
@@ -164,8 +170,8 @@ export function applyRowSettings(settings: RowSettings): void {
 /** Read the row settings from the same file. Returns what is wrong with them. */
 export function loadRowSettings(): string[] {
   applyRowSettings(DEFAULT_ROW_SETTINGS);
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { rows, problems } = parseRowSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  if (!existsSync(settingsPath())) return [];
+  const { rows, problems } = parseRowSettings(readFileSync(settingsPath(), "utf8"));
   applyRowSettings(rows);
   return problems;
 }
@@ -314,8 +320,8 @@ export function usualTimer(text: string, elapsedMs: number, usualMs: number, the
 export function loadColorSettings(tokens: readonly string[]): string[] {
   rowThemes = new WeakMap();
   colorSettings = {};
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { colors, problems } = parseColorSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"), tokens);
+  if (!existsSync(settingsPath())) return [];
+  const { colors, problems } = parseColorSettings(readFileSync(settingsPath(), "utf8"), tokens);
   colorSettings = colors;
   return problems;
 }

@@ -117,8 +117,9 @@ other rare-state lines still draw.
 
 ## Settings
 
-pi-tatui reads `~/.pi/agent/compact-tool-rows.json` when a session starts, so `/reload` applies
-an edit. Every key is optional. A wrong value keeps its default, and pi shows a warning naming
+pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
+edit. While that file does not exist, it reads `compact-tool-rows.json` from the same folder,
+the name an earlier version used. Every key is optional. A wrong value keeps its default, and pi shows a warning naming
 it. These are the defaults:
 
 ```json

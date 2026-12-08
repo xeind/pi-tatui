@@ -2,15 +2,18 @@
 // usual duration. Off until a pi session with a screen starts, so tests never write the file.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { DURATIONS_FILE, LEGACY_DURATIONS_FILE, readPath } from "./settings-path.ts";
 import { usualDuration, withDuration, type DurationHistory } from "./time-format.ts";
 
-export const DURATION_HISTORY_PATH = `${getAgentDir()}/compact-tool-rows-durations.json`;
+/** Where runs are written: pi-tatui-durations.json. Reads fall back to compact-tool-rows-durations.json until it exists. */
+export const DURATION_HISTORY_PATH = `${getAgentDir()}/${DURATIONS_FILE}`;
 
 let history: DurationHistory | undefined;
 
 function readHistory(): DurationHistory {
   try {
-    const parsed: unknown = existsSync(DURATION_HISTORY_PATH) ? JSON.parse(readFileSync(DURATION_HISTORY_PATH, "utf8")) : {};
+    const path = readPath(getAgentDir(), DURATIONS_FILE, LEGACY_DURATIONS_FILE, existsSync);
+    const parsed: unknown = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as DurationHistory) : {};
   } catch {
     return {}; // A file caught half-written or damaged starts the history again.

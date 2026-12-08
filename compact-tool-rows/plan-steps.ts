@@ -10,7 +10,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { phaseLineShown, setPlanStepText } from "./phase-line.ts";
-import { COLOR_SETTINGS_PATH, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
+import { settingsPath, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, settleLevel } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import {
@@ -50,8 +50,8 @@ let planSettings: PlanSettings = DEFAULT_PLAN_SETTINGS;
 /** Read the plan settings from the shared settings file. Returns what is wrong with them. */
 export function loadPlanSettings(): string[] {
   planSettings = DEFAULT_PLAN_SETTINGS;
-  if (!existsSync(COLOR_SETTINGS_PATH)) return [];
-  const { plan, problems } = parsePlanSettings(readFileSync(COLOR_SETTINGS_PATH, "utf8"));
+  if (!existsSync(settingsPath())) return [];
+  const { plan, problems } = parsePlanSettings(readFileSync(settingsPath(), "utf8"));
   planSettings = plan;
   return problems;
 }

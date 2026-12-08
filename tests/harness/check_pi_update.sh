@@ -24,7 +24,7 @@ fi
 export PI_TATUI_PI_RELEASE=$release
 export PI_CODING_AGENT_DIR=$(mktemp -d -t pi-update-check)
 trap 'rm -rf $PI_CODING_AGENT_DIR' EXIT
-# The tests draw with the user's themes (nightingale); settings such as compact-tool-rows.json stay out.
+# The tests draw with the user's themes (nightingale); settings such as pi-tatui.json stay out.
 # -L: the themes folder may be a link (to dotfiles); copy what it points to.
 [[ -d $HOME/.pi/agent/themes ]] && cp -RL $HOME/.pi/agent/themes $PI_CODING_AGENT_DIR/
 cd $harness

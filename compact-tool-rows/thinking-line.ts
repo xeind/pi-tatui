@@ -11,13 +11,13 @@ import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { readFileSync } from "node:fs";
 import { indexedColor } from "@earendil-works/pi-tui";
-import { COLOR_SETTINGS_PATH, rowTheme } from "./drawing.ts";
+import { settingsPath, rowTheme } from "./drawing.ts";
 import { colorBold, parseReplyBold } from "./emphasis-format.ts";
 import { patchMethod } from "./pi-patches.ts";
 import { stripClosedThoughtLines } from "./thought-format.ts";
 
 /**
- * The theme token bold text in a reply is drawn in, unless `reply.bold` in compact-tool-rows.json
+ * The theme token bold text in a reply is drawn in, unless `reply.bold` in pi-tatui.json
  * names another token or a terminal palette colour. Never a fixed colour: the theme and the
  * terminal decide what it looks like.
  * A hue sets bold apart without making it brighter; a lift toward white was hard on the eyes.
@@ -80,7 +80,7 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
     ui = ctx.hasUI ? ctx.ui : undefined;
     boldFor = undefined;
     try {
-      chosenBold = parseReplyBold(readFileSync(COLOR_SETTINGS_PATH, "utf8"), ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
+      chosenBold = parseReplyBold(readFileSync(settingsPath(), "utf8"), ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
     } catch {
       chosenBold = undefined; // No settings file: the theme mix is used.
     }

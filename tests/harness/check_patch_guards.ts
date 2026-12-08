@@ -1,5 +1,5 @@
 // The patch layer: pi-tatui's patches of pi's private internals (pi-patches.ts), apart from its core.
-//   - PI_TATUI_SAFE=1, or "patches": false in compact-tool-rows.json, turns the whole layer off:
+//   - PI_TATUI_SAFE=1, or "patches": false in pi-tatui.json, turns the whole layer off:
 //     loading pi-tatui and starting a session leaves every patched prototype as pi made it, while the
 //     core (tool rows, widgets, commands) still registers;
 //   - with the layer on, every patch is in place, and a session shutdown gives pi its methods back
@@ -116,18 +116,29 @@ result.shutdown();
 report.push(`PI_TATUI_SAFE=1: ${result.patched.length} patched, ${result.renderers} tool renderers`);
 delete process.env.PI_TATUI_SAFE;
 
-const agentDir = mkdtempSync(join(tmpdir(), "patch-guards-"));
-writeFileSync(join(agentDir, "compact-tool-rows.json"), JSON.stringify({ patches: false }));
+// "patches": false in pi-tatui.json, and in compact-tool-rows.json, the older name, read only
+// while pi-tatui.json is absent.
 const home = process.env.PI_CODING_AGENT_DIR;
-process.env.PI_CODING_AGENT_DIR = agentDir;
-result = run();
-if (result.patched.length) failures.push(`"patches": false still patched: ${result.patched.join(", ")}`);
-if (result.renderers === 0) failures.push('"patches": false also turned the core off');
-result.shutdown();
-report.push(`"patches": false: ${result.patched.length} patched, ${result.renderers} tool renderers`);
+const SETTINGS_CASES: { files: Record<string, object>; off: boolean }[] = [
+  { files: { "pi-tatui.json": { patches: false } }, off: true },
+  { files: { "compact-tool-rows.json": { patches: false } }, off: true },
+  { files: { "pi-tatui.json": {}, "compact-tool-rows.json": { patches: false } }, off: false },
+];
+for (const { files, off } of SETTINGS_CASES) {
+  const agentDir = mkdtempSync(join(tmpdir(), "patch-guards-"));
+  for (const [name, content] of Object.entries(files)) writeFileSync(join(agentDir, name), JSON.stringify(content));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  const label = Object.keys(files).join(" + ");
+  result = run();
+  if (off && result.patched.length) failures.push(`"patches": false in ${label} still patched: ${result.patched.join(", ")}`);
+  if (!off && result.patched.length === 0) failures.push(`${label}: pi-tatui.json did not take precedence over compact-tool-rows.json`);
+  if (result.renderers === 0) failures.push(`${label}: the core is off too`);
+  result.shutdown();
+  report.push(`${label}: ${result.patched.length} patched, ${result.renderers} tool renderers`);
+  rmSync(agentDir, { recursive: true });
+}
 if (home === undefined) delete process.env.PI_CODING_AGENT_DIR;
 else process.env.PI_CODING_AGENT_DIR = home;
-rmSync(agentDir, { recursive: true });
 
 result = run();
 const status = await result.status();

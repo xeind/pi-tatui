@@ -80,10 +80,11 @@ let clock = 1_000_000;
 Date.now = () => clock;
 const print = process.argv.includes("--print");
 
-// Today's phase-line.ts, from git HEAD, with its imports pointed at this working copy.
-// Its pure partner phase-format.ts comes from HEAD too, so the two always agree.
+// Today's phase-line.ts, from git HEAD, with its other imports pointed at this working copy.
+// Its pure partner phase-format.ts and the drawing.ts it draws with come from HEAD too, so a
+// change to what drawing.ts exports cannot break HEAD's copy.
 const scratch = mkdtempSync(join(tmpdir(), "phase-line-head-"));
-const HEAD_FILES = ["phase-line.ts", "phase-format.ts"];
+const HEAD_FILES = ["phase-line.ts", "phase-format.ts", "drawing.ts"];
 /** The file's path at HEAD: here, or the one compact-tool-rows/<name> HEAD has while a move of the package is not yet committed. */
 function headPath(name: string): string {
   const here = execFileSync("git", ["ls-tree", "--name-only", "HEAD", `./${name}`], { cwd: ROWS, encoding: "utf8" }).trim();
@@ -96,7 +97,12 @@ function headPath(name: string): string {
 }
 for (const name of HEAD_FILES) {
   const source = execFileSync("git", ["show", headPath(name)], { cwd: ROWS, encoding: "utf8" });
-  writeFileSync(join(scratch, name), source.replace(/from "\.\/([^"]+)"/g, (whole, file) => (HEAD_FILES.includes(file) ? whole : `from "${pathToFileURL(join(ROWS, file)).href}"`)));
+  writeFileSync(
+    join(scratch, name),
+    source.replace(/from "(\.\.?\/[^"]+)"/g, (whole, spec: string) =>
+      spec.startsWith("./") && HEAD_FILES.includes(spec.slice(2)) ? whole : `from "${pathToFileURL(join(ROWS, spec)).href}"`,
+    ),
+  );
 }
 const today = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;
 rmSync(scratch, { recursive: true });

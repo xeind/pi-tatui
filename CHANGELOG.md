@@ -22,6 +22,9 @@ The first release. Tested on pi 1.8.0.
 - With pi-durable-subagents installed, its workflows draw as a tree with one row per agent.
 - Eight features patch pi's internals. Each checks its target and hands its work back to pi
   with one notice if pi has changed. `PI_TATUI_SAFE=1`, or `"patches": false` in
-  `compact-tool-rows.json`, switches them all off. `/tatui-status` lists each as held, fell back
+  `pi-tatui.json`, switches them all off. `/tatui-status` lists each as held, fell back
   or off, and says whether tui loaded.
 - tui 0.2.0 is optional. Without it, every row still draws.
+- Settings live in `~/.pi/agent/pi-tatui.json`, and each command's usual duration in
+  `pi-tatui-durations.json`. While those files do not exist, the older names
+  `compact-tool-rows.json` and `compact-tool-rows-durations.json` are read instead.

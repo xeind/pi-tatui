@@ -7,7 +7,7 @@ export type RetryStyle = (typeof RETRY_STYLES)[number];
 export type RareSettings = { retry: RetryStyle };
 export const DEFAULT_RARE_SETTINGS: RareSettings = { retry: "row" };
 
-/** Read `{ "rare": { "retry": "row" | "slots" } }` from compact-tool-rows.json. */
+/** Read `{ "rare": { "retry": "row" | "slots" } }` from pi-tatui.json. */
 export function parseRareSettings(source: string): { rare: RareSettings; problems: string[] } {
   const rare: RareSettings = { ...DEFAULT_RARE_SETTINGS };
   const problems: string[] = [];

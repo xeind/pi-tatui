@@ -21,7 +21,7 @@ const USUAL_MS = 40_000;
 // Each run records its own duration when it ends, so each run gets a command of its own.
 const RUNS = 6;
 const commandOf = (run: number) => `npm test -- run${run}`;
-writeFileSync(join(agentDir, "compact-tool-rows-durations.json"), JSON.stringify(Object.fromEntries(Array.from({ length: RUNS }, (_, run) => [commandOf(run), [USUAL_MS, USUAL_MS, USUAL_MS]]))));
+writeFileSync(join(agentDir, "pi-tatui-durations.json"), JSON.stringify(Object.fromEntries(Array.from({ length: RUNS }, (_, run) => [commandOf(run), [USUAL_MS, USUAL_MS, USUAL_MS]]))));
 
 const { default: extension } = await import("../../compact-tool-rows/index.ts");
 const { rowTheme } = await import("../../compact-tool-rows/drawing.ts");

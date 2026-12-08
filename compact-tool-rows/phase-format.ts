@@ -10,7 +10,7 @@ export type PhaseStyle = (typeof PHASE_STYLES)[number];
 export type PhaseSettings = { style: PhaseStyle };
 export const DEFAULT_PHASE_SETTINGS: PhaseSettings = { style: "swap" };
 
-/** Read `{ "phase": { "style": "off" | "swap" | "glyphs" | "rail" } }` from compact-tool-rows.json. */
+/** Read `{ "phase": { "style": "off" | "swap" | "glyphs" | "rail" } }` from pi-tatui.json. */
 export function parsePhaseSettings(source: string): { phase: PhaseSettings; problems: string[] } {
   const phase: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
   const problems: string[] = [];
