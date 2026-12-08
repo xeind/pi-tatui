@@ -141,6 +141,10 @@ export function loadTimerSettings(): string[] {
   return problems;
 }
 
+export function applyTimerSettings(settings: TimerSettings): void {
+  timerSettings = settings;
+}
+
 let rowSettings: RowSettings = DEFAULT_ROW_SETTINGS;
 
 /** Whether neighbouring commands share one row. */

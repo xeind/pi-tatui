@@ -77,6 +77,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/plan` | Switch the plan between one line and the full list of steps |
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
+| `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter |
 
 ## When pi updates: patches, safe mode and /tatui-status
 
@@ -116,6 +117,12 @@ look as pi draws them. Tool rows, the working state, plans, git diagrams, subage
 other rare-state lines still draw.
 
 ## Settings
+
+The easy way is `/tatui`. It lists each setting below with its choices. ↑↓ picks a setting and
+←→ changes it. The change draws at once, on a sample row at the top and on the rows in the
+transcript. Enter saves every change to `pi-tatui.json`, and Escape keeps the old values.
+`patches` and `rare.retry` take effect after `/reload`. The colours and `reply.bold` take any
+colour, so they stay in the file.
 
 pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
 edit. While that file does not exist, it reads `compact-tool-rows.json` from the same folder,

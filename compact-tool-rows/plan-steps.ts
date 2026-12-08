@@ -56,6 +56,10 @@ export function loadPlanSettings(): string[] {
   return problems;
 }
 
+export function applyPlanSettings(settings: PlanSettings): void {
+  planSettings = settings;
+}
+
 /**
  * A step's line. A step seen to end done or failed within SETTLE_MS eases its mark from the
  * emphasis colour to green or red; the title takes its resting colour at once.

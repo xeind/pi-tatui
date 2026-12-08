@@ -60,6 +60,7 @@ import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts"
 import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
+import { registerSettingsPicker } from "./settings-picker.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
@@ -1191,6 +1192,7 @@ export default function (pi: ExtensionAPI) {
   registerThinkingLine(pi);
   registerCodePanel(pi);
   registerPhaseLine(pi);
+  registerSettingsPicker(pi);
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
   registerChatAnimationTool(pi);

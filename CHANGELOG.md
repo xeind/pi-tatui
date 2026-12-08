@@ -25,6 +25,8 @@ The first release. Tested on pi 1.8.0.
   `pi-tatui.json`, switches them all off. `/tatui-status` lists each as held, fell back
   or off, and says whether tui loaded.
 - tui 0.2.0 is optional. Without it, every row still draws.
+- `/tatui` picks settings: each one with its choices, shown at once on a sample row and in the
+  transcript; Enter saves to `pi-tatui.json`, Escape keeps the old values.
 - Settings live in `~/.pi/agent/pi-tatui.json`, and each command's usual duration in
   `pi-tatui-durations.json`. While those files do not exist, the older names
   `compact-tool-rows.json` and `compact-tool-rows-durations.json` are read instead.
