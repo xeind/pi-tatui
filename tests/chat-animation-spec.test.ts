@@ -19,6 +19,9 @@ test("each kind's sample is accepted", () => {
     { kind: "git", op: "commit" },
     { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" },
     { kind: "sparkline", label: "Build time", values: [42, 40, 31], unit: "s" },
+    { kind: "tests", passed: 41, failed: 2, skipped: 3, label: "auth suite" },
+    { kind: "diff", file: "auth.ts", added: 66, removed: 4 },
+    { kind: "agents", agents: [{ role: "scout", state: "done" }, { role: "reviewer", state: "working" }] },
   ]) {
     assert.deepEqual(errors(spec), [], JSON.stringify(spec));
   }
@@ -64,6 +67,23 @@ test("sparkline: 2 to 40 numbers, none below 0", () => {
   assert.deepEqual(errors({ kind: "sparkline", label: "x", values: [3, -1] }), ["values must list 2 to 40 numbers, none below 0"]);
 });
 
+test("tests: whole counts, at least one test", () => {
+  assert.deepEqual(errors({ kind: "tests", passed: 1.5, failed: -1 }), ["passed must be a whole number, 0 or more", "failed must be a whole number, 0 or more"]);
+  assert.deepEqual(errors({ kind: "tests", passed: 0, failed: 0 }), ["count at least one test"]);
+});
+
+test("diff: a file and whole counts", () => {
+  assert.deepEqual(errors({ kind: "diff", file: "", added: 2, removed: -3 }), ["file must be a non-empty string", "removed must be a whole number, 0 or more"]);
+});
+
+test("agents: 1 to 8, each a known role and state", () => {
+  assert.deepEqual(errors({ kind: "agents", agents: [] }), ["agents must list 1 to 8 agents"]);
+  assert.deepEqual(errors({ kind: "agents", agents: [{ role: "chef", state: "cooking" }] }), [
+    "agents[0].role must be one of scout, researcher, reviewer, verifier, worker, oracle, adversary, delegate, check-fixer",
+    "agents[0].state must be working, done, failed, asking or queued",
+  ]);
+});
+
 test("an unknown kind names the kinds there are", () => {
-  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter or sparkline"]);
+  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter, sparkline, tests, diff or agents"]);
 });

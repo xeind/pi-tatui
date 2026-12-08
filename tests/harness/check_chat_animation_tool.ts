@@ -45,7 +45,7 @@ const { tool, emit } = load();
 if (!tool) throw new Error("show_animation was not registered");
 if (tool.name !== "show_animation") failures.push(`the tool is named ${tool.name}`);
 for (const words of ["only when", "clearer", "Do not use it to decorate", "At most 2"]) if (!tool.description.includes(words)) failures.push(`the description lacks "${words}"`);
-for (const kind of ["progress", "flow", "wave", "steps", "git", "meter", "sparkline"]) {
+for (const kind of ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents"]) {
   if (!tool.parameters.properties?.kind?.enum?.includes(kind)) failures.push(`the schema does not offer the ${kind} kind`);
   if (!tool.description.includes(`(${kind})`)) failures.push(`the description does not name ${kind}`);
 }
@@ -77,6 +77,11 @@ const git = await tool.execute("c9", { kind: "git", op: "push", branch: "main", 
 emit("agent_start");
 const meter = await tool.execute("c10", { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" });
 const sparkline = await tool.execute("c11", { kind: "sparkline", label: "Build time", values: [42, 40, 31], unit: "s" });
+emit("agent_start");
+const tests = await tool.execute("c12", { kind: "tests", passed: 41, failed: 2, skipped: 3, label: "auth suite" });
+const diff = await tool.execute("c13", { kind: "diff", file: "auth.ts", added: 66, removed: 4 });
+emit("agent_start");
+const agents = await tool.execute("c14", { kind: "agents", agents: [{ role: "scout", state: "done" }, { role: "reviewer", state: "working" }, { role: "verifier", state: "working" }] });
 for (const [result, want] of [
   [flow, 'Shown: flow edit → test → push (mdLink), 1.4 s, then still.'],
   [wave, 'Shown: wave comet "Uploading", 2.0 s, then still.'],
@@ -84,6 +89,9 @@ for (const [result, want] of [
   [git, "Shown: git push main, ok, 1413b23..f79512c, 1.5 s, then still."],
   [meter, 'Shown: meter "Context" at 680K of 1.0M tokens (68%), 0.9 s, then still.'],
   [sparkline, 'Shown: sparkline "Build time", 3 values from 42 to 31 s, 0.9 s, then still.'],
+  [tests, 'Shown: tests "auth suite" 41 passed, 2 failed, 3 skipped, 0.9 s, then still.'],
+  [diff, "Shown: diff auth.ts +66 −4, 0.9 s, then still."],
+  [agents, "Shown: agents scout done, reviewer working, verifier working, 2.4 s, then still."],
 ] as const) {
   if (text(result) !== want) failures.push(`told ${JSON.stringify(text(result))}, want ${JSON.stringify(want)}`);
 }

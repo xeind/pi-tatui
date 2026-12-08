@@ -6,11 +6,12 @@ import type { Color } from "@earendil-works/pi-tui";
 import { cellsToLines, tuiColor } from "../../tui-bridge/line.ts";
 import { type Frame, type Tui, loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
 import { rowTheme, waveCellsText } from "../drawing.ts";
-import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "../git-diagram.ts";
+import { ROLE_WAVES, breathingGlyphs, waveOffset } from "../breathing-waves.ts";
+import { GIT_DIAGRAM_SETTLE_MS, diffMicroBar, renderGitDiagram } from "../git-diagram.ts";
 import { type GitOutcome, classifyGitCommand } from "../git-diagram-format.ts";
 import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
-import type { ChatAnimationSpec, GitSpec, StepStatus } from "./spec.ts";
+import type { AgentState, ChatAnimationSpec, GitSpec, StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
 const PROGRESS_MS = 900;
@@ -25,6 +26,18 @@ const GIT_RUN_MS = 1_100;
 const GIT_MS = 1_500;
 /** How long a meter or a sparkline takes to fill in. */
 const FILL_MS = 900;
+/** How long a team's rails play, and the gap between one rail landing and the next. */
+const AGENTS_MS = 2_400;
+const AGENT_STAGGER_MS = 200;
+/** The most cells a test ribbon takes. */
+const RIBBON_MAX = 20;
+/** The mark of an agent that is not working: the subagent tree's. */
+const AGENT_MARKS: Record<Exclude<AgentState, "working">, [string, "success" | "error" | "warning" | "border"]> = {
+  done: ["✓", "success"],
+  failed: ["✗", "error"],
+  asking: ["?", "warning"],
+  queued: ["○", "border"],
+};
 /** The commands each git op stands for, as pi-tatui's git diagram reads them. */
 const GIT_COMMANDS: Record<GitSpec["op"], (branch: string) => string> = {
   push: (branch) => `git push origin ${branch}`,
@@ -52,7 +65,11 @@ export function playMs(spec: ChatAnimationSpec): number {
       return GIT_MS;
     case "meter":
     case "sparkline":
+    case "tests":
+    case "diff":
       return FILL_MS;
+    case "agents":
+      return AGENTS_MS;
   }
 }
 
@@ -183,6 +200,54 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
           { fg: fill },
         );
       return [cut(` ${line}  ${resting ? theme.fg("text", spec.label) : ink(spec.label)} ${dim(last)}`)];
+    }
+    case "tests": {
+      // The running row's test ribbon, landing left to right: passes green, failures red, skips dim.
+      const skipped = spec.skipped ?? 0;
+      const total = spec.passed + spec.failed + skipped;
+      // The ribbon narrows before the counts and the label are cut.
+      const cells = Math.min(RIBBON_MAX, total, Math.max(4, width - 30));
+      const red = spec.failed ? Math.max(1, Math.round((spec.failed / total) * cells)) : 0;
+      const grey = skipped ? Math.max(1, Math.round((skipped / total) * cells)) : 0;
+      const green = Math.max(0, cells - red - grey);
+      const share = resting ? 1 : easeOut(t / play);
+      const shown = Math.ceil(cells * share);
+      const ribbon = Array.from({ length: cells }, (_, i) =>
+        i >= shown ? theme.fg("border", "▌") : theme.fg(i < green ? "success" : i < green + red ? "error" : "dim", "▌"),
+      ).join("");
+      const up = (n: number) => Math.round(n * share);
+      const counts = [
+        theme.fg("success", `✓ ${up(spec.passed)}`),
+        theme.fg(spec.failed ? "error" : "dim", `✗ ${up(spec.failed)}`),
+        ...(skipped ? [dim(`– ${up(skipped)}`)] : []),
+      ].join("  ");
+      return [cut(` ${ribbon}  ${counts}${spec.label ? `  ${resting ? theme.fg("text", spec.label) : dim(spec.label)}` : ""}`)];
+    }
+    case "diff": {
+      // The edit row's counts, counting up, then the git diagram's diff bar.
+      const share = resting ? 1 : easeOut(t / play);
+      const [added, removed] = [Math.round(spec.added * share), Math.round(spec.removed * share)];
+      // A long path keeps its end, where the file's name is.
+      const room = Math.max(4, width - 22);
+      const file = visibleWidth(spec.file) <= room ? spec.file : `…${[...spec.file].slice(-(room - 1)).join("")}`;
+      const stat = `${theme.fg(added ? "toolDiffAdded" : "dim", `+${added}`)} ${theme.fg(removed ? "toolDiffRemoved" : "dim", `−${removed}`)}`;
+      const bar = spec.added + spec.removed ? ` ${diffMicroBar(spec.added, spec.removed, theme)}` : "";
+      return [cut(` ${theme.fg("text", file)}  ${stat}${bar}`)];
+    }
+    case "agents": {
+      // The subagent tree's rails, landing one by one: a working agent breathes its role's wave, the rest show their state.
+      const rows = spec.agents.map(({ role, state }, i) => {
+        const landed = resting || t >= i * AGENT_STAGGER_MS;
+        const wave = ROLE_WAVES.find((w) => w.name === role) ?? ROLE_WAVES[0];
+        const mark = !landed
+          ? theme.fg("border", "   ·")
+          : state === "working"
+            ? waveCellsText(breathingGlyphs(wave, t / 1000 + waveOffset(wave, i), 4), theme, token)
+            : theme.fg(AGENT_MARKS[state][1], `   ${AGENT_MARKS[state][0]}`);
+        const name = landed ? theme.fg("text", role.padEnd(11)) : dim(role.padEnd(11));
+        return cut(`   ${mark} ${name} ${state === "working" && landed && !resting ? ink(state) : dim(state)}`);
+      });
+      return [...(spec.label ? [cut(` ${dim(spec.label)}`)] : []), ...rows];
     }
   }
 }

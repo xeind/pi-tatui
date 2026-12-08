@@ -331,7 +331,8 @@ function landChain(count: number, restColor: Color, settleMs: number, theme: The
   return out;
 }
 
-function diffMicroBar(added: number, deleted: number, theme: Theme, cells = 4): string {
+/** `cells` cells split between added (green) and deleted (red) lines, each side at least one cell when it has any. */
+export function diffMicroBar(added: number, deleted: number, theme: Theme, cells = 4): string {
   const total = Math.max(1, added + deleted);
   let addC = Math.max(added > 0 ? 1 : 0, Math.round((cells * added) / total));
   let delC = cells - addC;

@@ -1,5 +1,6 @@
 // What a chat animation is: a small JSON spec, checked field by field. A refused spec gets one short
 // sentence per field, which a model can read and act on. Pure.
+import { ROLE_WAVES } from "../breathing-waves.ts";
 import { WAVE_SHAPES } from "../wave-format.ts";
 
 /** The theme tokens an animation may be coloured with: nothing else carries colour. */
@@ -7,13 +8,17 @@ export const COLOR_TOKENS = ["accent", "mdLink", "success", "warning", "error", 
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 /** No animation plays longer than this; then it holds its final frame. */
 export const PLAY_MAX_MS = 3_000;
-export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline"] as const;
+export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents"] as const;
 export const GIT_OPS = ["push", "pull", "commit", "merge", "branch", "rebase"] as const;
 export const GIT_RESULTS = ["ok", "rejected", "conflict"] as const;
 /** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
 export const WAVE_NAMES = [...WAVE_SHAPES.map((shape) => shape.name), "comet wake", "ekg"];
 export const STEP_STATUSES = ["done", "active", "pending", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
+/** The roles an `agents` rail may name: the subagent roles that have a breathing wave of their own. */
+export const AGENT_ROLES = ROLE_WAVES.map((wave) => wave.name);
+export const AGENT_STATES = ["working", "done", "failed", "asking", "queued"] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
 
 /** A bar filling to `value`, or pips lighting to `done` of `total`. */
 export type ProgressSpec = { kind: "progress"; label: string; value?: number; done?: number; total?: number; color?: ColorToken };
@@ -29,12 +34,20 @@ export type GitSpec = { kind: "git"; op: (typeof GIT_OPS)[number]; branch?: stri
 export type MeterSpec = { kind: "meter"; label: string; value: number; max: number; unit?: string; warnAt?: number };
 /** How a number moved: the values come in from the right, newest last. */
 export type SparklineSpec = { kind: "sparkline"; label: string; values: number[]; unit?: string; color?: ColorToken };
-export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec | GitSpec | MeterSpec | SparklineSpec;
+/** A test run's result: a ribbon of passes, failures and skips. */
+export type TestsSpec = { kind: "tests"; passed: number; failed: number; skipped?: number; label?: string };
+/** How large a change to one file is: its counts and the diff bar. */
+export type DiffSpec = { kind: "diff"; file: string; added: number; removed: number };
+/** A team of subagents, one rail each: a working agent breathes its role's wave. */
+export type AgentsSpec = { kind: "agents"; agents: { role: string; state: AgentState }[]; label?: string; color?: ColorToken };
+export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec | GitSpec | MeterSpec | SparklineSpec | TestsSpec | DiffSpec | AgentsSpec;
 
 const LABEL_MAX = 40;
 const PIPS_MAX = 20;
 const NODE_MAX = 12;
 const UNIT_MAX = 8;
+const FILE_MAX = 60;
+const AGENTS_MAX = 8;
 
 /** `input` as a spec, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
@@ -49,6 +62,11 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
   const whole = (key: string, min: number, max: number) => {
     const value = o[key];
     if (value !== undefined && !(Number.isInteger(value) && (value as number) >= min && (value as number) <= max)) errors.push(`${key} must be a whole number from ${min} to ${max}`);
+  };
+  const count = (key: string, required = true) => {
+    const value = o[key];
+    if (value === undefined && !required) return;
+    if (!(Number.isInteger(value) && (value as number) >= 0)) errors.push(`${key} must be a whole number, 0 or more`);
   };
   if (o.color !== undefined && !COLOR_TOKENS.includes(o.color as ColorToken)) errors.push(`color must be one of ${COLOR_TOKENS.join(", ")}`);
   switch (o.kind) {
@@ -103,6 +121,30 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
       if (!Array.isArray(o.values) || o.values.length < 2 || o.values.length > 40 || !o.values.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0))
         errors.push("values must list 2 to 40 numbers, none below 0");
       text("unit", UNIT_MAX, false);
+      break;
+    case "tests": {
+      const before = errors.length;
+      count("passed");
+      count("failed");
+      count("skipped", false);
+      if (errors.length === before && (o.passed as number) + (o.failed as number) + ((o.skipped as number | undefined) ?? 0) === 0) errors.push("count at least one test");
+      text("label", LABEL_MAX, false);
+      break;
+    }
+    case "diff":
+      text("file", FILE_MAX);
+      count("added");
+      count("removed");
+      break;
+    case "agents":
+      if (!Array.isArray(o.agents) || o.agents.length < 1 || o.agents.length > AGENTS_MAX) errors.push(`agents must list 1 to ${AGENTS_MAX} agents`);
+      else
+        o.agents.forEach((entry, i) => {
+          const agent = (typeof entry === "object" && entry !== null ? entry : {}) as { role?: unknown; state?: unknown };
+          if (!AGENT_ROLES.includes(agent.role as string)) errors.push(`agents[${i}].role must be one of ${AGENT_ROLES.join(", ")}`);
+          if (!AGENT_STATES.includes(agent.state as AgentState)) errors.push(`agents[${i}].state must be ${AGENT_STATES.slice(0, -1).join(", ")} or ${AGENT_STATES.at(-1)}`);
+        });
+      text("label", LABEL_MAX, false);
       break;
     default:
       errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);

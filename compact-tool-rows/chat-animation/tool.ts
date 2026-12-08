@@ -11,7 +11,7 @@ import { Type } from "typebox";
 import { stopFrames } from "../frame-clock.ts";
 import { playMs, shortAmount } from "./draw.ts";
 import { animationView } from "./entry.ts";
-import { type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
+import { AGENT_ROLES, AGENT_STATES, type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_TOOL = "show_animation";
 /** Animations the model may show in one agent run. */
@@ -20,7 +20,8 @@ const PER_RUN = 2;
 const DESCRIPTION = [
   "Draw a short animation in the chat: a progress bar or pips (progress), stages a pulse travels along (flow),",
   "a labelled wave (wave), a short checklist whose marks land one by one (steps), a git push, pull, commit,",
-  "merge, branch or rebase landing (git), a share of a limit (meter), or how a number moved (sparkline).",
+  "merge, branch or rebase landing (git), a share of a limit (meter), how a number moved (sparkline),",
+  "a test run's result (tests), how large a change to one file is (diff), or a team of subagents and where each stands (agents).",
   "Use it only when motion makes a flow of steps or a state clearer than text, such as the stages a change went through or how far a job got.",
   "Do not use it to decorate a reply.",
   `At most ${PER_RUN} a turn.`,
@@ -28,7 +29,7 @@ const DESCRIPTION = [
 ].join(" ");
 
 const PARAMETERS = Type.Object({
-  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave, steps, git, meter or sparkline" }),
+  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave, steps, git, meter, sparkline, tests, diff or agents" }),
   label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress, wave, meter and sparkline need one" })),
   value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give done and total); meter: the amount, 0 to max" })),
   done: Type.Optional(Type.Integer({ description: "progress: pips done, with total" })),
@@ -48,6 +49,15 @@ const PARAMETERS = Type.Object({
   unit: Type.Optional(Type.String({ description: "meter, sparkline: the unit, up to 8 characters" })),
   warnAt: Type.Optional(Type.Number({ description: "meter: the share past which it turns to the warning colour; 0.6 by default" })),
   values: Type.Optional(Type.Array(Type.Number(), { description: "sparkline: 2 to 40 numbers, none below 0, oldest first" })),
+  passed: Type.Optional(Type.Integer({ description: "tests: how many passed, 0 or more" })),
+  failed: Type.Optional(Type.Integer({ description: "tests: how many failed, 0 or more" })),
+  skipped: Type.Optional(Type.Integer({ description: "tests: how many were skipped; 0 by default" })),
+  file: Type.Optional(Type.String({ description: "diff: the file's path, up to 60 characters" })),
+  added: Type.Optional(Type.Integer({ description: "diff: lines added, 0 or more" })),
+  removed: Type.Optional(Type.Integer({ description: "diff: lines removed, 0 or more" })),
+  agents: Type.Optional(
+    Type.Array(Type.Object({ role: StringEnum(AGENT_ROLES), state: StringEnum(AGENT_STATES) }), { description: "agents: 1 to 8 subagents, each a role and a state" }),
+  ),
   color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
 });
 
@@ -74,6 +84,12 @@ export function describeAnimation(spec: ChatAnimationSpec): string {
         return `"${spec.label}" at ${shortAmount(spec.value)} of ${shortAmount(spec.max)}${spec.unit ? ` ${spec.unit}` : ""} (${Math.round((spec.value / spec.max) * 100)}%)`;
       case "sparkline":
         return `"${spec.label}", ${spec.values.length} values from ${shortAmount(spec.values[0])} to ${shortAmount(spec.values[spec.values.length - 1])}${spec.unit ? ` ${spec.unit}` : ""}`;
+      case "tests":
+        return [`${spec.label ? `"${spec.label}" ` : ""}${spec.passed} passed`, `${spec.failed} failed`, ...(spec.skipped ? [`${spec.skipped} skipped`] : [])].join(", ");
+      case "diff":
+        return `${spec.file} +${spec.added} −${spec.removed}`;
+      case "agents":
+        return `${spec.label ? `"${spec.label}" ` : ""}${spec.agents.map(({ role, state }) => `${role} ${state}`).join(", ")}`;
     }
   })();
   const color = "color" in spec ? spec.color : undefined;

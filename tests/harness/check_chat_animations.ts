@@ -1,6 +1,6 @@
 // Chat animations (chat-animation-tool-brief.md): an animation is a transcript entry that plays once when
 // it lands, then holds its final frame. Checked on a fake clock, through the entry renderer pi-tatui
-// registers, for every kind (progress, flow, wave, steps, git, meter, sparkline):
+// registers, for every kind (progress, flow, wave, steps, git, meter, sparkline, tests, diff, agents):
 //   - rows change while it plays and are byte-identical from its play time on, at every width 8-160,
 //     each row inside its width with no split style code;
 //   - an entry from an hour ago (a reopened session) draws its final frame on its first render;
@@ -147,6 +147,10 @@ const KINDS = [
   { kind: "git", op: "merge", branch: "feature/login" },
   { kind: "meter", label: "Context", value: 680_000, max: 1_000_000, unit: "tokens" },
   { kind: "sparkline", label: "Build time", values: [42, 40, 44, 39, 51, 47, 38, 36, 35, 33, 31, 29], unit: "s", color: "mdLink" },
+  { kind: "tests", passed: 41, failed: 2, skipped: 3, label: "auth suite" },
+  { kind: "tests", passed: 7, failed: 0 },
+  { kind: "diff", file: "compact-tool-rows/chat-animation/draw.ts", added: 66, removed: 4 },
+  { kind: "agents", label: "Review team", agents: [{ role: "scout", state: "done" }, { role: "reviewer", state: "working" }, { role: "verifier", state: "asking" }, { role: "oracle", state: "queued" }, { role: "worker", state: "failed" }] },
 ];
 let kinds = 0;
 // Twice: drawn by hand before tui has loaded, then through tui (the meter and the sparkline paint with it).
