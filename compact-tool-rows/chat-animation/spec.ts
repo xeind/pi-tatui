@@ -1,18 +1,31 @@
 // What a chat animation is: a small JSON spec, checked field by field. A refused spec gets one short
 // sentence per field, which a model can read and act on. Pure.
+import { WAVE_SHAPES } from "../wave-format.ts";
 
 /** The theme tokens an animation may be coloured with: nothing else carries colour. */
 export const COLOR_TOKENS = ["accent", "mdLink", "success", "warning", "error", "muted", "dim", "text"] as const;
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 /** No animation plays longer than this; then it holds its final frame. */
 export const PLAY_MAX_MS = 3_000;
+export const KINDS = ["progress", "flow", "wave", "steps"] as const;
+/** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
+export const WAVE_NAMES = [...WAVE_SHAPES.map((shape) => shape.name), "comet wake", "ekg"];
+export const STEP_STATUSES = ["done", "active", "pending", "failed", "skipped"] as const;
+export type StepStatus = (typeof STEP_STATUSES)[number];
 
-/** A bar filling to `value`, or pips lighting to `steps.done`. */
-export type ProgressSpec = { kind: "progress"; label: string; value?: number; steps?: { done: number; total: number }; color?: ColorToken };
-export type ChatAnimationSpec = ProgressSpec;
+/** A bar filling to `value`, or pips lighting to `done` of `total`. */
+export type ProgressSpec = { kind: "progress"; label: string; value?: number; done?: number; total?: number; color?: ColorToken };
+/** Nodes a pulse travels along, each lighting as it is reached. */
+export type FlowSpec = { kind: "flow"; nodes: string[]; label?: string; color?: ColorToken };
+/** One of pi-tatui's waves beside a label. */
+export type WaveSpec = { kind: "wave"; shape: string; label: string; cells?: number; durationMs?: number; color?: ColorToken };
+/** A short checklist whose marks land one by one. */
+export type StepsSpec = { kind: "steps"; steps: { title: string; status: StepStatus }[]; label?: string; color?: ColorToken };
+export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec;
 
 const LABEL_MAX = 40;
-const STEPS_MAX = 20;
+const PIPS_MAX = 20;
+const NODE_MAX = 12;
 
 /** `input` as a spec, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
@@ -24,21 +37,46 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
     if (typeof value !== "string" || !value.trim()) errors.push(`${key} must be a non-empty string`);
     else if ([...value].length > max) errors.push(`${key} has ${[...value].length} characters; at most ${max}`);
   };
+  const whole = (key: string, min: number, max: number) => {
+    const value = o[key];
+    if (value !== undefined && !(Number.isInteger(value) && (value as number) >= min && (value as number) <= max)) errors.push(`${key} must be a whole number from ${min} to ${max}`);
+  };
   if (o.color !== undefined && !COLOR_TOKENS.includes(o.color as ColorToken)) errors.push(`color must be one of ${COLOR_TOKENS.join(", ")}`);
   switch (o.kind) {
     case "progress": {
       text("label", LABEL_MAX);
-      if (o.value === undefined && o.steps === undefined) errors.push("give value (0 to 1) or steps ({done, total})");
+      if (o.value === undefined && o.total === undefined) errors.push("give value (0 to 1), or done and total");
       if (o.value !== undefined && !(typeof o.value === "number" && o.value >= 0 && o.value <= 1)) errors.push("value must be a number from 0 to 1");
-      if (o.steps !== undefined) {
-        const { done, total } = (o.steps ?? {}) as { done?: unknown; total?: unknown };
-        if (!Number.isInteger(total) || (total as number) < 1 || (total as number) > STEPS_MAX) errors.push(`steps.total must be a whole number from 1 to ${STEPS_MAX}`);
-        else if (!Number.isInteger(done) || (done as number) < 0 || (done as number) > (total as number)) errors.push("steps.done must be a whole number from 0 to steps.total");
+      if (o.total !== undefined) {
+        whole("total", 1, PIPS_MAX);
+        if (o.done === undefined) errors.push("done must be given with total");
+        else whole("done", 0, Number.isInteger(o.total) ? (o.total as number) : PIPS_MAX);
       }
       break;
     }
+    case "flow":
+      if (!Array.isArray(o.nodes) || o.nodes.length < 2 || o.nodes.length > 5) errors.push("nodes must list 2 to 5 names");
+      else o.nodes.forEach((node, i) => (typeof node !== "string" || !node.trim() || [...node].length > NODE_MAX) && errors.push(`nodes[${i}] must be 1 to ${NODE_MAX} characters`));
+      text("label", LABEL_MAX, false);
+      break;
+    case "wave":
+      if (!WAVE_NAMES.includes(o.shape as string)) errors.push(`shape must be one of ${WAVE_NAMES.join(", ")}`);
+      text("label", LABEL_MAX);
+      whole("cells", 4, 16);
+      if (o.durationMs !== undefined && !(typeof o.durationMs === "number" && o.durationMs >= 500 && o.durationMs <= PLAY_MAX_MS)) errors.push(`durationMs must be from 500 to ${PLAY_MAX_MS}`);
+      break;
+    case "steps":
+      if (!Array.isArray(o.steps) || o.steps.length < 2 || o.steps.length > 6) errors.push("steps must list 2 to 6 steps");
+      else
+        o.steps.forEach((entry, i) => {
+          const step = (typeof entry === "object" && entry !== null ? entry : {}) as { title?: unknown; status?: unknown };
+          if (typeof step.title !== "string" || !step.title.trim() || [...step.title].length > LABEL_MAX) errors.push(`steps[${i}].title must be 1 to ${LABEL_MAX} characters`);
+          if (!STEP_STATUSES.includes(step.status as StepStatus)) errors.push(`steps[${i}].status must be ${STEP_STATUSES.slice(0, -1).join(", ")} or ${STEP_STATUSES.at(-1)}`);
+        });
+      text("label", LABEL_MAX, false);
+      break;
     default:
-      errors.push("kind must be progress");
+      errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);
   }
   return errors.length ? { errors } : { spec: input as ChatAnimationSpec };
 }

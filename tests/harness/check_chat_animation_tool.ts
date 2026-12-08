@@ -45,7 +45,10 @@ const { tool, emit } = load();
 if (!tool) throw new Error("show_animation was not registered");
 if (tool.name !== "show_animation") failures.push(`the tool is named ${tool.name}`);
 for (const words of ["only when", "clearer", "Do not use it to decorate", "At most 2"]) if (!tool.description.includes(words)) failures.push(`the description lacks "${words}"`);
-if (!tool.parameters.properties?.kind?.enum?.includes("progress")) failures.push("the schema does not offer the progress kind");
+for (const kind of ["progress", "flow", "wave", "steps"]) {
+  if (!tool.parameters.properties?.kind?.enum?.includes(kind)) failures.push(`the schema does not offer the ${kind} kind`);
+  if (!tool.description.includes(`(${kind})`)) failures.push(`the description does not name ${kind}`);
+}
 
 // A refused spec.
 emit("agent_start");
@@ -56,14 +59,27 @@ if (refused.details?.spec) failures.push("a refused spec still carries a spec to
 // Two shown, the third capped; agent_start resets.
 const SPEC = { kind: "progress", label: "Indexing the repo", value: 0.72 };
 const first = await tool.execute("c2", SPEC);
-const second = await tool.execute("c3", { kind: "progress", label: "Migrations", steps: { done: 3, total: 5 } });
+const second = await tool.execute("c3", { kind: "progress", label: "Migrations", done: 3, total: 5 });
 const third = await tool.execute("c4", SPEC);
 if (first.isError || !text(first).startsWith('Shown: progress "Indexing the repo" at 72%')) failures.push(`the first result: ${JSON.stringify(text(first))}`);
-if (!text(second).startsWith('Shown: progress "Migrations" at 3 of 5 steps')) failures.push(`the second result: ${JSON.stringify(text(second))}`);
+if (!text(second).startsWith('Shown: progress "Migrations" at 3 of 5')) failures.push(`the second result: ${JSON.stringify(text(second))}`);
 if (!third.isError || !text(third).includes("at most 2 animations a turn") || third.details?.spec) failures.push(`the third call: ${JSON.stringify(text(third))}`);
 emit("agent_start");
 const fourth = await tool.execute("c5", SPEC);
 if (fourth.isError) failures.push(`after agent_start a call is refused: ${JSON.stringify(text(fourth))}`);
+// What the model is told for the other kinds.
+emit("agent_start");
+const flow = await tool.execute("c6", { kind: "flow", nodes: ["edit", "test", "push"], color: "mdLink" });
+const wave = await tool.execute("c7", { kind: "wave", shape: "comet", label: "Uploading" });
+emit("agent_start");
+const steps = await tool.execute("c8", { kind: "steps", steps: [{ title: "Bump", status: "done" }, { title: "Push", status: "active" }, { title: "Notes", status: "pending" }] });
+for (const [result, want] of [
+  [flow, 'Shown: flow edit → test → push (mdLink), 1.4 s, then still.'],
+  [wave, 'Shown: wave comet "Uploading", 2.0 s, then still.'],
+  [steps, "Shown: steps 1 done, 1 active, 1 pending, 1.2 s, then still."],
+] as const) {
+  if (text(result) !== want) failures.push(`told ${JSON.stringify(text(result))}, want ${JSON.stringify(want)}`);
+}
 
 // The row: no call row, then the animation playing from landedAt, then still.
 let invalidations = 0;

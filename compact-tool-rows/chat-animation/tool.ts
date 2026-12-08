@@ -11,25 +11,34 @@ import { Type } from "typebox";
 import { stopFrames } from "../frame-clock.ts";
 import { playMs } from "./draw.ts";
 import { animationView } from "./entry.ts";
-import { type ChatAnimationSpec, COLOR_TOKENS, validateSpec } from "./spec.ts";
+import { type ChatAnimationSpec, COLOR_TOKENS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_TOOL = "show_animation";
 /** Animations the model may show in one agent run. */
 const PER_RUN = 2;
 
 const DESCRIPTION = [
-  "Draw a short animation in the chat: a progress bar or pips (progress).",
-  "Use it only when motion makes a flow of steps or a state clearer than text, such as how far a job got.",
+  "Draw a short animation in the chat: a progress bar or pips (progress), stages a pulse travels along (flow),",
+  "a labelled wave (wave), or a short checklist whose marks land one by one (steps).",
+  "Use it only when motion makes a flow of steps or a state clearer than text, such as the stages a change went through or how far a job got.",
   "Do not use it to decorate a reply.",
   `At most ${PER_RUN} a turn.`,
   "It plays for up to 3 seconds, then stays in the transcript as a still frame; the result tells you what was shown.",
 ].join(" ");
 
 const PARAMETERS = Type.Object({
-  kind: StringEnum(["progress"], { description: "What to draw: progress, a bar filling to value or pips lighting to steps.done" }),
-  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters" })),
-  value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give steps)" })),
-  steps: Type.Optional(Type.Object({ done: Type.Integer(), total: Type.Integer() }, { description: "progress: steps done of total, total up to 20 (or give value)" })),
+  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave or steps" }),
+  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress and wave need one" })),
+  value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give done and total)" })),
+  done: Type.Optional(Type.Integer({ description: "progress: pips done, with total" })),
+  total: Type.Optional(Type.Integer({ description: "progress: pips in all, 1 to 20" })),
+  nodes: Type.Optional(Type.Array(Type.String(), { description: "flow: 2 to 5 stage names, up to 12 characters each" })),
+  shape: Type.Optional(StringEnum(WAVE_NAMES, { description: "wave: which wave" })),
+  cells: Type.Optional(Type.Integer({ description: "wave: how wide, 4 to 16 cells; 8 by default" })),
+  durationMs: Type.Optional(Type.Integer({ description: "wave: how long it plays, 500 to 3000 ms; 2000 by default" })),
+  steps: Type.Optional(
+    Type.Array(Type.Object({ title: Type.String(), status: StringEnum(STEP_STATUSES) }), { description: "steps: 2 to 6 steps, each a title up to 40 characters and a status" }),
+  ),
   color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
 });
 
@@ -37,8 +46,22 @@ type Details = { spec?: ChatAnimationSpec; landedAt?: number };
 
 /** What was drawn, in words, for the model. */
 export function describeAnimation(spec: ChatAnimationSpec): string {
-  const amount = spec.steps ? `${spec.steps.done} of ${spec.steps.total} steps` : `${Math.round((spec.value ?? 0) * 100)}%`;
-  return `${spec.kind} "${spec.label}" at ${amount}${spec.color ? ` (${spec.color})` : ""}`;
+  const what = (() => {
+    switch (spec.kind) {
+      case "progress":
+        return `"${spec.label}" at ${spec.total !== undefined ? `${spec.done ?? 0} of ${spec.total}` : `${Math.round((spec.value ?? 0) * 100)}%`}`;
+      case "flow":
+        return spec.nodes.join(" → ");
+      case "wave":
+        return `${spec.shape} "${spec.label}"`;
+      case "steps":
+        return STEP_STATUSES.map((status) => [status, spec.steps.filter((step) => step.status === status).length] as const)
+          .filter(([, count]) => count > 0)
+          .map(([status, count]) => `${count} ${status}`)
+          .join(", ");
+    }
+  })();
+  return `${spec.kind} ${what}${spec.color ? ` (${spec.color})` : ""}`;
 }
 
 /** Whether the user left the tool on: "chatAnimations": false in compact-tool-rows.json turns it off. */

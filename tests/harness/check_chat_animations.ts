@@ -1,6 +1,6 @@
 // Chat animations (chat-animation-tool-brief.md): an animation is a transcript entry that plays once when
 // it lands, then holds its final frame. Checked on a fake clock, through the entry renderer pi-tatui
-// registers:
+// registers, for every kind (progress, flow, wave, steps):
 //   - rows change while it plays and are byte-identical from its play time on, at every width 8-160,
 //     each row inside its width with no split style code;
 //   - an entry from an hour ago (a reopened session) draws its final frame on its first render;
@@ -133,6 +133,52 @@ if (renderer) {
   }
 }
 
+// Every kind: accepted, plays, holds from its play time on, draws its final frame restored, fits 8-160.
+const KINDS = [
+  SPEC,
+  { kind: "progress", label: "Migrations", done: 3, total: 5, color: "success" },
+  { kind: "flow", nodes: ["edit", "test", "commit", "push"], label: "the change on its way", color: "mdLink" },
+  { kind: "wave", shape: "comet", label: "Uploading the build", durationMs: 2_000 },
+  { kind: "wave", shape: "ekg", label: "Waiting on the review", cells: 6 },
+  { kind: "steps", label: "Release", steps: [{ title: "Bump the version", status: "done" }, { title: "Run the suite", status: "failed" }, { title: "Tag and push", status: "active" }, { title: "Publish notes", status: "pending" }, { title: "Tweet", status: "skipped" }] },
+];
+let kinds = 0;
+for (const spec of KINDS) {
+  const name = `${spec.kind}${"shape" in spec ? ` ${spec.shape}` : ""}`;
+  const before = appended.length;
+  const result = chatAnimation(pi as never, spec);
+  if (!("ok" in result) || appended.length !== before + 1) {
+    failures.push(`${name} refused: ${JSON.stringify(result)}`);
+    continue;
+  }
+  kinds++;
+  const stored = appended[appended.length - 1].data;
+  const landed = (clock = 4_000_000_000_000 + kinds * 100_000);
+  const view = entryAt(landed, stored);
+  const play = playMs(spec as never);
+  if (!(play > 0 && play <= 3_000)) failures.push(`${name} plays for ${play} ms`);
+  const frames = new Set<string>();
+  for (let ms = 0; ms < play; ms += 40) {
+    clock = landed + ms;
+    frames.add(view.render(80).join("\n"));
+  }
+  if (frames.size < 3) failures.push(`${name} barely moved: ${frames.size} frames`);
+  clock = landed + play;
+  const rest = view.render(80).join("\n");
+  clock = landed + 3_600_000;
+  if (view.render(80).join("\n") !== rest) failures.push(`${name} changed after its play time`);
+  if (entryAt(landed, stored).render(80).join("\n") !== rest) failures.push(`${name} restored is not its final frame`);
+  for (const at of [0, play / 2, play]) {
+    for (let width = 8; width <= 160; width++) {
+      clock = landed + at;
+      for (const line of entryAt(landed, stored).render(width)) {
+        if (visibleWidth(line) > width) failures.push(`${name} at width ${width}: ${visibleWidth(line)} columns`);
+        if (/\[[0-9;]*m/.test(plain(line))) failures.push(`${name} at width ${width}: a split style code`);
+      }
+    }
+  }
+}
+
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · a progress entry plays once then holds; restored, scrolled away and broken entries draw still; widths 8-160`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · ${kinds} specs of every kind play once then hold; restored, scrolled away and broken entries draw still; widths 8-160`);
 process.exit(failures.length ? 1 : 0);
