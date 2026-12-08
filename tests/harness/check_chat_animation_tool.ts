@@ -126,15 +126,21 @@ for (const at of [0, 450, 2_000]) {
 const refusedRow = tool.renderResult(refused, { expanded: false, isPartial: false }, theme, context).render(80);
 if (refusedRow.length !== 1 || !plain(refusedRow[0]).includes("not shown")) failures.push(`a refused call's row: ${JSON.stringify(refusedRow.map(plain))}`);
 
-// The setting that hides the tool.
-const agentDir = mkdtempSync(join(tmpdir(), "chat-animation-tool-"));
-writeFileSync(join(agentDir, "compact-tool-rows.json"), JSON.stringify({ chatAnimations: false }));
+// The setting that hides the tool: pi-tatui.json, else the old compact-tool-rows.json.
 const home = process.env.PI_CODING_AGENT_DIR;
-process.env.PI_CODING_AGENT_DIR = agentDir;
-if (load().tool) failures.push('"chatAnimations": false still registers the tool');
+for (const { files, shown } of [
+  { files: { "pi-tatui.json": false }, shown: false },
+  { files: { "compact-tool-rows.json": false }, shown: false },
+  { files: { "pi-tatui.json": true, "compact-tool-rows.json": false }, shown: true },
+]) {
+  const agentDir = mkdtempSync(join(tmpdir(), "chat-animation-tool-"));
+  for (const [name, chatAnimations] of Object.entries(files)) writeFileSync(join(agentDir, name), JSON.stringify({ chatAnimations }));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+  if (Boolean(load().tool) !== shown) failures.push(`${JSON.stringify(files)} ${shown ? "hides" : "still registers"} the tool`);
+  rmSync(agentDir, { recursive: true });
+}
 if (home === undefined) delete process.env.PI_CODING_AGENT_DIR;
 else process.env.PI_CODING_AGENT_DIR = home;
-rmSync(agentDir, { recursive: true });
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · show_animation: refusals in sentences, 2 a turn, says what it showed; its row plays then holds; widths 8-160; the setting hides it`);
