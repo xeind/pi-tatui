@@ -67,6 +67,7 @@ import { patchStatusLines, reportPatchesTo } from "./pi-patches.ts";
 import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
 import { registerChatAnimations } from "./chat-animation/entry.ts";
+import { registerChatAnimationTool } from "./chat-animation/tool.ts";
 import {
   COMPACT_TOOLS,
   callColumns,
@@ -1192,6 +1193,7 @@ export default function (pi: ExtensionAPI) {
   registerPhaseLine(pi);
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
+  registerChatAnimationTool(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
   pi.on("session_tree", (_event, ctx) => rebuild(ctx));
   let stopWatchingPointer: (() => void) | undefined;

@@ -1,0 +1,110 @@
+// The model's tool for chat animations (show_animation, chat-animation-tool-brief.md), on a fake pi:
+//   - its description limits use to motion that makes a flow or a state clearer, at most 2 a turn;
+//   - a refused spec returns one sentence per bad field, marked as an error, and shows nothing;
+//   - at most 2 animations a run: a third call shows nothing and says why; agent_start resets the count;
+//   - the result tells the model what was shown;
+//   - the tool's own row draws the animation: it plays from landedAt, then holds; a result from an hour
+//     ago draws its final frame; every row fits widths 8-160; the call itself draws no row;
+//   - "chatAnimations": false in compact-tool-rows.json leaves the tool unregistered.
+// Usage, from this folder: node --import ./register.mjs check_chat_animation_tool.ts
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { PI_THEME } from "./pi-release.mjs";
+import { registerChatAnimationTool } from "../../compact-tool-rows/chat-animation/tool.ts";
+
+const { initTheme, theme } = await import(PI_THEME);
+initTheme("nightingale");
+let clock = 1_000_000_000_000;
+Date.now = () => clock;
+
+type Result = { content: { type: string; text: string }[]; details: { spec?: unknown; landedAt?: number } | undefined; isError?: boolean };
+type Tool = {
+  name: string;
+  description: string;
+  parameters: { properties?: Record<string, { enum?: string[] }> };
+  execute: (id: string, params: unknown, signal?: unknown, onUpdate?: unknown, ctx?: unknown) => Promise<Result>;
+  renderCall: (args: unknown, theme: unknown, context: object) => { render(width: number): string[] };
+  renderResult: (result: Result, options: object, theme: unknown, context: object) => { render(width: number): string[] };
+};
+function load(): { tool: Tool | undefined; emit: (name: string) => void } {
+  let tool: Tool | undefined;
+  const handlers = new Map<string, Function[]>();
+  registerChatAnimationTool({
+    registerTool: (definition: Tool) => (tool = definition),
+    on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
+  } as never);
+  return { tool, emit: (name) => handlers.get(name)?.forEach((fn) => fn({}, {})) };
+}
+
+const failures: string[] = [];
+const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m/g, "");
+const text = (result: Result) => result.content.map((part) => part.text).join("");
+const { tool, emit } = load();
+if (!tool) throw new Error("show_animation was not registered");
+if (tool.name !== "show_animation") failures.push(`the tool is named ${tool.name}`);
+for (const words of ["only when", "clearer", "Do not use it to decorate", "At most 2"]) if (!tool.description.includes(words)) failures.push(`the description lacks "${words}"`);
+if (!tool.parameters.properties?.kind?.enum?.includes("progress")) failures.push("the schema does not offer the progress kind");
+
+// A refused spec.
+emit("agent_start");
+const refused = await tool.execute("c1", { kind: "progress", label: "", value: 2, color: "pink" });
+if (!refused.isError || !/^show_animation: .+; .+; .+\.$/.test(text(refused))) failures.push(`a refused spec: ${JSON.stringify(text(refused))}`);
+if (refused.details?.spec) failures.push("a refused spec still carries a spec to draw");
+
+// Two shown, the third capped; agent_start resets.
+const SPEC = { kind: "progress", label: "Indexing the repo", value: 0.72 };
+const first = await tool.execute("c2", SPEC);
+const second = await tool.execute("c3", { kind: "progress", label: "Migrations", steps: { done: 3, total: 5 } });
+const third = await tool.execute("c4", SPEC);
+if (first.isError || !text(first).startsWith('Shown: progress "Indexing the repo" at 72%')) failures.push(`the first result: ${JSON.stringify(text(first))}`);
+if (!text(second).startsWith('Shown: progress "Migrations" at 3 of 5 steps')) failures.push(`the second result: ${JSON.stringify(text(second))}`);
+if (!third.isError || !text(third).includes("at most 2 animations a turn") || third.details?.spec) failures.push(`the third call: ${JSON.stringify(text(third))}`);
+emit("agent_start");
+const fourth = await tool.execute("c5", SPEC);
+if (fourth.isError) failures.push(`after agent_start a call is refused: ${JSON.stringify(text(fourth))}`);
+
+// The row: no call row, then the animation playing from landedAt, then still.
+let invalidations = 0;
+const context = { state: {}, invalidate: () => invalidations++, isPartial: false, expanded: false, outputPad: 1, toolCallId: "c2" };
+if (tool.renderCall(SPEC, theme, context).render(80).length !== 0) failures.push("the call draws a row of its own");
+const landed = first.details?.landedAt ?? Number.NaN;
+if (!Number.isFinite(landed)) failures.push("the result carries no landedAt");
+const row = tool.renderResult(first, { expanded: false, isPartial: false }, theme, context);
+const frames = new Set<string>();
+for (let ms = 0; ms < 900; ms += 60) {
+  clock = landed + ms;
+  frames.add(row.render(80).join("\n"));
+}
+clock = landed + 900;
+const still = row.render(80).join("\n");
+clock = landed + 3_600_000;
+if (frames.size < 3) failures.push(`the row barely moved: ${frames.size} frames`);
+if (row.render(80).join("\n") !== still || !plain(still).includes("72%")) failures.push(`the row after an hour: ${JSON.stringify(plain(row.render(80).join("\n")))}`);
+const restored = tool.renderResult(first, { expanded: false, isPartial: false }, theme, { ...context, state: {} }).render(80).join("\n");
+if (restored !== still) failures.push("a restored row does not draw the final frame");
+for (const at of [0, 450, 2_000]) {
+  clock = landed + at;
+  for (let width = 8; width <= 160; width++) {
+    for (const line of tool.renderResult(first, { expanded: false, isPartial: false }, theme, { ...context, state: {} }).render(width)) {
+      if (visibleWidth(line) > width) failures.push(`width ${width}: ${visibleWidth(line)} columns`);
+    }
+  }
+}
+const refusedRow = tool.renderResult(refused, { expanded: false, isPartial: false }, theme, context).render(80);
+if (refusedRow.length !== 1 || !plain(refusedRow[0]).includes("not shown")) failures.push(`a refused call's row: ${JSON.stringify(refusedRow.map(plain))}`);
+
+// The setting that hides the tool.
+const agentDir = mkdtempSync(join(tmpdir(), "chat-animation-tool-"));
+writeFileSync(join(agentDir, "compact-tool-rows.json"), JSON.stringify({ chatAnimations: false }));
+const home = process.env.PI_CODING_AGENT_DIR;
+process.env.PI_CODING_AGENT_DIR = agentDir;
+if (load().tool) failures.push('"chatAnimations": false still registers the tool');
+if (home === undefined) delete process.env.PI_CODING_AGENT_DIR;
+else process.env.PI_CODING_AGENT_DIR = home;
+rmSync(agentDir, { recursive: true });
+
+for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · show_animation: refusals in sentences, 2 a turn, says what it showed; its row plays then holds; widths 8-160; the setting hides it`);
+process.exit(failures.length ? 1 : 0);
