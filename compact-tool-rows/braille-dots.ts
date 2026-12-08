@@ -1,6 +1,7 @@
 // Braille glyphs from lit dots, drawn with tui's braille canvas (tui-bridge) once tui has loaded,
 // and packed by hand until then or when it cannot load: both give the same glyphs.
 import { loadTui, loadedTui, paintFrame } from "../tui-bridge/paint-frame.ts";
+import { markTui } from "../tui-bridge/debug-marks.ts";
 
 const LEFT_DOTS = [0x01, 0x02, 0x04, 0x40];
 const RIGHT_DOTS = [0x08, 0x10, 0x20, 0x80];
@@ -36,5 +37,6 @@ export function brailleGlyphs(dots: readonly number[]): string[] {
   const buffer = tui.createCells(cells, 1);
   tui.drawCanvas(paintFrame(tui, buffer, tui.createStyles()), { x: 0, y: 0, columns: cells, rows: 1 }, canvas);
   // drawCanvas leaves a cell with no dots as it was, so anything outside the braille block is blank.
-  return Array.from(buffer.chars, (code) => (code >= 0x2800 && code <= 0x28ff ? String.fromCodePoint(code) : BLANK));
+  // With PI_TATUI_DEBUG_TUI=1 each glyph tui drew is marked (debug-marks.ts); the hand-packed ones are not.
+  return Array.from(buffer.chars, (code) => markTui(code >= 0x2800 && code <= 0x28ff ? String.fromCodePoint(code) : BLANK));
 }

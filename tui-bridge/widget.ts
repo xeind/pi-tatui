@@ -19,6 +19,7 @@ import { runFrames, stopFrames } from "./frame-clock.ts";
 import { type Frame, type Tui, loadTui, paintFrame } from "./paint-frame.ts";
 export { type Frame, type Tui, loadTui } from "./paint-frame.ts";
 import { type ExactInks, cellsToLines } from "./line.ts";
+import { DEBUG_RED, tuiDebugMarks } from "./debug-marks.ts";
 export { cellsToLines } from "./line.ts";
 
 const TOKENS = ["accent", "text", "dim", "muted", "border", "success", "warning", "error"] as const;
@@ -143,7 +144,10 @@ export async function tuiWidget(ctx: ExtensionContext, key: string, draw: (paint
     const wasMoving = moving;
     moving = asked;
     if (moving && !wasMoving) keepDrawing();
-    return cellsToLines(cells, styles, theme.getColorMode(), inks).map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
+    const lines = cellsToLines(cells, styles, theme.getColorMode(), inks);
+    // PI_TATUI_DEBUG_TUI=1: a red frame where it fits inside the width (debug-marks.ts).
+    const framed = tuiDebugMarks() && columns + 2 <= width ? lines.map((line) => `${DEBUG_RED}▕\x1b[39m${line}${DEBUG_RED}▏\x1b[39m`) : lines;
+    return framed.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
   };
 
   ctx.ui.setWidget(

@@ -19,6 +19,7 @@
     "rare-states.ts",
     "subagent-status.ts",
     "user-message-bar.ts",
+    "tui-bridge/debug-marks.ts",
     "tui-bridge/frame-clock.ts",
     "tui-bridge/line.ts",
     "tui-bridge/paint-frame.ts",

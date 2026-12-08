@@ -3,6 +3,7 @@
 import { backgroundAnsi, colorToRgb, foregroundAnsi, indexedColor, rgbColor } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
 import type { Tui } from "./paint-frame.ts";
+import { tuiMarkCodes } from "./debug-marks.ts";
 
 type Cells = ReturnType<Tui["createCells"]>;
 type Styles = ReturnType<Tui["createStyles"]>;
@@ -50,12 +51,14 @@ function colorCode(id: number, styles: Styles, background: boolean, mode: Termin
  */
 export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMode = "truecolor", inks?: ExactInks): string[] {
   const lines: string[] = [];
+  // With PI_TATUI_DEBUG_TUI=1 the whole line is underlined in red (debug-marks.ts).
+  const mark = tuiMarkCodes();
   for (let y = 0; y < cells.rows; y++) {
-    let line = "";
+    let line = mark.on;
     let current = -1;
     let bold = false;
     let faint = false;
-    let underline = false;
+    let underline = mark.on !== "";
     for (let x = 0; x < cells.columns; x++) {
       const index = y * cells.columns + x;
       if (cells.widths[index] === 0) continue;
@@ -75,16 +78,16 @@ export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMo
           bold = false;
         }
         if (styleBold && !bold) line += "\x1b[1m";
-        if (styleUnderline !== underline) line += styleUnderline ? "\x1b[4m" : "\x1b[24m";
+        if (!mark.on && styleUnderline !== underline) line += styleUnderline ? "\x1b[4m" : "\x1b[24m";
         bold = styleBold;
         faint = styleFaint;
-        underline = styleUnderline;
+        underline = mark.on !== "" || styleUnderline;
         line += fg + colorCode(style, styles, true, mode, inks);
         current = style;
       }
       line += char;
     }
-    lines.push(`${line}${bold || faint ? "\x1b[22m" : ""}${underline ? "\x1b[24m" : ""}\x1b[39;49m`);
+    lines.push(`${line}${bold || faint ? "\x1b[22m" : ""}${mark.on ? mark.off : underline ? "\x1b[24m" : ""}\x1b[39;49m`);
   }
   return lines;
 }
