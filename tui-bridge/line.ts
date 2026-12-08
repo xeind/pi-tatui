@@ -91,3 +91,24 @@ export function cellsToLines(cells: Cells, styles: Styles, mode: TerminalColorMo
   }
   return lines;
 }
+
+/** A glyph in one column (two for a wide one), with its colours and weight; no colour is the terminal's own. */
+export type Glyph = { char: string; fg?: Color; bg?: Color; bold?: boolean };
+
+/** Glyphs as a line pi-tui can print, in pi's colour mode, ending with colours and bold reset. Empty for none. */
+export function glyphsToLine(glyphs: readonly Glyph[], mode: TerminalColorMode): string {
+  if (!glyphs.length) return "";
+  let line = "";
+  let bold = false;
+  let colors = "";
+  for (const glyph of glyphs) {
+    const glyphBold = glyph.bold === true;
+    if (glyphBold !== bold) line += glyphBold ? "\x1b[1m" : "\x1b[22m";
+    bold = glyphBold;
+    const glyphColors = (glyph.fg ? foregroundAnsi(glyph.fg, mode) : "\x1b[39m") + (glyph.bg ? backgroundAnsi(glyph.bg, mode) : "\x1b[49m");
+    if (glyphColors !== colors) line += glyphColors;
+    colors = glyphColors;
+    line += glyph.char;
+  }
+  return `${line}\x1b[22;39;49m`;
+}
