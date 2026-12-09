@@ -9,7 +9,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { settingsPath } from "../drawing.ts";
 import { stopFrames } from "../frame-clock.ts";
-import { playMs, shortAmount } from "./draw.ts";
+import { describeAnimation, playMs } from "./draw.ts";
 import { animationView } from "./entry.ts";
 import { AGENT_ROLES, AGENT_STATES, type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
@@ -63,39 +63,6 @@ const PARAMETERS = Type.Object({
 
 type Details = { spec?: ChatAnimationSpec; landedAt?: number };
 
-/** What was drawn, in words, for the model. */
-export function describeAnimation(spec: ChatAnimationSpec): string {
-  const what = (() => {
-    switch (spec.kind) {
-      case "progress":
-        return `"${spec.label}" at ${spec.total !== undefined ? `${spec.done ?? 0} of ${spec.total}` : `${Math.round((spec.value ?? 0) * 100)}%`}`;
-      case "flow":
-        return spec.nodes.join(" → ");
-      case "wave":
-        return `${spec.shape} "${spec.label}"`;
-      case "steps":
-        return STEP_STATUSES.map((status) => [status, spec.steps.filter((step) => step.status === status).length] as const)
-          .filter(([, count]) => count > 0)
-          .map(([status, count]) => `${count} ${status}`)
-          .join(", ");
-      case "git":
-        return [`${spec.op}${spec.branch ? ` ${spec.branch}` : ""}`, spec.result ?? "ok", spec.range].filter(Boolean).join(", ");
-      case "meter":
-        return `"${spec.label}" at ${shortAmount(spec.value)} of ${shortAmount(spec.max)}${spec.unit ? ` ${spec.unit}` : ""} (${Math.round((spec.value / spec.max) * 100)}%)`;
-      case "sparkline":
-        return `"${spec.label}", ${spec.values.length} values from ${shortAmount(spec.values[0])} to ${shortAmount(spec.values[spec.values.length - 1])}${spec.unit ? ` ${spec.unit}` : ""}`;
-      case "tests":
-        return [`${spec.label ? `"${spec.label}" ` : ""}${spec.passed} passed`, `${spec.failed} failed`, ...(spec.skipped ? [`${spec.skipped} skipped`] : [])].join(", ");
-      case "diff":
-        return `${spec.file} +${spec.added} −${spec.removed}`;
-      case "agents":
-        return `${spec.label ? `"${spec.label}" ` : ""}${spec.agents.map(({ role, state }) => `${role} ${state}`).join(", ")}`;
-    }
-  })();
-  const color = "color" in spec ? spec.color : undefined;
-  return `${spec.kind} ${what}${color ? ` (${color})` : ""}`;
-}
-
 /** Whether the user left the tool on: "chatAnimations": false in the settings file turns it off. */
 function toolEnabled(): boolean {
   const path = settingsPath();
@@ -132,14 +99,14 @@ export function registerChatAnimationTool(pi: ExtensionAPI): void {
     },
     // The call draws no row of its own: the result row is the animation.
     renderCall: () => ({ render: () => [], invalidate: () => {} }),
-    renderResult(result, { isPartial }, theme, context) {
+    renderResult(result, { expanded, isPartial }, theme, context) {
       const details = result.details as Details | undefined;
       if (isPartial) return { render: () => [], invalidate: () => {} };
       if (!details?.spec || details.landedAt === undefined) {
         const reason = result.content.map((part) => ("text" in part ? part.text : "")).join("").replace(/^show_animation: /, "");
         return { render: (width: number) => [truncateToWidth(theme.fg("dim", ` animation not shown: ${reason}`), width, "…")], invalidate: () => {} };
       }
-      return animationView(details.spec, details.landedAt, theme, () => context.invalidate(), playing);
+      return animationView(details.spec, details.landedAt, theme, () => context.invalidate(), playing, expanded);
     },
   });
 

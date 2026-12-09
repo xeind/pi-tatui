@@ -11,7 +11,7 @@ import { GIT_DIAGRAM_SETTLE_MS, diffMicroBar, renderGitDiagram } from "../git-di
 import { type GitOutcome, classifyGitCommand } from "../git-diagram-format.ts";
 import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
-import type { AgentState, ChatAnimationSpec, GitSpec, StepStatus } from "./spec.ts";
+import { type AgentState, type ChatAnimationSpec, type GitSpec, STEP_STATUSES, type StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
 const PROGRESS_MS = 900;
@@ -250,4 +250,37 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
       return [...(spec.label ? [cut(` ${dim(spec.label)}`)] : []), ...rows];
     }
   }
+}
+
+/** What was drawn, in words, for the model. */
+export function describeAnimation(spec: ChatAnimationSpec): string {
+  const what = (() => {
+    switch (spec.kind) {
+      case "progress":
+        return `"${spec.label}" at ${spec.total !== undefined ? `${spec.done ?? 0} of ${spec.total}` : `${Math.round((spec.value ?? 0) * 100)}%`}`;
+      case "flow":
+        return spec.nodes.join(" → ");
+      case "wave":
+        return `${spec.shape} "${spec.label}"`;
+      case "steps":
+        return STEP_STATUSES.map((status) => [status, spec.steps.filter((step) => step.status === status).length] as const)
+          .filter(([, count]) => count > 0)
+          .map(([status, count]) => `${count} ${status}`)
+          .join(", ");
+      case "git":
+        return [`${spec.op}${spec.branch ? ` ${spec.branch}` : ""}`, spec.result ?? "ok", spec.range].filter(Boolean).join(", ");
+      case "meter":
+        return `"${spec.label}" at ${shortAmount(spec.value)} of ${shortAmount(spec.max)}${spec.unit ? ` ${spec.unit}` : ""} (${Math.round((spec.value / spec.max) * 100)}%)`;
+      case "sparkline":
+        return `"${spec.label}", ${spec.values.length} values from ${shortAmount(spec.values[0])} to ${shortAmount(spec.values[spec.values.length - 1])}${spec.unit ? ` ${spec.unit}` : ""}`;
+      case "tests":
+        return [`${spec.label ? `"${spec.label}" ` : ""}${spec.passed} passed`, `${spec.failed} failed`, ...(spec.skipped ? [`${spec.skipped} skipped`] : [])].join(", ");
+      case "diff":
+        return `${spec.file} +${spec.added} −${spec.removed}`;
+      case "agents":
+        return `${spec.label ? `"${spec.label}" ` : ""}${spec.agents.map(({ role, state }) => `${role} ${state}`).join(", ")}`;
+    }
+  })();
+  const color = "color" in spec ? spec.color : undefined;
+  return `${spec.kind} ${what}${color ? ` (${color})` : ""}`;
 }

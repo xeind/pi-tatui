@@ -52,7 +52,8 @@ const [{ customType, data }] = appended;
 const renderer = renderers.get(customType);
 if (!renderer) failures.push(`no renderer for ${customType}`);
 
-const entryAt = (landed: number, entryData: unknown = data) => renderer!({ customType, timestamp: new Date(landed).toISOString(), data: entryData, id: `e${landed}` }, { expanded: false }, theme);
+// Expanded (Ctrl+O), so a tall entry keeps its final frame; check_compact_replay.ts checks the fold.
+const entryAt = (landed: number, entryData: unknown = data) => renderer!({ customType, timestamp: new Date(landed).toISOString(), data: entryData, id: `e${landed}` }, { expanded: true }, theme);
 
 if (renderer) {
   // Playing, then still.
