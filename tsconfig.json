@@ -19,5 +19,11 @@
       "node:child_process": ["./node-builtins.d.ts"]
     }
   },
-  "files": ["compact-tool-rows/index.ts", "subagent-status.ts", "user-message-bar.ts", "tui-comparisons/index.ts", "node-builtins.d.ts", "tui-bridge/node-builtins.d.ts"]
+  "files": [
+    "compact-tool-rows/index.ts",
+    "draw.ts",
+    "examples/draw/release-card.ts",
+    "examples/draw/build-status-tool.ts",
+    "examples/draw/orbit-entry.ts",
+    "subagent-status.ts", "user-message-bar.ts", "tui-comparisons/index.ts", "node-builtins.d.ts", "tui-bridge/node-builtins.d.ts"]
 }

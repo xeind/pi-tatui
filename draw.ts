@@ -1,0 +1,31 @@
+// pi-tatui/draw: the drawing kit for pi extension authors. Everything here draws with pi's theme
+// colours, fits any width from 8 columns, runs on pi-tatui's shared frame clock and holds still once
+// it has played. Examples: examples/draw/ in the repository. For instance, with chatAnimation taken
+// from "pi-tatui/draw":
+//   chatAnimation(pi, { kind: "card", title: "Release 1.4", rows: [{ label: "Tests", value: "412 passed" }], celebrate: true });
+
+/** Animations as transcript entries, and the component that draws one (for a tool's result row). */
+export { CHAT_ANIMATION_ENTRY, FOLD_AFTER_MS, type Playback, animationView, chatAnimation } from "./compact-tool-rows/chat-animation/entry.ts";
+/** Specs: what each kind takes, and the check that refuses a bad one with one sentence per field. */
+export {
+  type CardSpec,
+  type ChatAnimationSpec,
+  COLOR_TOKENS,
+  type ColorToken,
+  KINDS,
+  type KpiSpec,
+  type SegmentsSpec,
+  validateSpec,
+} from "./compact-tool-rows/chat-animation/spec.ts";
+/** A spec's rows at a moment, how long it plays, and what it shows in words. */
+export { describeAnimation, drawAnimation, playMs } from "./compact-tool-rows/chat-animation/draw.ts";
+/** A grid of see-through layers, flattened once into rows pi prints. */
+export { type Ink, Layer, Stage } from "./compact-tool-rows/chat-animation/stage.ts";
+/** Named clips from 0 to 1, in sequence, in parallel or staggered; every clip is exactly 1 at the end. */
+export { type Progress, type Timeline, clip, easeOut, parallel, sequence, spring, springTo, stagger } from "./compact-tool-rows/chat-animation/timeline.ts";
+/** Seeded braille confetti on a Stage layer; none from CONFETTI_MS on. */
+export { CONFETTI_MS, type Dot, confettiDots, drawConfetti, fxLayer } from "./compact-tool-rows/chat-animation/particles.ts";
+/** The shared frame clock: one timer for every animation, stopped when nothing plays. */
+export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
+/** Styled glyphs to one row in pi's colour mode, its styles reset at the end. */
+export { type Glyph, glyphsToLine } from "./tui-bridge/line.ts";

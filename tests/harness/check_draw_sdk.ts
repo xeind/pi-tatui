@@ -1,0 +1,130 @@
+// The drawing kit for extension authors (chat-animation-tool-brief.md, Next e): `pi-tatui/draw`.
+//   - it resolves by package name, and exports what the brief and the roadmap name;
+//   - each of the 3 examples in examples/draw/ loads with a fake pi and draws inside its width,
+//     8 to 160 columns, while it plays and at rest, and holds still at rest.
+// Usage, from this folder: node --import ./register.mjs check_draw_sdk.ts
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { PI_THEME } from "./pi-release.mjs";
+
+const { initTheme, theme } = await import(PI_THEME);
+initTheme("nightingale");
+let clock = 1_000_000_000_000;
+Date.now = () => clock;
+
+const failures: string[] = [];
+const draw = (await import("pi-tatui/draw")) as Record<string, unknown>;
+for (const name of [
+  "chatAnimation",
+  "validateSpec",
+  "describeAnimation",
+  "drawAnimation",
+  "playMs",
+  "animationView",
+  "KINDS",
+  "COLOR_TOKENS",
+  "Stage",
+  "clip",
+  "sequence",
+  "parallel",
+  "stagger",
+  "easeOut",
+  "spring",
+  "springTo",
+  "confettiDots",
+  "fxLayer",
+  "CONFETTI_MS",
+  "runFrames",
+  "stopFrames",
+  "FRAME_MS",
+  "glyphsToLine",
+]) {
+  if (draw[name] === undefined) failures.push(`pi-tatui/draw does not export ${name}`);
+}
+
+type View = { render(width: number): string[] };
+type Command = { handler: (args: string, ctx: unknown) => unknown };
+type Tool = { name: string; execute(id: string, params: object): Promise<{ details: unknown }>; renderResult(result: object, options: object, theme: unknown, context: object): View };
+const fakePi = () => {
+  const pi = {
+    commands: new Map<string, Command>(),
+    renderers: new Map<string, (entry: object, options: object, theme: unknown) => View>(),
+    tools: new Map<string, Tool>(),
+    appended: [] as { customType: string; data: unknown }[],
+    on: () => {},
+    registerCommand: (name: string, command: Command) => pi.commands.set(name, command),
+    registerEntryRenderer: (type: string, renderer: (entry: object, options: object, theme: unknown) => View) => pi.renderers.set(type, renderer),
+    registerTool: (tool: Tool) => pi.tools.set(tool.name, tool),
+    appendEntry: (customType: string, data: unknown) => pi.appended.push({ customType, data }),
+  };
+  return pi;
+};
+const ctx = { hasUI: true, ui: { theme, notify: () => {}, setWidget: () => {} } };
+/** Every row inside its width at 8-160 columns, at `times` ms after `landed`; the last time is at rest. */
+const sweep = (name: string, view: () => View, landed: number, times: number[]) => {
+  for (const at of times) {
+    clock = landed + at;
+    for (let width = 8; width <= 160; width++) {
+      for (const line of view().render(width)) if (visibleWidth(line) > width) failures.push(`${name} at ${at} ms, width ${width}: ${visibleWidth(line)} columns`);
+    }
+  }
+  clock = landed + times.at(-1)!;
+  const rest = view().render(80).join("\n");
+  clock += 60_000;
+  if (view().render(80).join("\n") !== rest) failures.push(`${name} moves at rest`);
+};
+const load = async (file: string) => ((await import(`../../examples/draw/${file}`)) as { default: (pi: unknown) => void }).default;
+
+// 1. A command that appends a celebrating card.
+{
+  const pi = fakePi();
+  (await load("release-card.ts"))(pi);
+  await pi.commands.get("release-card")?.handler("1.4.0", ctx);
+  const entry = pi.appended[0];
+  if (!entry) failures.push("release-card: /release-card appended nothing");
+  else {
+    const renderer = pi.renderers.get(entry.customType);
+    if (renderer) failures.push("release-card: draws its own entry; chatAnimation's renderer should");
+    const checked = (draw.validateSpec as (spec: unknown) => object)((entry.data as { spec?: unknown }).spec);
+    if (!("spec" in checked)) failures.push(`release-card: appended a refused spec: ${JSON.stringify(checked)}`);
+  }
+}
+
+// 2. A tool whose result row is an animation.
+{
+  const pi = fakePi();
+  (await load("build-status-tool.ts"))(pi);
+  const tool = pi.tools.get("build_status");
+  if (!tool) failures.push("build-status-tool: no build_status tool");
+  else {
+    const result = await tool.execute("c1", {});
+    const context = { state: {}, invalidate: () => {} };
+    const landed = clock;
+    sweep("build-status-tool", () => tool.renderResult(result, { expanded: false, isPartial: false }, theme, context), landed, [0, 400, 5_000]);
+  }
+}
+
+// 3. An entry drawn with its own Stage and timeline.
+{
+  const pi = fakePi();
+  (await load("orbit-entry.ts"))(pi);
+  await pi.commands.get("orbit")?.handler("", ctx);
+  const entry = pi.appended[0];
+  const renderer = entry && pi.renderers.get(entry.customType);
+  if (!renderer) failures.push("orbit-entry: /orbit appended no entry it draws");
+  else {
+    const landed = clock;
+    const stored = { customType: entry.customType, data: entry.data, id: "o1", timestamp: new Date(landed).toISOString() };
+    const view = renderer(stored, { expanded: false }, theme);
+    const frames = new Set<string>();
+    for (let ms = 0; ms < 1_500; ms += 100) {
+      clock = landed + ms;
+      frames.add(view.render(60).join("\n"));
+    }
+    if (frames.size < 4) failures.push(`orbit-entry barely moved: ${frames.size} frames`);
+    sweep("orbit-entry", () => view, landed, [0, 700, 5_000]);
+  }
+}
+
+for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its 3 examples draw inside widths 8-160 and hold still at rest`);
+process.exit(failures.length ? 1 : 0);

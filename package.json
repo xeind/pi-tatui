@@ -13,10 +13,15 @@
     "directory": "pi/packages/pi-tatui"
   },
   "type": "module",
+  "exports": {
+    "./draw": "./draw.ts",
+    "./package.json": "./package.json"
+  },
   "files": [
     "CHANGELOG.md",
     "compact-tool-rows/",
     "docs/demo.gif",
+    "draw.ts",
     "rare-states.ts",
     "subagent-status.ts",
     "user-message-bar.ts",

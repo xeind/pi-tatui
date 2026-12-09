@@ -78,6 +78,25 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter |
+| `/confetti` | Throw confetti in the chat |
+| `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |
+
+## Drawing kit for extensions
+
+Other extensions can draw with pi-tatui through `pi-tatui/draw`:
+
+```ts
+import { chatAnimation } from "pi-tatui/draw";
+
+chatAnimation(pi, { kind: "kpi", columns: [{ label: "Users", value: 1204 }, { label: "Churn", value: "1.2%" }] });
+```
+
+It exports `chatAnimation` and `animationView` (an animation as a transcript entry or as a tool's
+result row), `validateSpec` and the 13 kinds, `Stage` (see-through layers), the timeline (`clip`,
+`sequence`, `parallel`, `stagger`, `springTo`), braille confetti (`confettiDots`, `fxLayer`) and the
+shared frame clock (`runFrames`, `stopFrames`). Three examples live in
+[`examples/draw/`](examples/draw/): a command that appends a card, a tool whose result row animates,
+and an entry drawn by hand on a Stage.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
