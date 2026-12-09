@@ -22,6 +22,9 @@ test("each kind's sample is accepted", () => {
     { kind: "tests", passed: 41, failed: 2, skipped: 3, label: "auth suite" },
     { kind: "diff", file: "auth.ts", added: 66, removed: 4 },
     { kind: "agents", agents: [{ role: "scout", state: "done" }, { role: "reviewer", state: "working" }] },
+    { kind: "kpi", columns: [{ label: "Revenue", value: 12_400, sub: "+8% week" }, { label: "Uptime", value: "99.98%" }], celebrate: true },
+    { kind: "segments", label: "Disk", parts: [{ label: "logs", value: 30, token: "warning" }, { label: "db", value: 45 }], max: 100, high: 70, crit: 90, unit: "GB" },
+    { kind: "card", title: "Release 1.4", rows: [{ label: "Tests", value: "412 passed" }, { label: "Size", value: "1.2 MB" }], footer: "shipped 14:02", celebrate: true },
   ]) {
     assert.deepEqual(errors(spec), [], JSON.stringify(spec));
   }
@@ -84,6 +87,37 @@ test("agents: 1 to 8, each a known role and state", () => {
   ]);
 });
 
+test("kpi: 2 to 4 columns, each a label, a value and an optional sub", () => {
+  assert.deepEqual(errors({ kind: "kpi", columns: [{ label: "a", value: 1 }] }), ["columns must list 2 to 4 columns"]);
+  assert.deepEqual(errors({ kind: "kpi", columns: [{ label: "", value: -1 }, { label: "b", value: "x".repeat(13), sub: "" }] }), [
+    "columns[0].label must be 1 to 24 characters",
+    "columns[0].value must be a number, 0 or more, or 1 to 12 characters",
+    "columns[1].value must be a number, 0 or more, or 1 to 12 characters",
+    "columns[1].sub must be 1 to 24 characters",
+  ]);
+});
+
+test("segments: 1 to 6 parts, high below crit, both within max", () => {
+  assert.deepEqual(errors({ kind: "segments", label: "Disk", parts: [] }), ["parts must list 1 to 6 parts"]);
+  assert.deepEqual(errors({ kind: "segments", label: "Disk", parts: [{ label: "a", value: -1, token: "pink" }] }), [
+    "parts[0].value must be a number, 0 or more",
+    "parts[0].token must be one of accent, mdLink, success, warning, error, muted, dim, text",
+  ]);
+  assert.deepEqual(errors({ kind: "segments", label: "Disk", parts: [{ label: "a", value: 60 }, { label: "b", value: 50 }], max: 100 }), ["parts add up to 110, above max 100"]);
+  assert.deepEqual(errors({ kind: "segments", label: "Disk", parts: [{ label: "a", value: 6 }], max: 10, high: 9, crit: 8 }), ["high must be below crit"]);
+  assert.deepEqual(errors({ kind: "segments", label: "Disk", parts: [{ label: "a", value: 6 }], max: 10, crit: 12 }), ["crit must be a number from 0 to max"]);
+});
+
+test("card: a title, 1 to 8 rows, an optional footer", () => {
+  assert.deepEqual(errors({ kind: "card", title: "", rows: [] }), ["title must be a non-empty string", "rows must list 1 to 8 rows"]);
+  assert.deepEqual(errors({ kind: "card", title: "T", rows: [{ label: "a" }], footer: "" }), ["rows[0].value must be 1 to 40 characters", "footer must be a non-empty string"]);
+});
+
+test("celebrate is true or false, and only on kpi, segments and card", () => {
+  assert.deepEqual(errors({ kind: "card", title: "T", rows: [{ label: "a", value: "b" }], celebrate: "yes" }), ["celebrate must be true or false"]);
+  assert.deepEqual(errors({ kind: "progress", label: "x", value: 1, celebrate: true }), ["celebrate is for kpi, segments and card"]);
+});
+
 test("an unknown kind names the kinds there are", () => {
-  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter, sparkline, tests, diff or agents"]);
+  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter, sparkline, tests, diff, agents, kpi, segments or card"]);
 });

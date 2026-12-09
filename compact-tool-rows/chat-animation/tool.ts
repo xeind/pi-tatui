@@ -21,7 +21,10 @@ const DESCRIPTION = [
   "Draw a short animation in the chat: a progress bar or pips (progress), stages a pulse travels along (flow),",
   "a labelled wave (wave), a short checklist whose marks land one by one (steps), a git push, pull, commit,",
   "merge, branch or rebase landing (git), a share of a limit (meter), how a number moved (sparkline),",
-  "a test run's result (tests), how large a change to one file is (diff), or a team of subagents and where each stands (agents).",
+  "a test run's result (tests), how large a change to one file is (diff), a team of subagents and where each stands (agents),",
+  "2 to 4 key figures side by side (kpi), a bar split into parts with high and crit markers (segments),",
+  "or a small bordered card of label and value rows with a title and footer (card).",
+  "Set celebrate only when the user asks to celebrate or a goal they set is met; it throws confetti over a kpi, segments or card.",
   "Use it only when motion makes a flow of steps or a state clearer than text, such as the stages a change went through or how far a job got.",
   "Do not use it to decorate a reply.",
   `At most ${PER_RUN} a turn.`,
@@ -29,8 +32,8 @@ const DESCRIPTION = [
 ].join(" ");
 
 const PARAMETERS = Type.Object({
-  kind: StringEnum(KINDS, { description: "What to draw: progress, flow, wave, steps, git, meter, sparkline, tests, diff or agents" }),
-  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress, wave, meter and sparkline need one" })),
+  kind: StringEnum(KINDS, { description: `What to draw: ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}` }),
+  label: Type.Optional(Type.String({ description: "What it is about, up to 40 characters; progress, wave, meter, sparkline and segments need one" })),
   value: Type.Optional(Type.Number({ description: "progress: how far, from 0 to 1 (or give done and total); meter: the amount, 0 to max" })),
   done: Type.Optional(Type.Integer({ description: "progress: pips done, with total" })),
   total: Type.Optional(Type.Integer({ description: "progress: pips in all, 1 to 20" })),
@@ -45,8 +48,8 @@ const PARAMETERS = Type.Object({
   branch: Type.Optional(Type.String({ description: "git: the branch, up to 40 characters; not needed for commit" })),
   result: Type.Optional(StringEnum(GIT_RESULTS, { description: "git: how it ended; ok by default" })),
   range: Type.Optional(Type.String({ description: "git: the commits it moved, such as 1413b23..f79512c" })),
-  max: Type.Optional(Type.Number({ description: "meter: the limit, above 0" })),
-  unit: Type.Optional(Type.String({ description: "meter, sparkline: the unit, up to 8 characters" })),
+  max: Type.Optional(Type.Number({ description: "meter: the limit, above 0; segments: what the whole bar stands for, the parts' sum by default" })),
+  unit: Type.Optional(Type.String({ description: "meter, sparkline, segments: the unit, up to 8 characters" })),
   warnAt: Type.Optional(Type.Number({ description: "meter: the share past which it turns to the warning colour; 0.6 by default" })),
   values: Type.Optional(Type.Array(Type.Number(), { description: "sparkline: 2 to 40 numbers, none below 0, oldest first" })),
   passed: Type.Optional(Type.Integer({ description: "tests: how many passed, 0 or more" })),
@@ -58,6 +61,22 @@ const PARAMETERS = Type.Object({
   agents: Type.Optional(
     Type.Array(Type.Object({ role: StringEnum(AGENT_ROLES), state: StringEnum(AGENT_STATES) }), { description: "agents: 1 to 8 subagents, each a role and a state" }),
   ),
+  columns: Type.Optional(
+    Type.Array(Type.Object({ label: Type.String(), value: Type.Union([Type.Number(), Type.String()]), sub: Type.Optional(Type.String()) }), {
+      description: "kpi: 2 to 4 figures, each a label (up to 24 characters), a value (a number, which counts up, or up to 12 characters) and an optional sub line",
+    }),
+  ),
+  parts: Type.Optional(
+    Type.Array(Type.Object({ label: Type.String(), value: Type.Number(), token: Type.Optional(StringEnum(COLOR_TOKENS)) }), {
+      description: "segments: 1 to 6 parts, each a label up to 16 characters, a value of 0 or more and an optional colour",
+    }),
+  ),
+  high: Type.Optional(Type.Number({ description: "segments: where the warning marker stands, 0 to max" })),
+  crit: Type.Optional(Type.Number({ description: "segments: where the critical marker stands, 0 to max, above high" })),
+  title: Type.Optional(Type.String({ description: "card: the title in its top rule, up to 40 characters" })),
+  rows: Type.Optional(Type.Array(Type.Object({ label: Type.String(), value: Type.String() }), { description: "card: 1 to 8 rows, each a label up to 16 characters and a value up to 40" })),
+  footer: Type.Optional(Type.String({ description: "card: a note in its bottom rule, up to 40 characters" })),
+  celebrate: Type.Optional(Type.Boolean({ description: "kpi, segments, card: confetti as it lands; only when the user asks to celebrate or a goal they set is met" })),
   color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
 });
 

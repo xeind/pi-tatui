@@ -153,6 +153,12 @@ const KINDS = [
   { kind: "tests", passed: 7, failed: 0 },
   { kind: "diff", file: "compact-tool-rows/chat-animation/draw.ts", added: 66, removed: 4 },
   { kind: "agents", label: "Review team", agents: [{ role: "scout", state: "done" }, { role: "reviewer", state: "working" }, { role: "verifier", state: "asking" }, { role: "oracle", state: "queued" }, { role: "worker", state: "failed" }] },
+  { kind: "kpi", columns: [{ label: "Revenue", value: 12_400, sub: "+8% week" }, { label: "Uptime", value: "99.98%", sub: "30 days" }, { label: "Errors", value: 3.5 }] },
+  { kind: "kpi", columns: [{ label: "Users", value: 1_204 }, { label: "Churn", value: "1.2%" }, { label: "NPS", value: 61 }, { label: "MRR", value: "$48K" }], celebrate: true },
+  { kind: "segments", label: "Disk", parts: [{ label: "logs", value: 30, token: "warning" }, { label: "db", value: 45 }, { label: "cache", value: 10, token: "mdLink" }], max: 100, high: 70, crit: 90, unit: "GB" },
+  { kind: "segments", label: "Budget", parts: [{ label: "spent", value: 3 }], celebrate: true },
+  { kind: "card", title: "Release 1.4", rows: [{ label: "Tests", value: "412 passed" }, { label: "Size", value: "1.2 MB" }, { label: "Build", value: "2m 14s" }], footer: "shipped 14:02", celebrate: true },
+  { kind: "card", title: "A card with a title as long as forty ch", rows: [{ label: "Only row", value: "a value of forty characters, exactly so" }], color: "success" },
 ];
 let kinds = 0;
 // Twice: drawn by hand before tui has loaded, then through tui (the meter and the sparkline paint with it).

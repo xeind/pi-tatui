@@ -16,6 +16,7 @@ import { PI_THEME } from "./pi-release.mjs";
 import { CONFETTI_ENTRY, registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
 import { CONFETTI_MS, confettiDots } from "../../compact-tool-rows/chat-animation/particles.ts";
 import { KINDS } from "../../compact-tool-rows/chat-animation/spec.ts";
+import { drawAnimation } from "../../compact-tool-rows/chat-animation/draw.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 import { loadTui, loadedTui } from "../../tui-bridge/paint-frame.ts";
 
@@ -59,8 +60,20 @@ for (let columns = 8; columns <= 160; columns++) {
   }
 }
 
+// celebrate: true on a card: confetti over it while it lands, none once it rests; none without it.
+{
+  const card = { kind: "card", title: "Release", rows: [{ label: "Tests", value: "412 passed" }, { label: "Size", value: "1.2 MB" }], footer: "shipped" };
+  const braille = (lines: string[]) => lines.some((line) => /[⠁-⣿]/.test(plain(line)));
+  const during = [300, 700, 1_100].some((t) => braille(drawAnimation({ ...card, celebrate: true } as never, t, 60, theme)));
+  if (!during) failures.push("a celebrating card drew no confetti while it landed");
+  if (braille(drawAnimation({ ...card, celebrate: true } as never, CONFETTI_MS, 60, theme))) failures.push("a celebrating card still has confetti at rest");
+  if ([300, 700, 1_100].some((t) => braille(drawAnimation(card as never, t, 60, theme)))) failures.push("a card without celebrate drew confetti");
+  const still = drawAnimation({ ...card, celebrate: true } as never, CONFETTI_MS, 60, theme).join("\n");
+  if (still !== drawAnimation(card as never, 60_000, 60, theme).join("\n")) failures.push("a celebrating card rests on another frame than the plain card");
+}
+
 // The command and the entry.
-if (KINDS.includes("confetti" as never)) failures.push("confetti is a kind the model may ask for");
+if (KINDS.includes("confetti" as never)) failures.push("confetti is a kind of its own the model may ask for");
 const command = commands.get("confetti");
 if (!command) failures.push("no /confetti command");
 await command?.handler("", { hasUI: true, ui });

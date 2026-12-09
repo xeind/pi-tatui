@@ -11,6 +11,7 @@ import { GIT_DIAGRAM_SETTLE_MS, diffMicroBar, renderGitDiagram } from "../git-di
 import { type GitOutcome, classifyGitCommand } from "../git-diagram-format.ts";
 import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
+import { cardPlayMs, drawCard, kpiValue, segmentsState } from "./cards.ts";
 import { type AgentState, type ChatAnimationSpec, type GitSpec, STEP_STATUSES, type StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
@@ -70,6 +71,10 @@ export function playMs(spec: ChatAnimationSpec): number {
       return FILL_MS;
     case "agents":
       return AGENTS_MS;
+    case "kpi":
+    case "segments":
+    case "card":
+      return cardPlayMs(spec);
   }
 }
 
@@ -106,6 +111,10 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
   const dim = (text: string) => theme.fg("dim", text);
   const cut = (line: string) => truncateToWidth(line, width, "…");
   switch (spec.kind) {
+    case "kpi":
+    case "segments":
+    case "card":
+      return drawCard(spec, elapsedMs, width, theme);
     case "progress": {
       const share = easeOut(t / play);
       const label = truncateToWidth(spec.label, Math.max(4, width - 18), "…");
@@ -279,8 +288,20 @@ export function describeAnimation(spec: ChatAnimationSpec): string {
         return `${spec.file} +${spec.added} −${spec.removed}`;
       case "agents":
         return `${spec.label ? `"${spec.label}" ` : ""}${spec.agents.map(({ role, state }) => `${role} ${state}`).join(", ")}`;
+      case "kpi":
+        return spec.columns.map(({ label, value }) => `${label} ${kpiValue(value, 1)}`).join(", ");
+      case "segments": {
+        const { total, scale, past } = segmentsState(spec);
+        const parts = spec.parts.map(({ label, value }) => `${label} ${kpiValue(value, 1)}`).join(", ");
+        const unit = spec.unit ? ` ${spec.unit}` : "";
+        const state = past ? `, past ${past}` : "";
+        return `"${spec.label}" ${parts}${spec.max !== undefined ? ` of ${kpiValue(spec.max, 1)}${unit} (${Math.round((total / scale) * 100)}%${state})` : `${unit}${state ? ` (${state.slice(2)})` : ""}`}`;
+      }
+      case "card":
+        return `"${spec.title}", ${spec.rows.length} row${spec.rows.length === 1 ? "" : "s"}${spec.footer ? `, footer "${spec.footer}"` : ""}`;
     }
   })();
   const color = "color" in spec ? spec.color : undefined;
-  return `${spec.kind} ${what}${color ? ` (${color})` : ""}`;
+  const confetti = "celebrate" in spec && spec.celebrate ? ", with confetti" : "";
+  return `${spec.kind} ${what}${color ? ` (${color})` : ""}${confetti}`;
 }

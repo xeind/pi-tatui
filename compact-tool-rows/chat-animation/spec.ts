@@ -8,7 +8,9 @@ export const COLOR_TOKENS = ["accent", "mdLink", "success", "warning", "error", 
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 /** No animation plays longer than this; then it holds its final frame. */
 export const PLAY_MAX_MS = 3_000;
-export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents"] as const;
+export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card"] as const;
+/** The cards: the kinds that may throw confetti as they land (`celebrate: true`). */
+export const CARD_KINDS = ["kpi", "segments", "card"] as const;
 export const GIT_OPS = ["push", "pull", "commit", "merge", "branch", "rebase"] as const;
 export const GIT_RESULTS = ["ok", "rejected", "conflict"] as const;
 /** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
@@ -40,7 +42,36 @@ export type TestsSpec = { kind: "tests"; passed: number; failed: number; skipped
 export type DiffSpec = { kind: "diff"; file: string; added: number; removed: number };
 /** A team of subagents, one rail each: a working agent breathes its role's wave. */
 export type AgentsSpec = { kind: "agents"; agents: { role: string; state: AgentState }[]; label?: string; color?: ColorToken };
-export type ChatAnimationSpec = ProgressSpec | FlowSpec | WaveSpec | StepsSpec | GitSpec | MeterSpec | SparklineSpec | TestsSpec | DiffSpec | AgentsSpec;
+/** 2 to 4 key figures side by side: a number counts up, a text types in. */
+export type KpiSpec = { kind: "kpi"; columns: { label: string; value: number | string; sub?: string }[]; celebrate?: boolean; color?: ColorToken };
+/** A bar split into parts, each growing in turn, with optional high and crit markers. */
+export type SegmentsSpec = {
+  kind: "segments";
+  label: string;
+  parts: { label: string; value: number; token?: ColorToken }[];
+  max?: number;
+  high?: number;
+  crit?: number;
+  unit?: string;
+  celebrate?: boolean;
+  color?: ColorToken;
+};
+/** A thin-bordered card: its title in the top rule, label and value rows, an optional footer in the bottom rule. */
+export type CardSpec = { kind: "card"; title: string; rows: { label: string; value: string }[]; footer?: string; celebrate?: boolean; color?: ColorToken };
+export type ChatAnimationSpec =
+  | ProgressSpec
+  | FlowSpec
+  | WaveSpec
+  | StepsSpec
+  | GitSpec
+  | MeterSpec
+  | SparklineSpec
+  | TestsSpec
+  | DiffSpec
+  | AgentsSpec
+  | KpiSpec
+  | SegmentsSpec
+  | CardSpec;
 
 const LABEL_MAX = 40;
 const PIPS_MAX = 20;
@@ -48,6 +79,10 @@ const NODE_MAX = 12;
 const UNIT_MAX = 8;
 const FILE_MAX = 60;
 const AGENTS_MAX = 8;
+const KPI_LABEL_MAX = 24;
+const KPI_VALUE_MAX = 12;
+const PART_LABEL_MAX = 16;
+const CARD_ROWS_MAX = 8;
 
 /** `input` as a spec, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
@@ -69,6 +104,21 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
     if (!(Number.isInteger(value) && (value as number) >= 0)) errors.push(`${key} must be a whole number, 0 or more`);
   };
   if (o.color !== undefined && !COLOR_TOKENS.includes(o.color as ColorToken)) errors.push(`color must be one of ${COLOR_TOKENS.join(", ")}`);
+  if (o.celebrate !== undefined) {
+    if (typeof o.celebrate !== "boolean") errors.push("celebrate must be true or false");
+    else if (KINDS.includes(o.kind as never) && !CARD_KINDS.includes(o.kind as never)) errors.push(`celebrate is for ${CARD_KINDS.slice(0, -1).join(", ")} and ${CARD_KINDS.at(-1)}`);
+  }
+  const short = (value: unknown, max: number) => typeof value === "string" && value.trim() !== "" && [...value].length <= max;
+  const entries = (key: string, min: number, max: number, noun: string) => {
+    const list = o[key];
+    if (Array.isArray(list) && list.length >= min && list.length <= max) return list.map((entry) => (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>);
+    errors.push(`${key} must list ${min} to ${max} ${noun}`);
+    return [];
+  };
+  const amount = (key: string, max: number | undefined) => {
+    const value = o[key];
+    if (value !== undefined && !(typeof value === "number" && value >= 0 && (max === undefined || value <= max))) errors.push(`${key} must be a number from 0 to max`);
+  };
   switch (o.kind) {
     case "progress": {
       text("label", LABEL_MAX);
@@ -145,6 +195,40 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
           if (!AGENT_STATES.includes(agent.state as AgentState)) errors.push(`agents[${i}].state must be ${AGENT_STATES.slice(0, -1).join(", ")} or ${AGENT_STATES.at(-1)}`);
         });
       text("label", LABEL_MAX, false);
+      break;
+    case "kpi":
+      entries("columns", 2, 4, "columns").forEach((column, i) => {
+        if (!short(column.label, KPI_LABEL_MAX)) errors.push(`columns[${i}].label must be 1 to ${KPI_LABEL_MAX} characters`);
+        if (!((typeof column.value === "number" && Number.isFinite(column.value) && column.value >= 0) || short(column.value, KPI_VALUE_MAX)))
+          errors.push(`columns[${i}].value must be a number, 0 or more, or 1 to ${KPI_VALUE_MAX} characters`);
+        if (column.sub !== undefined && !short(column.sub, KPI_LABEL_MAX)) errors.push(`columns[${i}].sub must be 1 to ${KPI_LABEL_MAX} characters`);
+      });
+      break;
+    case "segments": {
+      text("label", LABEL_MAX);
+      const parts = entries("parts", 1, 6, "parts");
+      parts.forEach((part, i) => {
+        if (!short(part.label, PART_LABEL_MAX)) errors.push(`parts[${i}].label must be 1 to ${PART_LABEL_MAX} characters`);
+        if (!(typeof part.value === "number" && Number.isFinite(part.value) && part.value >= 0)) errors.push(`parts[${i}].value must be a number, 0 or more`);
+        if (part.token !== undefined && !COLOR_TOKENS.includes(part.token as ColorToken)) errors.push(`parts[${i}].token must be one of ${COLOR_TOKENS.join(", ")}`);
+      });
+      const sum = parts.reduce((total, part) => total + (typeof part.value === "number" && part.value > 0 ? part.value : 0), 0);
+      if (o.max !== undefined && !(typeof o.max === "number" && o.max > 0)) errors.push("max must be a number above 0");
+      else if (typeof o.max === "number" && sum > o.max) errors.push(`parts add up to ${sum}, above max ${o.max}`);
+      const scale = typeof o.max === "number" ? o.max : undefined;
+      amount("high", scale);
+      amount("crit", scale);
+      if (typeof o.high === "number" && typeof o.crit === "number" && o.high >= o.crit) errors.push("high must be below crit");
+      text("unit", UNIT_MAX, false);
+      break;
+    }
+    case "card":
+      text("title", LABEL_MAX);
+      entries("rows", 1, CARD_ROWS_MAX, "rows").forEach((row, i) => {
+        if (!short(row.label, PART_LABEL_MAX)) errors.push(`rows[${i}].label must be 1 to ${PART_LABEL_MAX} characters`);
+        if (!short(row.value, LABEL_MAX)) errors.push(`rows[${i}].value must be 1 to ${LABEL_MAX} characters`);
+      });
+      text("footer", LABEL_MAX, false);
       break;
     default:
       errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);
