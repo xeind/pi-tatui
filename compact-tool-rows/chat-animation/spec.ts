@@ -8,9 +8,9 @@ export const COLOR_TOKENS = ["accent", "mdLink", "success", "warning", "error", 
 export type ColorToken = (typeof COLOR_TOKENS)[number];
 /** No animation plays longer than this; then it holds its final frame. */
 export const PLAY_MAX_MS = 3_000;
-export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card"] as const;
+export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card", "dashboard"] as const;
 /** The cards: the kinds that may throw confetti as they land (`celebrate: true`). */
-export const CARD_KINDS = ["kpi", "segments", "card"] as const;
+export const CARD_KINDS = ["kpi", "segments", "card", "dashboard"] as const;
 export const GIT_OPS = ["push", "pull", "commit", "merge", "branch", "rebase"] as const;
 export const GIT_RESULTS = ["ok", "rejected", "conflict"] as const;
 /** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
@@ -58,7 +58,25 @@ export type SegmentsSpec = {
 };
 /** A thin-bordered card: its title in the top rule, label and value rows, an optional footer in the bottom rule. */
 export type CardSpec = { kind: "card"; title: string; rows: { label: string; value: string }[]; footer?: string; celebrate?: boolean; color?: ColorToken };
+/**
+ * A dashboard: a header with a status badge, key figures, a full-width bar, and a ranked table and an
+ * area chart with events, side by side or stacked. Only the title and the figures are required.
+ */
+export type DashboardSpec = {
+  kind: "dashboard";
+  title: string;
+  subtitle?: string;
+  status?: { label: string; token?: ColorToken };
+  kpis: KpiSpec["columns"];
+  bar?: Omit<SegmentsSpec, "kind" | "celebrate" | "color">;
+  table?: { title: string; rows: { label: string; value: number; trend?: number[]; token?: ColorToken }[]; column?: string; unit?: string; highlight?: number; inspect?: string };
+  chart?: { title: string; values: number[]; threshold?: number; unit?: string; from?: string; to?: string };
+  events?: { time: string; text: string; token?: ColorToken }[];
+  celebrate?: boolean;
+  color?: ColorToken;
+};
 export type ChatAnimationSpec =
+  | DashboardSpec
   | ProgressSpec
   | FlowSpec
   | WaveSpec
@@ -83,6 +101,12 @@ const KPI_LABEL_MAX = 24;
 const KPI_VALUE_MAX = 12;
 const PART_LABEL_MAX = 16;
 const CARD_ROWS_MAX = 8;
+const DASHBOARD_TITLE_MAX = 24;
+const PANEL_TITLE_MAX = 30;
+const STATUS_MAX = 10;
+const TABLE_ROWS_MAX = 5;
+const INSPECT_MAX = 60;
+const EVENTS_MAX = 3;
 
 /** `input` as a spec, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
@@ -230,6 +254,65 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
       });
       text("footer", LABEL_MAX, false);
       break;
+    case "dashboard": {
+      text("title", DASHBOARD_TITLE_MAX);
+      text("subtitle", LABEL_MAX, false);
+      const token = (value: unknown, path: string) => value !== undefined && !COLOR_TOKENS.includes(value as ColorToken) && errors.push(`${path} must be one of ${COLOR_TOKENS.join(", ")}`);
+      const within = (value: unknown, max: number, path: string) => !short(value, max) && errors.push(`${path} must be 1 to ${max} characters`);
+      const part = (key: string) => (typeof o[key] === "object" && o[key] !== null ? (o[key] as Record<string, unknown>) : undefined);
+      const status = part("status");
+      if (o.status !== undefined) {
+        within(status?.label, STATUS_MAX, "status.label");
+        token(status?.token, "status.token");
+      }
+      // The figures and the bar are a kpi and a segments: their checks, with the fields renamed.
+      const figures = validateSpec({ kind: "kpi", columns: o.kpis });
+      if ("errors" in figures) errors.push(...figures.errors.map((error) => error.replace(/^columns/, "kpis")));
+      if (o.bar !== undefined) {
+        const bar = validateSpec({ ...part("bar"), kind: "segments" });
+        if ("errors" in bar) errors.push(...bar.errors.map((error) => `bar.${error}`));
+      }
+      const table = part("table");
+      if (o.table !== undefined) {
+        within(table?.title, PANEL_TITLE_MAX, "table.title");
+        if (table?.column !== undefined) within(table.column, UNIT_MAX, "table.column");
+        if (table?.unit !== undefined) within(table.unit, UNIT_MAX, "table.unit");
+        if (table?.inspect !== undefined) within(table.inspect, INSPECT_MAX, "table.inspect");
+        const rows = Array.isArray(table?.rows) && table.rows.length >= 1 && table.rows.length <= TABLE_ROWS_MAX ? (table.rows as unknown[]) : undefined;
+        if (!rows) errors.push(`table.rows must list 1 to ${TABLE_ROWS_MAX} rows`);
+        rows?.forEach((entry, i) => {
+          const row = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+          within(row.label, PART_LABEL_MAX, `table.rows[${i}].label`);
+          if (!(typeof row.value === "number" && Number.isFinite(row.value) && row.value >= 0)) errors.push(`table.rows[${i}].value must be a number, 0 or more`);
+          if (row.trend !== undefined && !(Array.isArray(row.trend) && row.trend.length >= 2 && row.trend.length <= 20 && row.trend.every((v) => typeof v === "number" && Number.isFinite(v))))
+            errors.push(`table.rows[${i}].trend must list 2 to 20 numbers`);
+          token(row.token, `table.rows[${i}].token`);
+        });
+        const last = (rows?.length ?? 1) - 1;
+        if (table?.highlight !== undefined && !(Number.isInteger(table.highlight) && (table.highlight as number) >= 0 && (table.highlight as number) <= last))
+          errors.push(`table.highlight must be a row number from 0 to ${last}`);
+      }
+      const chart = part("chart");
+      if (o.chart !== undefined) {
+        within(chart?.title, PANEL_TITLE_MAX, "chart.title");
+        const values = chart?.values;
+        if (!(Array.isArray(values) && values.length >= 2 && values.length <= 40 && values.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0)))
+          errors.push("chart.values must list 2 to 40 numbers, none below 0");
+        if (chart?.threshold !== undefined && !(typeof chart.threshold === "number" && chart.threshold >= 0)) errors.push("chart.threshold must be a number, 0 or more");
+        for (const key of ["unit", "from", "to"]) if (chart?.[key] !== undefined) within(chart[key], UNIT_MAX, `chart.${key}`);
+      }
+      if (o.events !== undefined) {
+        if (!(Array.isArray(o.events) && o.events.length <= EVENTS_MAX)) errors.push(`events must list 0 to ${EVENTS_MAX} events`);
+        else
+          o.events.forEach((entry, i) => {
+            const event = (typeof entry === "object" && entry !== null ? entry : {}) as Record<string, unknown>;
+            within(event.time, UNIT_MAX, `events[${i}].time`);
+            within(event.text, LABEL_MAX, `events[${i}].text`);
+            token(event.token, `events[${i}].token`);
+          });
+      }
+      break;
+    }
     default:
       errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);
   }

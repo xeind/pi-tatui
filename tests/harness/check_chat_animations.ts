@@ -158,6 +158,17 @@ const KINDS = [
   { kind: "segments", label: "Disk", parts: [{ label: "logs", value: 30, token: "warning" }, { label: "db", value: 45 }, { label: "cache", value: 10, token: "mdLink" }], max: 100, high: 70, crit: 90, unit: "GB" },
   { kind: "segments", label: "Budget", parts: [{ label: "spent", value: 3 }], celebrate: true },
   { kind: "card", title: "Release 1.4", rows: [{ label: "Tests", value: "412 passed" }, { label: "Size", value: "1.2 MB" }, { label: "Build", value: "2m 14s" }], footer: "shipped 14:02", celebrate: true },
+  {
+    kind: "dashboard",
+    title: "SESSION",
+    status: { label: "HIGH", token: "warning" },
+    kpis: [{ label: "CONTEXT", value: 412_000, sub: "of 1M" }, { label: "COST", value: "$4.82" }],
+    bar: { label: "CONTEXT, BY PART", parts: [{ label: "files", value: 210 }, { label: "chat", value: 44 }], max: 1000, high: 700, crit: 900, unit: "K" },
+    table: { title: "TOOLS BY TIME", column: "TIME", unit: "s", highlight: 0, inspect: "bash · 74 calls", rows: [{ label: "bash", value: 412, trend: [3, 5, 9] }, { label: "read", value: 188 }] },
+    chart: { title: "CONTEXT", values: [40, 62, 75, 90], threshold: 800, unit: "K", from: "-20", to: "now" },
+    events: [{ time: "13:35:36", text: "verify.sh exit 0", token: "success" }],
+    celebrate: true,
+  },
   { kind: "card", title: "A card with a title as long as forty ch", rows: [{ label: "Only row", value: "a value of forty characters, exactly so" }], color: "success" },
 ];
 let kinds = 0;

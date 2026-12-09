@@ -113,11 +113,50 @@ test("card: a title, 1 to 8 rows, an optional footer", () => {
   assert.deepEqual(errors({ kind: "card", title: "T", rows: [{ label: "a" }], footer: "" }), ["rows[0].value must be 1 to 40 characters", "footer must be a non-empty string"]);
 });
 
-test("celebrate is true or false, and only on kpi, segments and card", () => {
+test("celebrate is true or false, and only on kpi, segments, card and dashboard", () => {
   assert.deepEqual(errors({ kind: "card", title: "T", rows: [{ label: "a", value: "b" }], celebrate: "yes" }), ["celebrate must be true or false"]);
-  assert.deepEqual(errors({ kind: "progress", label: "x", value: 1, celebrate: true }), ["celebrate is for kpi, segments and card"]);
+  assert.deepEqual(errors({ kind: "progress", label: "x", value: 1, celebrate: true }), ["celebrate is for kpi, segments, card and dashboard"]);
+});
+
+const DASHBOARD = {
+  kind: "dashboard",
+  title: "SESSION",
+  subtitle: "pi-tatui · opus 5.5",
+  status: { label: "HIGH", token: "warning" },
+  kpis: [{ label: "CONTEXT", value: 412_000, sub: "of 1M" }, { label: "COST", value: "$4.82" }],
+  bar: { label: "CONTEXT, BY PART", parts: [{ label: "files", value: 210 }], max: 1000, high: 700, crit: 900, unit: "K" },
+  table: { title: "TOOLS BY TIME", column: "TIME", unit: "s", highlight: 0, inspect: "bash · 74 calls", rows: [{ label: "bash", value: 412, trend: [3, 5] }] },
+  chart: { title: "CONTEXT", values: [40, 62], threshold: 800, unit: "K", from: "-20", to: "now" },
+  events: [{ time: "13:35:36", text: "verify.sh exit 0", token: "success" }],
+  celebrate: true,
+};
+
+test("dashboard: the sample, and only title and kpis required", () => {
+  assert.deepEqual(errors(DASHBOARD), []);
+  assert.deepEqual(errors({ kind: "dashboard", title: "S", kpis: DASHBOARD.kpis }), []);
+  assert.deepEqual(errors({ kind: "dashboard", title: "x".repeat(25), kpis: [] }), ["title has 25 characters; at most 24", "kpis must list 2 to 4 columns"]);
+});
+
+test("dashboard: each section's limits, named by their path", () => {
+  const bad = (extra: object) => errors({ ...DASHBOARD, ...extra });
+  assert.deepEqual(bad({ status: { label: "VERY HIGH NOW", token: "pink" } }), ["status.label must be 1 to 10 characters", "status.token must be one of accent, mdLink, success, warning, error, muted, dim, text"]);
+  assert.deepEqual(bad({ bar: { label: "B", parts: [] } }), ["bar.parts must list 1 to 6 parts"]);
+  assert.deepEqual(bad({ table: { title: "T", rows: Array.from({ length: 6 }, () => ({ label: "a", value: 1 })) } }), ["table.rows must list 1 to 5 rows"]);
+  assert.deepEqual(bad({ table: { title: "T", highlight: 2, rows: [{ label: "", value: -1, trend: [1] }] } }), [
+    "table.rows[0].label must be 1 to 16 characters",
+    "table.rows[0].value must be a number, 0 or more",
+    "table.rows[0].trend must list 2 to 20 numbers",
+    "table.highlight must be a row number from 0 to 0",
+  ]);
+  assert.deepEqual(bad({ chart: { title: "C", values: [1], threshold: -1, from: "a long label" } }), [
+    "chart.values must list 2 to 40 numbers, none below 0",
+    "chart.threshold must be a number, 0 or more",
+    "chart.from must be 1 to 8 characters",
+  ]);
+  assert.deepEqual(bad({ events: [{ time: "13:35:36:00", text: "" }, {}, {}, {}] }), ["events must list 0 to 3 events"]);
+  assert.deepEqual(bad({ events: [{ time: "13:35:36:00", text: "" }] }), ["events[0].time must be 1 to 8 characters", "events[0].text must be 1 to 40 characters"]);
 });
 
 test("an unknown kind names the kinds there are", () => {
-  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter, sparkline, tests, diff, agents, kpi, segments or card"]);
+  assert.deepEqual(errors({ kind: "frames" }), ["kind must be progress, flow, wave, steps, git, meter, sparkline, tests, diff, agents, kpi, segments, card or dashboard"]);
 });

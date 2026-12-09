@@ -23,8 +23,9 @@ const DESCRIPTION = [
   "merge, branch or rebase landing (git), a share of a limit (meter), how a number moved (sparkline),",
   "a test run's result (tests), how large a change to one file is (diff), a team of subagents and where each stands (agents),",
   "2 to 4 key figures side by side (kpi), a bar split into parts with high and crit markers (segments),",
-  "or a small bordered card of label and value rows with a title and footer (card).",
-  "Set celebrate only when the user asks to celebrate or a goal they set is met; it throws confetti over a kpi, segments or card.",
+  "a small bordered card of label and value rows with a title and footer (card),",
+  "or a dashboard of key figures, a bar, a ranked table and a chart with events (dashboard), for a summary the user asked for.",
+  "Set celebrate only when the user asks to celebrate or a goal they set is met; it throws confetti over a kpi, segments, card or dashboard.",
   "Use it only when motion makes a flow of steps or a state clearer than text, such as the stages a change went through or how far a job got.",
   "Do not use it to decorate a reply.",
   `At most ${PER_RUN} a turn.`,
@@ -73,10 +74,66 @@ const PARAMETERS = Type.Object({
   ),
   high: Type.Optional(Type.Number({ description: "segments: where the warning marker stands, 0 to max" })),
   crit: Type.Optional(Type.Number({ description: "segments: where the critical marker stands, 0 to max, above high" })),
-  title: Type.Optional(Type.String({ description: "card: the title in its top rule, up to 40 characters" })),
+  title: Type.Optional(Type.String({ description: "card: the title in its top rule, up to 40 characters; dashboard: its header, up to 24" })),
+  subtitle: Type.Optional(Type.String({ description: "dashboard: a dim note after the title, up to 40 characters" })),
+  status: Type.Optional(
+    Type.Object({ label: Type.String(), token: Type.Optional(StringEnum(COLOR_TOKENS)) }, { description: "dashboard: a badge on the right, a label up to 10 characters and a colour" }),
+  ),
+  kpis: Type.Optional(
+    Type.Array(Type.Object({ label: Type.String(), value: Type.Union([Type.Number(), Type.String()]), sub: Type.Optional(Type.String()) }), {
+      description: "dashboard: 2 to 4 key figures, as kpi columns; required",
+    }),
+  ),
+  bar: Type.Optional(
+    Type.Object(
+      {
+        label: Type.String(),
+        parts: Type.Array(Type.Object({ label: Type.String(), value: Type.Number(), token: Type.Optional(StringEnum(COLOR_TOKENS)) })),
+        max: Type.Optional(Type.Number()),
+        high: Type.Optional(Type.Number()),
+        crit: Type.Optional(Type.Number()),
+        unit: Type.Optional(Type.String()),
+      },
+      { description: "dashboard: a full-width bar, as a segments spec (label, 1 to 6 parts, max, high, crit, unit)" },
+    ),
+  ),
+  table: Type.Optional(
+    Type.Object(
+      {
+        title: Type.String(),
+        rows: Type.Array(Type.Object({ label: Type.String(), value: Type.Number(), trend: Type.Optional(Type.Array(Type.Number())), token: Type.Optional(StringEnum(COLOR_TOKENS)) })),
+        column: Type.Optional(Type.String()),
+        unit: Type.Optional(Type.String()),
+        highlight: Type.Optional(Type.Integer()),
+        inspect: Type.Optional(Type.String()),
+      },
+      {
+        description:
+          "dashboard: a ranked table, a title up to 30 characters and 1 to 5 rows (label up to 16, value of 0 or more, optional trend of 2 to 20 numbers); column names the value column (up to 8), highlight is a row number, inspect a note up to 60",
+      },
+    ),
+  ),
+  chart: Type.Optional(
+    Type.Object(
+      {
+        title: Type.String(),
+        values: Type.Array(Type.Number()),
+        threshold: Type.Optional(Type.Number()),
+        unit: Type.Optional(Type.String()),
+        from: Type.Optional(Type.String()),
+        to: Type.Optional(Type.String()),
+      },
+      { description: "dashboard: an area chart, a title up to 30 characters and 2 to 40 values of 0 or more, oldest first; a dashed threshold; from and to label its ends (up to 8)" },
+    ),
+  ),
+  events: Type.Optional(
+    Type.Array(Type.Object({ time: Type.String(), text: Type.String(), token: Type.Optional(StringEnum(COLOR_TOKENS)) }), {
+      description: "dashboard: up to 3 events under the chart, each a time up to 8 characters and a text up to 40",
+    }),
+  ),
   rows: Type.Optional(Type.Array(Type.Object({ label: Type.String(), value: Type.String() }), { description: "card: 1 to 8 rows, each a label up to 16 characters and a value up to 40" })),
   footer: Type.Optional(Type.String({ description: "card: a note in its bottom rule, up to 40 characters" })),
-  celebrate: Type.Optional(Type.Boolean({ description: "kpi, segments, card: confetti as it lands; only when the user asks to celebrate or a goal they set is met" })),
+  celebrate: Type.Optional(Type.Boolean({ description: "kpi, segments, card, dashboard: confetti as it lands; only when the user asks to celebrate or a goal they set is met" })),
   color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
 });
 

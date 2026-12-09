@@ -45,8 +45,8 @@ const { tool, emit } = load();
 if (!tool) throw new Error("show_animation was not registered");
 if (tool.name !== "show_animation") failures.push(`the tool is named ${tool.name}`);
 for (const words of ["only when", "clearer", "Do not use it to decorate", "At most 2", "celebrate only when the user"]) if (!tool.description.includes(words)) failures.push(`the description lacks "${words}"`);
-for (const field of ["columns", "parts", "high", "crit", "title", "rows", "footer", "celebrate"]) if (!tool.parameters.properties?.[field]) failures.push(`the schema lacks ${field}`);
-for (const kind of ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card"]) {
+for (const field of ["columns", "parts", "high", "crit", "title", "rows", "footer", "celebrate", "subtitle", "status", "kpis", "bar", "table", "chart", "events"]) if (!tool.parameters.properties?.[field]) failures.push(`the schema lacks ${field}`);
+for (const kind of ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card", "dashboard"]) {
   if (!tool.parameters.properties?.kind?.enum?.includes(kind)) failures.push(`the schema does not offer the ${kind} kind`);
   if (!tool.description.includes(`(${kind})`)) failures.push(`the description does not name ${kind}`);
 }
@@ -86,6 +86,15 @@ const agents = await tool.execute("c14", { kind: "agents", agents: [{ role: "sco
 const kpi = await tool.execute("c15", { kind: "kpi", columns: [{ label: "Revenue", value: 12_400, sub: "+8% week" }, { label: "Uptime", value: "99.98%" }], celebrate: true });
 emit("agent_start");
 const segments = await tool.execute("c16", { kind: "segments", label: "Disk", parts: [{ label: "logs", value: 30 }, { label: "db", value: 45 }], max: 100, high: 70, crit: 90, unit: "GB" });
+emit("agent_start");
+const dashboard = await tool.execute("c18", {
+  kind: "dashboard",
+  title: "SESSION",
+  status: { label: "HIGH", token: "warning" },
+  kpis: [{ label: "CONTEXT", value: 412_000 }, { label: "COST", value: "$4.82" }],
+  table: { title: "TOOLS", rows: [{ label: "bash", value: 412 }, { label: "read", value: 188 }] },
+  chart: { title: "CONTEXT", values: [40, 62, 75] },
+});
 const card = await tool.execute("c17", { kind: "card", title: "Release 1.4", rows: [{ label: "Tests", value: "412 passed" }, { label: "Size", value: "1.2 MB" }], footer: "shipped 14:02" });
 for (const [result, want] of [
   [flow, 'Shown: flow edit → test → push (mdLink), 1.4 s, then still.'],
@@ -100,6 +109,7 @@ for (const [result, want] of [
   [kpi, "Shown: kpi Revenue 12,400, Uptime 99.98%, with confetti, 2.5 s, then still."],
   [segments, 'Shown: segments "Disk" logs 30, db 45 of 100 GB (75%, past high), 1.0 s, then still.'],
   [card, 'Shown: card "Release 1.4", 2 rows, footer "shipped 14:02", 1.1 s, then still.'],
+  [dashboard, 'Shown: dashboard "SESSION" HIGH, CONTEXT 412,000, COST $4.82, a table of 2 rows, a chart of 3 values, 1.4 s, then still.'],
 ] as const) {
   if (text(result) !== want) failures.push(`told ${JSON.stringify(text(result))}, want ${JSON.stringify(want)}`);
 }

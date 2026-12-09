@@ -7,9 +7,12 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { brailleGlyphs } from "../braille-dots.ts";
 import { blend } from "../drawing.ts";
-import { cut, kpiValue } from "./cards.ts";
+import { cardPlayMs, cut, drawCard, kpiValue } from "./cards.ts";
+import { CONFETTI_MS, confettiLayers } from "./particles.ts";
+import { stampRow } from "./screen-fx.ts";
+import type { DashboardSpec } from "./spec.ts";
 import { type Ink, type Layer, Stage } from "./stage.ts";
-import { clip, springTo, stagger } from "./timeline.ts";
+import { type Timeline, clip, parallel, springTo, stagger } from "./timeline.ts";
 
 export type Box = { x: number; y: number; w: number; h: number };
 export type TableRow = { label: string; value: number; trend?: number[]; token?: string };
@@ -72,15 +75,25 @@ export function panelFrame(layer: Layer, box: Box, title: string, share: number,
 /** A braille trend `cells` wide: two values a cell, each one dot at its level of four; `share` sweeps it in. */
 export function brailleSpark(values: readonly number[], cells: number, share: number): string {
   const points = cells * 2;
+  // Only how many points are swept in changes the glyphs: cache by that, since tui's canvas costs a frame.
+  const shown = Math.ceil(points * Math.min(1, Math.max(0, share)));
+  const key = `${cells}:${shown}:${values.join(",")}`;
+  const cached = sparks.get(key);
+  if (cached !== undefined) return cached;
   const [min, max] = [Math.min(...values), Math.max(...values)];
   const masks = Array.from({ length: points }, (_, i) => {
-    if (i >= Math.ceil(points * Math.min(1, share))) return 0;
+    if (i >= shown) return 0;
     const v = values[Math.min(values.length - 1, Math.floor((i / points) * values.length))];
     const level = max > min ? Math.round(((v - min) / (max - min)) * 3) : 1;
     return 1 << (3 - level);
   });
-  return brailleGlyphs(masks).join("");
+  const glyphs = brailleGlyphs(masks).join("");
+  if (sparks.size >= SPARKS_MAX) sparks.clear();
+  sparks.set(key, glyphs);
+  return glyphs;
 }
+const sparks = new Map<string, string>();
+const SPARKS_MAX = 512;
 
 /**
  * A ranked table in `box`: swatch, label, micro-bar against the largest row, value, share of the total,
@@ -181,6 +194,121 @@ export function areaChart(layer: Layer, box: Box, chart: ChartData, sweep: numbe
   if (chart.to) layer.put(plot.x + Math.max(0, plot.w - visibleWidth(chart.to)), box.y + plot.h, cut(chart.to, plot.w, ""), ink("dim"));
 }
 
+/** When each section starts: the KPIs, the bar, then the panels with their rules. */
+const KPIS_AT = 100;
+const BAR_AT = 250;
+const PANELS_AT = 500;
+/** Below this many columns the dashboard is one line; from SIDE_BY_SIDE on its panels sit side by side. */
+const ONE_LINE_BELOW = 40;
+const SIDE_BY_SIDE = 90;
+
+function barTimeline(parts: number): Timeline {
+  return stagger(90, Array.from({ length: parts }, (_, i) => clip(`p${i}`, 450)));
+}
+
+function panelsTimeline(spec: DashboardSpec): Timeline {
+  return parallel(
+    clip("frame", 300),
+    stagger(70, (spec.table?.rows ?? []).map((_, i) => clip(`row${i}`, 500))),
+    clip("chart", 900),
+    stagger(150, (spec.events ?? []).map((_, i) => clip(`event${i}`, 250))),
+    clip("inspect", 400),
+  );
+}
+
+/** How long a dashboard plays: its last section's end, or the confetti's 2.5 s when it celebrates. */
+export function dashboardPlayMs(spec: DashboardSpec): number {
+  return Math.max(
+    KPIS_AT + cardPlayMs({ kind: "kpi", columns: spec.kpis }),
+    spec.bar ? BAR_AT + barTimeline(spec.bar.parts.length).ms : 0,
+    spec.table || spec.chart ? PANELS_AT + panelsTimeline(spec).ms : 0,
+    spec.celebrate ? CONFETTI_MS : 0,
+  );
+}
+
+/**
+ * The dashboard `elapsed` ms after it landed, at `width` columns: one line under 40 columns; else the
+ * header, the KPIs, the bar, then the table and the chart side by side from 90 columns, stacked below.
+ */
+export function drawDashboard(spec: DashboardSpec, elapsed: number, width: number, theme: Theme): string[] {
+  const { ink } = inks(theme);
+  const mode = theme.getColorMode();
+  const status = spec.status ? `● ${spec.status.label}` : "";
+  const statusInk = ink(spec.status?.token ?? "accent", true);
+  if (width < ONE_LINE_BELOW) {
+    const stage = new Stage(width, 1);
+    const layer = stage.layer();
+    let x = layer.put(1, 0, cut(spec.title, width - 2, "…"), ink("text", true));
+    if (status && x + 1 + visibleWidth(status) <= width) x = layer.put(x + 1, 0, status, statusInk);
+    // Only the figures that fit whole.
+    for (const kpi of spec.kpis) {
+      const text = `${kpi.label.toLowerCase()} ${kpiValue(kpi.value, 1)}`;
+      if (x + 2 + visibleWidth(text) > width) break;
+      x = layer.put(x + 2, 0, text, ink("dim"));
+    }
+    return stage.lines(mode);
+  }
+  const head = new Stage(width, 1);
+  const headLayer = head.layer();
+  const x = headLayer.put(1, 0, cut(spec.title, width - visibleWidth(status) - 4, "…"), ink("text", true));
+  const room = width - x - visibleWidth(status) - 3;
+  if (spec.subtitle && room > 4) headLayer.put(x, 0, cut(` / ${spec.subtitle}`, room, "…"), ink("dim"));
+  if (status) headLayer.put(width - visibleWidth(status) - 1, 0, status, statusInk);
+  const out = [...head.lines(mode), ...drawCard({ kind: "kpi", columns: spec.kpis }, elapsed - KPIS_AT, width, theme)];
+  if (spec.bar) out.push(...fullBar(spec.bar, elapsed - BAR_AT, width, theme));
+  if (spec.table || spec.chart) out.push(...drawPanels(spec, elapsed - PANELS_AT, width, theme));
+  if (!spec.celebrate || elapsed >= CONFETTI_MS || elapsed < 0) return out;
+  // Confetti over every row, stamped onto the drawn rows as the screen fx does.
+  const fx = new Stage(width, out.length);
+  confettiLayers(fx, dashboardSeed(spec), elapsed, theme);
+  return out.map((line, y) => {
+    const runs = fx.runs(y, mode);
+    return runs.length ? stampRow(line, runs, width) : line;
+  });
+}
+
+function dashboardSeed(spec: DashboardSpec): number {
+  let hash = 0x811c9dc5;
+  for (const char of spec.title + JSON.stringify(spec.kpis)) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return hash >>> 0;
+}
+
+/** The table and the chart panels, `elapsed` ms into their own timeline. */
+function drawPanels(spec: DashboardSpec, elapsed: number, width: number, theme: Theme): string[] {
+  const { ink } = inks(theme);
+  const progress = panelsTimeline(spec).at(Math.max(0, elapsed));
+  const at = (name: string) => (elapsed < 0 ? 0 : (progress[name] ?? 0));
+  const events = spec.events ?? [];
+  const eventRows = events.length ? events.length + 1 : 0;
+  const side = width >= SIDE_BY_SIDE && Boolean(spec.table && spec.chart);
+  const tableH = spec.table ? spec.table.rows.length + (spec.table.inspect ? 1 : 0) + 3 : 0;
+  // Side by side the chart is as tall as the table; stacked its plot is 3 rows, with its axis.
+  const chartH = spec.chart ? 4 + eventRows + 2 : 0;
+  const [first, second] = splitGrid(width, side, [tableH, chartH]);
+  const boxes = spec.table ? { table: first, chart: second } : { table: undefined, chart: { ...first, h: chartH } };
+  const height = side ? first.h : tableH + chartH;
+  const stage = new Stage(width, height);
+  const layer = stage.layer();
+  if (spec.table && boxes.table) tableSpark(layer, panelFrame(layer, boxes.table, spec.table.title, at("frame"), theme), spec.table, at, theme);
+  if (spec.chart) {
+    const box = panelFrame(layer, boxes.chart, spec.chart.title, at("frame"), theme);
+    const plotH = box.h - eventRows;
+    areaChart(layer, { ...box, h: plotH }, spec.chart, at("chart"), theme);
+    events.forEach((event, i) => {
+      const u = at(`event${i}`);
+      if (u <= 0) return;
+      const y = box.y + plotH + 1 + i;
+      if (i === 0) layer.put(box.x, y - 1, "EVENTS", ink("dim"));
+      const textX = box.x + visibleWidth(event.time) + 3;
+      layer.put(box.x, y, event.time, ink("dim"));
+      layer.put(textX - 2, y, "●", ink(event.token ?? "accent"));
+      const typed = [...event.text].slice(0, Math.ceil([...event.text].length * Math.min(1, u))).join("");
+      layer.put(textX, y, cut(typed, box.x + box.w - textX, "…"), ink("text"));
+    });
+  }
+  return stage.lines(theme.getColorMode());
+}
+
 /**
  * A segmented bar the full `width`, `elapsed` ms after it landed: its label and amount ("412 of
  * 1,000 K", coloured once past high or crit), the parts growing in turn on a dotted track, then
@@ -199,7 +327,7 @@ export function fullBar(bar: BarData, elapsed: number, width: number, theme: The
   layer.put(1, 0, cut(bar.label, width - 2 - (fits ? visibleWidth(amount) + 2 : 0), "…"), ink("dim"));
   if (fits) layer.put(width - 1 - visibleWidth(amount), 0, amount, ink(past, past !== "dim"));
   const span = Math.max(1, width - 2);
-  const timeline = stagger(90, bar.parts.map((_, i) => clip(`p${i}`, 450)));
+  const timeline = barTimeline(bar.parts.length);
   const at = timeline.at(Math.max(0, elapsed));
   layer.put(1, 1, "·".repeat(span), ink("border"));
   let before = 0;

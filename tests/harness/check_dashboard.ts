@@ -10,6 +10,7 @@
 //   - splitGrid and panelFrame: side by side at 60/40 with a gap, or stacked; the title in the top rule;
 //   - every row fits its width, 8 to 160 columns.
 // Usage, from this folder: node --import ./register.mjs check_dashboard.ts
+import { performance } from "node:perf_hooks";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import { areaChart, brailleSpark, fullBar, panelFrame, splitGrid, tableSpark } from "../../compact-tool-rows/chat-animation/dashboard.ts";
@@ -107,6 +108,64 @@ const table = (width: number, rows = TABLE.rows, at: (name: string) => number = 
   const inner = panelFrame(frame.layer(), { x: 0, y: 0, w: 30, h: 4 }, "TOOLS", 1, theme);
   const framed = frame.lines(mode).map(plain);
   if (!framed[0].startsWith("╭─ TOOLS ─") || !framed[0].endsWith("╮") || !framed[3].startsWith("╰") || inner.w !== 26 || inner.h !== 2) failures.push(`panelFrame: ${JSON.stringify(framed)} ${JSON.stringify(inner)}`);
+}
+
+// The dashboard kind: layout by width, sections that drop out, playing then holding, cost.
+{
+  const SAMPLE = {
+    kind: "dashboard",
+    title: "SESSION",
+    subtitle: "pi-tatui · opus 5.5 · 1h 12m",
+    status: { label: "HIGH", token: "warning" },
+    kpis: [
+      { label: "CONTEXT", value: 412_000, sub: "of 1M tokens" },
+      { label: "COST", value: "$4.82", sub: "this session" },
+      { label: "TOOL CALLS", value: 186, sub: "12 failed" },
+      { label: "CACHE", value: "91%", sub: "hit rate" },
+    ],
+    bar: { label: "CONTEXT, BY PART", parts: [{ label: "files", value: 210 }, { label: "tool output", value: 140 }, { label: "chat", value: 44 }], max: 1000, high: 700, crit: 900, unit: "K" },
+    table: { ...TABLE, rows: [...TABLE.rows, { label: "subagents", value: 96 }] },
+    chart: { title: "CONTEXT · LAST 20 TURNS", values: [40, 62, 75, 90, 120, 135, 160, 182, 210, 228], threshold: 800, unit: "K", from: "-20", to: "now" },
+    events: [
+      { time: "13:35:36", text: "verify.sh exit 0", token: "success" },
+      { time: "13:36:02", text: "context past 400K", token: "warning" },
+    ],
+  };
+  const { drawAnimation, playMs } = await import("../../compact-tool-rows/chat-animation/draw.ts");
+  const play = playMs(SAMPLE as never);
+  if (!(play > 0 && play <= 3_000)) failures.push(`dashboard plays ${play} ms`);
+  const at = (width: number, t = play, spec: object = SAMPLE) => drawAnimation(spec as never, t, width, theme).map(plain);
+  const sameRow = (lines: string[]) => lines.some((line) => line.includes("TOOLS BY TIME") && line.includes("CONTEXT · LAST 20 TURNS"));
+  const wide = at(120);
+  if (wide.length !== 16 || !sameRow(wide)) failures.push(`dashboard at 120: ${wide.length} rows, panels side by side ${sameRow(wide)}`);
+  const stacked = at(80);
+  if (sameRow(stacked) || !stacked.some((line) => line.includes("TOOLS BY TIME")) || !stacked.some((line) => line.includes("CONTEXT · LAST 20 TURNS"))) failures.push("dashboard at 80: panels not stacked");
+  const line = at(36);
+  if (line.length !== 1 || !line[0].includes("SESSION") || !line[0].includes("HIGH")) failures.push(`dashboard at 36: ${JSON.stringify(line)}`);
+  const bare = at(120, play, { kind: "dashboard", title: "SESSION", kpis: SAMPLE.kpis });
+  if (bare.length !== 4 || bare.some((row) => row.includes("╭") || row.includes("of 1,000"))) failures.push(`a dashboard of title and kpis: ${JSON.stringify(bare)}`);
+  const frames = new Set<string>();
+  for (let t = 0; t < play; t += 50) frames.add(at(120, t).join("\n"));
+  if (frames.size < 10) failures.push(`the dashboard barely moved: ${frames.size} frames`);
+  if (at(120, play).join("\n") !== at(120, play + 60_000).join("\n")) failures.push("the dashboard moves at rest");
+  for (const t of [0, play / 2, play]) {
+    for (let width = 8; width <= 160; width++) {
+      for (const row of drawAnimation(SAMPLE as never, t, width, theme)) if (visibleWidth(row) > width) failures.push(`dashboard at ${width}, ${t} ms: ${visibleWidth(row)} columns`);
+    }
+  }
+  const costs: number[] = [];
+  for (let t = 0; t < play; t += 10) {
+    const begin = performance.now();
+    drawAnimation(SAMPLE as never, t, 160, theme);
+    costs.push(performance.now() - begin);
+  }
+  const p95 = [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
+  console.log(`dashboard frame p95 ${p95.toFixed(2)} ms at 160 columns`);
+  if (p95 >= 2) failures.push(`a dashboard frame costs ${p95.toFixed(2)} ms at p95`);
+  const party = drawAnimation({ ...SAMPLE, celebrate: true } as never, 600, 120, theme).map(plain);
+  if (party.join("\n") === at(120, 600).join("\n")) failures.push("a celebrating dashboard has no confetti");
+  const celebratingPlay = playMs({ ...SAMPLE, celebrate: true } as never);
+  if (at(120, celebratingPlay, { ...SAMPLE, celebrate: true }).join("\n") !== wide.join("\n")) failures.push("a celebrating dashboard rests on another frame");
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);

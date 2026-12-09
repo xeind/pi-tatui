@@ -12,6 +12,7 @@ import { type GitOutcome, classifyGitCommand } from "../git-diagram-format.ts";
 import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
 import { cardPlayMs, drawCard, kpiValue, segmentsState } from "./cards.ts";
+import { dashboardPlayMs, drawDashboard } from "./dashboard.ts";
 import { type AgentState, type ChatAnimationSpec, type GitSpec, STEP_STATUSES, type StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
@@ -75,6 +76,8 @@ export function playMs(spec: ChatAnimationSpec): number {
     case "segments":
     case "card":
       return cardPlayMs(spec);
+    case "dashboard":
+      return dashboardPlayMs(spec);
   }
 }
 
@@ -115,6 +118,8 @@ export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width:
     case "segments":
     case "card":
       return drawCard(spec, elapsedMs, width, theme);
+    case "dashboard":
+      return drawDashboard(spec, elapsedMs, width, theme);
     case "progress": {
       const share = easeOut(t / play);
       const label = truncateToWidth(spec.label, Math.max(4, width - 18), "…");
@@ -299,6 +304,15 @@ export function describeAnimation(spec: ChatAnimationSpec): string {
       }
       case "card":
         return `"${spec.title}", ${spec.rows.length} row${spec.rows.length === 1 ? "" : "s"}${spec.footer ? `, footer "${spec.footer}"` : ""}`;
+      case "dashboard":
+        return [
+          `"${spec.title}"${spec.status ? ` ${spec.status.label}` : ""}`,
+          ...spec.kpis.map(({ label, value }) => `${label} ${kpiValue(value, 1)}`),
+          ...(spec.bar ? [`a bar of ${spec.bar.parts.length} part${spec.bar.parts.length === 1 ? "" : "s"}`] : []),
+          ...(spec.table ? [`a table of ${spec.table.rows.length} row${spec.table.rows.length === 1 ? "" : "s"}`] : []),
+          ...(spec.chart ? [`a chart of ${spec.chart.values.length} values`] : []),
+          ...(spec.events?.length ? [`${spec.events.length} event${spec.events.length === 1 ? "" : "s"}`] : []),
+        ].join(", ");
     }
   })();
   const color = "color" in spec ? spec.color : undefined;
