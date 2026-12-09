@@ -107,6 +107,41 @@ clock += 200;
 if (newest.render(80).length <= 1) failures.push("/replay did not play the newest animation");
 if (older.render(80).length !== 1) failures.push("/replay played an older animation");
 
+// pi builds a new view whenever a row is invalidated: a tool row's context.invalidate calls renderResult
+// again with the same context.state, and an entry is rebuilt on Ctrl+O or a theme change. A click and
+// /replay must survive that.
+const toolRow = (landedAt: number) => {
+  const context = { state: {}, invalidate: () => (view = build()) };
+  const build = () => tool!.renderResult({ content: [], details: { spec: TALL, landedAt } }, { expanded: false, isPartial: false }, theme, context);
+  let view = build();
+  return { render: (width: number) => view.render(width), mouse: (event: object) => view.handleMouse?.(event) };
+};
+if (tool) {
+  const row = toolRow(clock - 3_600_000);
+  row.render(80);
+  row.mouse(click);
+  if (row.render(80).length <= 3) failures.push("a click on a folded tool row did not unfold it once pi rebuilt the row");
+  const replayedRow = toolRow(clock - 1_000);
+  clock += play + FOLD_AFTER_MS;
+  if (replayedRow.render(80).length !== 1) failures.push("the newest tool row did not fold");
+  await replay?.handler("", { hasUI: true, ui });
+  const rowFrames = new Set<string>();
+  const at = clock;
+  for (let ms = 0; ms < play; ms += 40) {
+    clock = at + ms;
+    tick();
+    rowFrames.add(replayedRow.render(80).join("\n"));
+  }
+  if (rowFrames.size < 3) failures.push(`/replay did not play a folded tool row once pi rebuilt it: ${rowFrames.size} frames`);
+}
+{
+  const entry = { customType: CHAT_ANIMATION_ENTRY, timestamp: new Date(clock - 3_600_000).toISOString(), data: { spec: TALL }, id: "rebuilt" };
+  const first = renderer(entry, { expanded: false }, theme);
+  first.render(80);
+  first.handleMouse?.(click);
+  if (renderer(entry, { expanded: false }, theme).render(80).length <= 3) failures.push("a click on a folded entry did not survive pi rebuilding it");
+}
+
 // Tool rows take the same options.
 if (tool) {
   const result = { content: [], details: { spec: TALL, landedAt: clock - 3_600_000 } };

@@ -30,22 +30,33 @@ export function chatAnimation(pi: ExtensionAPI, spec: unknown): { ok: true } | {
  * A component that draws `spec` landed at `landedAt`: it plays, asking `redraw` for each frame on the
  * shared frame clock, then holds its final frame. Its frame owner sits in `playing` while it plays.
  */
-export function animationView(spec: unknown, landedAt: number, theme: Theme, redraw: () => void, playing: Set<object>, expanded = false): Component {
+export function animationView(
+  spec: unknown,
+  landedAt: number,
+  theme: Theme,
+  redraw: () => void,
+  playing: Set<object>,
+  expanded = false,
+  playback: Playback = {},
+): Component {
   const owner = {};
-  let start = landedAt;
-  /** Unfolded by a click; a replay folds it again after its hold. */
-  let open = false;
+  let plays = playback.plays;
   let folded = false;
   let foldTimer: ReturnType<typeof setTimeout> | undefined;
   let drawn: string[] | undefined;
   let still: { width: number; lines: string[] } | undefined;
   const view = {
-    landedAt,
     render(width: number): string[] {
       try {
         const checked = validateSpec(spec);
         if ("errors" in checked) return [truncateToWidth(theme.fg("dim", ` animation not shown: ${checked.errors[0]}`), width, "…")];
         const play = playMs(checked.spec);
+        const start = playback.start ?? landedAt;
+        // Replayed (perhaps through a view pi has since replaced): play again even if scrolled away.
+        if (playback.plays !== plays) {
+          plays = playback.plays;
+          drawn = undefined;
+        }
         const elapsed = playedFor(start, play, drawn);
         if (elapsed < play) {
           playFrames(owner, start, play, redraw, playing);
@@ -54,7 +65,7 @@ export function animationView(spec: unknown, landedAt: number, theme: Theme, red
         if (still?.width !== width) still = { width, lines: drawAnimation(checked.spec, play, width, theme) };
         // Above the window in regular mode, history holds still: folded or not, it stays as it was.
         if (drawn === undefined || !scrolledAway(probeLine(drawn))) {
-          const tall = !expanded && !open && still.lines.length > FOLD_ROWS;
+          const tall = !expanded && !playback.open && still.lines.length > FOLD_ROWS;
           const holdLeft = start + play + FOLD_AFTER_MS - Date.now();
           folded = tall && holdLeft <= 0;
           if (tall && holdLeft > 0 && !foldTimer) {
@@ -74,36 +85,44 @@ export function animationView(spec: unknown, landedAt: number, theme: Theme, red
     invalidate() {
       still = undefined;
     },
-    replay() {
-      start = Date.now();
-      open = false;
-      drawn = undefined;
-      redraw();
-    },
     /** Fullscreen: a left click unfolds a folded line, and plays a full animation again. */
     handleMouse(event: TuiMouseEvent) {
       if (event.type !== "click" || event.button !== "left") return undefined;
       if (folded) {
-        open = true;
+        playback.open = true;
         redraw();
-      } else view.replay();
+      } else replay(playback, redraw);
       return { handled: true };
     },
   };
-  return track(view);
+  track(landedAt, playback, redraw);
+  return view;
+}
+
+/**
+ * What a click or /replay changed for one row. pi builds a new view each time it invalidates a row (a
+ * tool row on every redraw, an entry on Ctrl+O), so this lives with the row, not the view: a tool row's
+ * context.state, or the entry's slot in registerChatAnimations.
+ */
+export type Playback = { start?: number; open?: boolean; plays?: number };
+
+/** Play a row again from now; a click had unfolded it, so it folds again after its hold. */
+function replay(playback: Playback, redraw: () => void): void {
+  playback.start = Date.now();
+  playback.open = false;
+  playback.plays = (playback.plays ?? 0) + 1;
+  redraw();
 }
 
 /** A tall animation (over FOLD_ROWS rows at rest) folds to one summary line this long after it plays. */
 export const FOLD_AFTER_MS = 4_000;
 const FOLD_ROWS = 3;
 
-type Replayable = Component & { landedAt: number; replay(): void };
-/** The newest animation view, for /replay. A view pi rebuilds replaces the one before it. */
-let newest: Replayable | undefined;
+/** The newest animation's row, for /replay. */
+let newest: { landedAt: number; playback: Playback; redraw: () => void } | undefined;
 
-function track<T extends Replayable>(view: T): T {
-  if (!newest || view.landedAt >= newest.landedAt) newest = view;
-  return view;
+function track(landedAt: number, playback: Playback, redraw: () => void): void {
+  if (!newest || landedAt >= newest.landedAt) newest = { landedAt, playback, redraw };
 }
 
 /**
@@ -128,25 +147,25 @@ function playFrames(owner: object, landedAt: number, play: number, redraw: () =>
 }
 
 /** A /confetti ribbon landed at `landedAt`: it plays, then holds its caption row. */
-function confettiView(seed: unknown, landedAt: number, theme: Theme, redraw: () => void, playing: Set<object>): Component {
+function confettiView(seed: unknown, landedAt: number, theme: Theme, redraw: () => void, playing: Set<object>, playback: Playback): Component {
   const owner = {};
   const fixed = typeof seed === "number" && Number.isFinite(seed) ? seed : 0;
-  let start = landedAt;
+  let plays = playback.plays;
   let drawn: string[] | undefined;
-  const view = {
-    landedAt,
-    replay() {
-      start = Date.now();
-      drawn = undefined;
-      redraw();
-    },
+  track(landedAt, playback, redraw);
+  return {
     handleMouse(event: TuiMouseEvent) {
       if (event.type !== "click" || event.button !== "left") return undefined;
-      view.replay();
+      replay(playback, redraw);
       return { handled: true };
     },
     render(width: number): string[] {
       try {
+        const start = playback.start ?? landedAt;
+        if (playback.plays !== plays) {
+          plays = playback.plays;
+          drawn = undefined;
+        }
         const elapsed = playedFor(start, CONFETTI_MS, drawn);
         if (elapsed < CONFETTI_MS) playFrames(owner, start, CONFETTI_MS, redraw, playing);
         return (drawn = drawConfetti(fixed, elapsed, width, theme));
@@ -156,19 +175,26 @@ function confettiView(seed: unknown, landedAt: number, theme: Theme, redraw: () 
     },
     invalidate() {},
   };
-  return track(view);
 }
 
 /** Draw chat animation entries and add /confetti and /replay. pi-tatui calls this once. */
 export function registerChatAnimations(pi: ExtensionAPI): void {
   let requestRender: (() => void) | undefined;
   const playing = new Set<object>();
+  /** Each entry's Playback, by entry id, so it outlives the views pi rebuilds. */
+  const playbacks = new Map<string, Playback>();
+  const playbackOf = (id: string | undefined): Playback => {
+    if (id === undefined) return {};
+    let playback = playbacks.get(id);
+    if (!playback) playbacks.set(id, (playback = {}));
+    return playback;
+  };
 
   pi.registerEntryRenderer<{ spec?: unknown }>(CHAT_ANIMATION_ENTRY, (entry, options, theme) =>
-    animationView(entry.data?.spec, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, options.expanded),
+    animationView(entry.data?.spec, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, options.expanded, playbackOf(entry.id)),
   );
   pi.registerEntryRenderer<{ seed?: unknown }>(CONFETTI_ENTRY, (entry, _options, theme) =>
-    confettiView(entry.data?.seed, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing),
+    confettiView(entry.data?.seed, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, playbackOf(entry.id)),
   );
   pi.registerCommand("confetti", {
     description: "Throw confetti in the chat",
@@ -179,7 +205,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
   pi.registerCommand("replay", {
     description: "Play the newest chat animation again",
     handler: async (_args, ctx) => {
-      if (newest) newest.replay();
+      if (newest) replay(newest.playback, newest.redraw);
       else ctx.ui.notify("No animation to replay", "info");
     },
   });
@@ -196,5 +222,6 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     playing.clear();
     requestRender = undefined;
     newest = undefined;
+    playbacks.clear();
   });
 }
