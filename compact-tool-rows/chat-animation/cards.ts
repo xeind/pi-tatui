@@ -62,7 +62,7 @@ export function segmentsState(spec: SegmentsSpec): { total: number; scale: numbe
  * `text` cut to `columns`, ending in `ellipsis` when cut. Plain text, for Stage.put: pi-tui's
  * truncateToWidth adds style resets, which a stage would print as text.
  */
-function cut(text: string, columns: number, ellipsis: string): string {
+export function cut(text: string, columns: number, ellipsis: string): string {
   if (columns <= 0) return "";
   if (visibleWidth(text) <= columns) return text;
   const room = columns - visibleWidth(ellipsis);

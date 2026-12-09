@@ -35,6 +35,20 @@ export {
   fxLayer,
   pixelLayer,
 } from "./compact-tool-rows/chat-animation/particles.ts";
+/** Dashboard primitives: panels with titled rules, a ranked table, a shaded area chart, a full-width bar. */
+export {
+  type BarData,
+  type Box,
+  type ChartData,
+  type TableData,
+  type TableRow,
+  areaChart,
+  brailleSpark,
+  fullBar,
+  panelFrame,
+  splitGrid,
+  tableSpark,
+} from "./compact-tool-rows/chat-animation/dashboard.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** Styled glyphs to one row in pi's colour mode, its styles reset at the end. */
