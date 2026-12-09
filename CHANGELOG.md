@@ -30,3 +30,13 @@ The first release. Tested on pi 1.8.0.
 - Settings live in `~/.pi/agent/pi-tatui.json`, and each command's usual duration in
   `pi-tatui-durations.json`. While those files do not exist, the older names
   `compact-tool-rows.json` and `compact-tool-rows-durations.json` are read instead.
+- The model can draw a short animation in the chat with the `show_animation` tool, at most 2 a
+  turn: progress, flow, wave, steps, git, meter, sparkline, tests, diff, agents, and the cards
+  kpi, segments and card. Each plays for up to 3 seconds, then holds still; a reopened session
+  draws it at rest. `"chatAnimations": false` in `pi-tatui.json` removes the tool.
+- An animation over 3 rows folds to one summary line 4 s after it plays; Ctrl+O shows it in
+  full. `/replay` plays the newest one again, and in fullscreen a click unfolds or replays one.
+- `/confetti` throws braille confetti in the chat. A card takes `celebrate: true` for the same,
+  which the model may set only when the user asks to celebrate or a goal they set is met.
+- Other extensions can draw with `pi-tatui/draw`: chat animations, see-through layers, a
+  timeline, confetti and the shared frame clock. `examples/draw/` has three examples.
