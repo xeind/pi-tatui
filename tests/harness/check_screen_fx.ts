@@ -48,6 +48,15 @@ const FLAKE = new RegExp(`[⠀-⣿${PIXEL_GLYPHS.join("")}]`);
     const got = plain(stampRow("ab漢字cd", [{ x, width: 1, text: "*" }], 40));
     if (got !== want) failures.push(`stampRow over a wide glyph at ${x}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   }
+  // A combining mark takes no column, whole in one grapheme or cut off from its letter by a style code.
+  for (const [line, x, want] of [
+    ["aébc", 2, "aé*c"],
+    ["ae\x1b[1ḿbc", 2, "aé*c"],
+    ["ae\x1b[1ḿbc", 1, "a*bc"],
+  ] as const) {
+    const got = stampRow(line, [{ x, width: 1, text: "*" }], 40);
+    if (plain(got) !== want || visibleWidth(got) !== 4) failures.push(`stampRow with a combining mark, run at ${x}: ${JSON.stringify(plain(got))} (${visibleWidth(got)} columns), want ${JSON.stringify(want)}`);
+  }
   // A link open across a run is closed for the run and opened again after it.
   const linked = stampRow("\x1b]8;;https://a.example\x07link text\x1b]8;;\x07", [{ x: 2, width: 1, text: "*" }], 40);
   const afterRun = linked.slice(linked.indexOf("*"));
@@ -143,6 +152,14 @@ const reset = (lines: string[]) => original.call({}, [...lines]);
   if (clockFrames().size) failures.push(`the frame clock still runs after the confetti: ${clockFrames().size}`);
   if (JSON.stringify(base.applyLineResets.call(screen(80, 20), [...lines])) !== JSON.stringify(want)) failures.push("confetti is left on the screen after 2500 ms");
   if (pi.redraws() !== before) failures.push("redraws go on after the confetti");
+
+  // /confetti twice in a row: the second run replaces the first on the frame clock.
+  await pi.confetti();
+  await pi.confetti();
+  if (clockFrames().size !== 1) failures.push(`two quick /confetti runs hold ${clockFrames().size} frame-clock owners`);
+  clock += CONFETTI_MS + 400;
+  tick();
+  tick();
 
   // A wrapper that throws: pi's own result, one notice, and /confetti falls back to the entry.
   await pi.confetti();

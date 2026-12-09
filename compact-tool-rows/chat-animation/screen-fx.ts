@@ -83,8 +83,17 @@ export function stampRow(line: string, runs: readonly Run[], width: number): str
         i = line.length;
         break;
       }
+      // A zero-width grapheme (a combining mark a style code cut off from its letter) takes no column:
+      // it stays with the glyph before it, or goes when a run covers that glyph.
+      if (span === 0) {
+        if (column > coveredTo) {
+          restore();
+          out += segment;
+        }
+        continue;
+      }
       const start = column;
-      const end = column + Math.max(1, span);
+      const end = column + span;
       let drawn = false;
       while (next < runs.length && runs[next].x < end && fits(runs[next])) {
         const run = runs[next++];
@@ -151,6 +160,8 @@ export function installScreenFx(): Patched<ApplyLineResets> | undefined {
  */
 export function playScreenConfetti(seed: number, theme: Theme, requestRender: () => void): boolean {
   if (patchStates().get("screen fx")?.state !== "held") return false;
+  // A second /confetti before the first ends: the new burst replaces the old one on the frame clock.
+  if (playing) stopFrames(playing);
   const run = { seed, start: Date.now(), theme };
   playing = run;
   runFrames(run, (now) => {
