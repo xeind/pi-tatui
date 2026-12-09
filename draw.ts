@@ -23,8 +23,18 @@ export { describeAnimation, drawAnimation, playMs } from "./compact-tool-rows/ch
 export { type Ink, Layer, Stage } from "./compact-tool-rows/chat-animation/stage.ts";
 /** Named clips from 0 to 1, in sequence, in parallel or staggered; every clip is exactly 1 at the end. */
 export { type Progress, type Timeline, clip, easeOut, parallel, sequence, spring, springTo, stagger } from "./compact-tool-rows/chat-animation/timeline.ts";
-/** Seeded braille confetti on a Stage layer; none from CONFETTI_MS on. */
-export { CONFETTI_MS, type Dot, confettiDots, drawConfetti, fxLayer } from "./compact-tool-rows/chat-animation/particles.ts";
+/** Seeded confetti on Stage layers (braille flakes and block chunks); none from CONFETTI_MS on. */
+export {
+  CONFETTI_MS,
+  type Dot,
+  type Pixel,
+  confettiDots,
+  confettiLayers,
+  confettiPixels,
+  drawConfetti,
+  fxLayer,
+  pixelLayer,
+} from "./compact-tool-rows/chat-animation/particles.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** Styled glyphs to one row in pi's colour mode, its styles reset at the end. */

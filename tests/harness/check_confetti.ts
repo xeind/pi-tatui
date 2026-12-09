@@ -5,7 +5,10 @@
 //   - /confetti appends one confetti entry with a seed, and confetti is not a kind the model may ask for;
 //   - the same seed draws byte-identical frames, with tui's braille canvas and with the hand-packed
 //     fallback;
-//   - every row fits its width, 8 to 160 columns, at most 4 rows, and from 2500 ms on the entry holds
+//   - the burst: corner cannons fire inward and up, a radial burst goes every way, drag slows the
+//     cannons, braille flakes take at least 5 pixel shapes, each lives 1.8 to 2.45 s, and a quadrant
+//     and half-block layer is seeded, bounded, bold when flat and dimmed when edge-on or fading;
+//   - every row fits its width, 8 to 160 columns, at most CONFETTI_ROWS (6) rows, and from 2500 ms on the entry holds
 //     one still caption row;
 //   - the shared frame clock stops once it has played;
 //   - one frame at 160 columns costs under 8 ms at p95.
@@ -14,7 +17,7 @@ import { performance } from "node:perf_hooks";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import { CONFETTI_ENTRY, registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
-import { CONFETTI_MS, confettiDots } from "../../compact-tool-rows/chat-animation/particles.ts";
+import { CONFETTI_MS, CONFETTI_ROWS, PIXEL_GLYPHS, confettiDots, confettiParticles, confettiPixels, particleAt } from "../../compact-tool-rows/chat-animation/particles.ts";
 import { KINDS } from "../../compact-tool-rows/chat-animation/spec.ts";
 import { drawAnimation } from "../../compact-tool-rows/chat-animation/draw.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
@@ -58,6 +61,48 @@ for (let columns = 8; columns <= 160; columns++) {
       if (x < 0 || x >= 2 * columns || y < 0 || y >= 16 || !Number.isInteger(x) || !Number.isInteger(y)) failures.push(`confettiDots: dot (${x}, ${y}) off a ${columns}x4 stage`);
     }
   }
+}
+
+// The burst.
+if (CONFETTI_ROWS !== 6) failures.push(`CONFETTI_ROWS is ${CONFETTI_ROWS}, not 6`);
+{
+  const particles = confettiParticles(11, 160, 6);
+  const from = (origin: string) => particles.filter((p) => p.origin === origin);
+  if (!from("left").length || !from("right").length || !from("radial").length) failures.push(`origins: ${["left", "right", "radial"].map((o) => `${o} ${from(o).length}`).join(", ")}`);
+  if (from("left").some((p) => !(p.vx > 0 && p.vy < 0))) failures.push("a left cannon flake does not fire right and up");
+  if (from("right").some((p) => !(p.vx < 0 && p.vy < 0))) failures.push("a right cannon flake does not fire left and up");
+  const quadrants = new Set(from("radial").map((p) => `${Math.sign(p.vx)}${Math.sign(p.vy)}`));
+  if (quadrants.size < 4) failures.push(`the radial burst goes only ${[...quadrants].join(" ")}`);
+  // Drag: a cannon flake covers more ground in its first 100 ms of flight than at 1 s.
+  const slowed = [...from("left"), ...from("right")].filter((p) => {
+    const at = (ms: number) => particleAt(p, p.delay + ms, true)!;
+    return Math.abs(at(100).x - at(0).x) > Math.abs(at(1_100).x - at(1_000).x);
+  });
+  if (slowed.length < 0.9 * (from("left").length + from("right").length)) failures.push(`drag slowed only ${slowed.length} cannon flakes`);
+  const shapes = new Set(particles.filter((p) => !p.chunk).map((p) => p.shape));
+  if (shapes.size < 5) failures.push(`braille flakes take only ${shapes.size} shapes`);
+  for (const p of particles) {
+    if (p.life < 1_800 || p.life > 2_450 || p.delay + p.life > CONFETTI_MS) failures.push(`a flake lives ${p.life} ms from ${p.delay} ms`);
+    if (particleAt(p, p.delay + p.life + 1)) failures.push("a flake shows after its life");
+  }
+  if (!particles.some((p) => p.chunk)) failures.push("no flake is a quadrant or half-block chunk");
+}
+{
+  const same = JSON.stringify(confettiPixels(5, 700, 80, 6)) === JSON.stringify(confettiPixels(5, 700, 80, 6));
+  if (!same) failures.push("confettiPixels: the same seed gave other pixels");
+  let bold = 0;
+  let dim = 0;
+  for (let t = 0; t < CONFETTI_MS; t += 50) {
+    for (const pixel of confettiPixels(5, t, 80, 6)) {
+      if (!PIXEL_GLYPHS.includes(pixel.glyph)) failures.push(`confettiPixels: glyph ${pixel.glyph}`);
+      if (pixel.x < 0 || pixel.x >= 80 || pixel.y < 0 || pixel.y >= 6) failures.push(`confettiPixels: (${pixel.x}, ${pixel.y}) off an 80x6 stage`);
+      if (pixel.bold) bold++;
+      if (pixel.dim) dim++;
+    }
+  }
+  if (!confettiPixels(5, 400, 80, 6).length) failures.push("confettiPixels: none at 400 ms");
+  if (!bold || !dim) failures.push(`confettiPixels: ${bold} bold, ${dim} dimmed`);
+  if (confettiPixels(5, CONFETTI_MS, 80, 6).length) failures.push("confettiPixels: pixels at 2500 ms");
 }
 
 // celebrate: true on a card: confetti over it while it lands, none once it rests; none without it.
@@ -111,7 +156,7 @@ if (renderer) {
     for (let ms = 0; ms < CONFETTI_MS + 400; ms += 150) {
       clock = landed + ms;
       const lines = view.render(width);
-      if (lines.length > 4) failures.push(`width ${width}, ${ms} ms: ${lines.length} rows`);
+      if (lines.length > CONFETTI_ROWS) failures.push(`width ${width}, ${ms} ms: ${lines.length} rows`);
       for (const line of lines) if (visibleWidth(line) > width) failures.push(`width ${width}, ${ms} ms: ${visibleWidth(line)} columns`);
       if (ms >= CONFETTI_MS && (lines.length !== 1 || /[⠀-⣿]/.test(plain(lines[0])))) failures.push(`width ${width}, ${ms} ms: not one still row: ${JSON.stringify(lines.map(plain))}`);
     }
@@ -156,5 +201,5 @@ if (renderer) {
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · confetti: seeded, on /confetti only, same frames with or without tui; widths 8-160, at most 4 rows, still after ${CONFETTI_MS} ms; the clock stops`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · confetti: seeded, on /confetti only, cannons and a radial burst with drag, 5+ shapes and a block layer; same frames with or without tui; widths 8-160, at most 6 rows, still after ${CONFETTI_MS} ms; the clock stops`);
 process.exit(failures.length ? 1 : 0);

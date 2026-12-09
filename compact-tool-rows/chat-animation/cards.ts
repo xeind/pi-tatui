@@ -4,7 +4,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
-import { CONFETTI_MS, confettiDots, fxLayer } from "./particles.ts";
+import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import type { CardSpec, ColorToken, KpiSpec, SegmentsSpec } from "./spec.ts";
 import { type Ink, Stage } from "./stage.ts";
 import { type Timeline, clip, sequence, stagger } from "./timeline.ts";
@@ -201,6 +201,6 @@ export function drawCard(spec: CardKindSpec, elapsedMs: number, width: number, t
       break;
     }
   }
-  if (spec.celebrate && elapsedMs < CONFETTI_MS) fxLayer(stage, confettiDots(seedOf(spec), elapsedMs, width, stage.rows), theme);
+  if (spec.celebrate && elapsedMs < CONFETTI_MS) confettiLayers(stage, seedOf(spec), elapsedMs, theme);
   return stage.lines(theme.getColorMode());
 }

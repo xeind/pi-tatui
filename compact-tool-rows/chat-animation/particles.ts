@@ -1,17 +1,80 @@
-// Confetti for chat animations: seeded particles drawn as braille dots on a Stage layer, so the layers
-// below show through. Each cell holds 2 x 4 dots. A particle launches from below the stage, rises,
-// then drifts down slower, as paper does. Run only on request (/confetti); never automatic.
+// Confetti for chat animations: seeded flakes drawn on Stage layers, so the layers below show through.
+// Two cannons in the bottom corners fire across the stage and a radial burst scatters every way; each
+// flake brakes under air drag, curls sideways, then sinks. Most flakes are braille pixel shapes (2 x 4
+// dots a cell) that tumble; the rest are quadrant and half-block chunks that catch the light when flat.
+// Positions are worked out in a stage of 1 x 1, so the burst fills a 6-row ribbon and a full screen
+// alike. Pure and seeded (mulberry32): the same seed draws the same frames. Never automatic.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Color } from "@earendil-works/pi-tui";
 import { brailleGlyphs } from "../braille-dots.ts";
+import { blend } from "../drawing.ts";
 import { type Layer, Stage } from "./stage.ts";
 
-/** From this time on there are no dots: the final frame is the drawing under them. */
+/** From this time on there are no flakes: the final frame is the drawing under them. */
 export const CONFETTI_MS = 2_500;
-export const CONFETTI_ROWS = 4;
+export const CONFETTI_ROWS = 6;
 const TOKENS = ["accent", "mdLink", "success", "warning", "error"] as const;
-/** A lit dot: column x of 2 per cell, row y of 4 per cell, and the theme colour of its particle. */
-export type Dot = { x: number; y: number; token: (typeof TOKENS)[number] };
+type Token = (typeof TOKENS)[number];
+/** A lit braille dot: column x of 2 per cell, row y of 4 per cell, and its flake's theme colour. */
+export type Dot = { x: number; y: number; token: Token };
+/** A chunk flake: one cell, its quadrant or half-block glyph, bold when flat, dimmed edge-on or fading. */
+export type Pixel = { x: number; y: number; glyph: string; token: Token; bold: boolean; dim: boolean };
+
+/** Braille pixel shapes, as dot offsets: a speck, bars, a diagonal pair, an L and a 2 x 2 block. */
+const SHAPES: Record<string, [number, number][]> = {
+  speck: [[0, 0]],
+  across: [
+    [0, 0],
+    [1, 0],
+  ],
+  down: [
+    [0, 0],
+    [0, 1],
+  ],
+  diagonal: [
+    [0, 0],
+    [1, 1],
+  ],
+  ell: [
+    [0, 0],
+    [0, 1],
+    [1, 1],
+  ],
+  block: [
+    [0, 0],
+    [1, 0],
+    [0, 1],
+    [1, 1],
+  ],
+};
+const SHAPE_NAMES = Object.keys(SHAPES);
+/** Chunk glyphs facing the viewer (a flat flake) and seen edge-on. */
+const FLAT_GLYPHS = ["▀", "▄", "▌", "▐", "▪", "▛", "▜", "▙", "▟"];
+const EDGE_GLYPHS = ["▘", "▝", "▖", "▗", "▚", "▞"];
+export const PIXEL_GLYPHS = [...FLAT_GLYPHS, ...EDGE_GLYPHS];
+
+/**
+ * One flake's launch, in a stage of 1 x 1 with y down. vx and vy in stage widths and heights a
+ * second, drag k a second, delay and life in ms.
+ */
+export type Particle = {
+  origin: "left" | "right" | "radial";
+  x0: number;
+  y0: number;
+  vx: number;
+  vy: number;
+  drag: number;
+  gravity: number;
+  swirl: number;
+  spin: number;
+  phase: number;
+  delay: number;
+  life: number;
+  token: Token;
+  /** A quadrant or half-block chunk instead of a braille shape. */
+  chunk: boolean;
+  shape: string;
+};
 
 /** A seeded PRNG (mulberry32): the same seed gives the same numbers in [0, 1). */
 function random(seed: number): () => number {
@@ -25,39 +88,94 @@ function random(seed: number): () => number {
   };
 }
 
-/** The dots lit `t` ms after launch on a stage of `columns` x `rows` cells. None from CONFETTI_MS on. */
+/** The flakes `seed` launches on a stage of `columns` x `rows` cells: a third from each corner, the rest radial. */
+export function confettiParticles(seed: number, columns: number, rows: number): Particle[] {
+  const next = random(seed);
+  const between = (low: number, high: number) => low + next() * (high - low);
+  const count = Math.min(120, Math.max(8, Math.round(columns * rows * 0.15)));
+  return Array.from({ length: count }, (_, i): Particle => {
+    // Draw every number for every flake, in one order, so a flake never depends on the time asked.
+    const origin = i % 3 === 0 ? "left" : i % 3 === 1 ? "right" : "radial";
+    const drag = between(1.6, 2.4);
+    const angle = between(0, 2 * Math.PI);
+    const reach = between(0.5, 1);
+    const rise = between(0.6, 1.25);
+    const spread = between(0.15, 0.45);
+    const delay = Math.round(between(0, origin === "radial" ? 100 : 150));
+    const life = Math.min(Math.round(between(1_800, 2_450)), CONFETTI_MS - 1 - delay);
+    const shared = {
+      drag,
+      gravity: between(0.5, 0.9),
+      swirl: between(0.01, 0.04),
+      spin: between(5, 9),
+      phase: between(0, 2 * Math.PI),
+      delay,
+      life,
+      token: TOKENS[Math.floor(next() * TOKENS.length)],
+      chunk: next() < 0.3,
+      shape: SHAPE_NAMES[Math.floor(next() * SHAPE_NAMES.length)],
+    };
+    if (origin === "radial") return { origin, x0: 0.5, y0: 0.55, vx: Math.cos(angle) * spread * drag, vy: Math.sin(angle) * spread * drag, ...shared };
+    // A cannon: across `reach` of the width and up `rise` of the height, before drag stops it.
+    return { origin, x0: origin === "left" ? 0 : 1, y0: 1, vx: (origin === "left" ? 1 : -1) * reach * drag, vy: -rise * drag, ...shared };
+  });
+}
+
+/**
+ * Where `p` is `t` ms after launch, in the 1 x 1 stage: undefined before its delay, after its life,
+ * and (unless `unbounded`) off the stage. Drag brakes the launch speed exponentially; gravity pulls
+ * toward a terminal speed of gravity / drag; a swirl curls it sideways as it slows.
+ */
+export function particleAt(p: Particle, t: number, unbounded = false): { x: number; y: number; s: number } | undefined {
+  const s = (t - p.delay) / 1000;
+  if (s < 0 || t - p.delay >= p.life) return undefined;
+  const braked = (1 - Math.exp(-p.drag * s)) / p.drag;
+  const curl = p.swirl * (1 - Math.exp(-p.drag * s));
+  const x = p.x0 + p.vx * braked + curl * Math.sin(p.spin * s + p.phase);
+  const y = p.y0 + p.vy * braked + (p.gravity / p.drag) * (s - braked) + curl * 0.5 * Math.cos(p.spin * s + p.phase);
+  if (!unbounded && !(x >= 0 && x < 1 && y >= 0 && y < 1)) return undefined;
+  return { x, y, s };
+}
+
+/** The braille dots lit `t` ms after launch on a stage of `columns` x `rows` cells. None from CONFETTI_MS on. */
 export function confettiDots(seed: number, t: number, columns: number, rows: number): Dot[] {
   if (!(t >= 0 && t < CONFETTI_MS)) return [];
   const width = 2 * columns;
   const height = 4 * rows;
-  const next = random(seed);
-  const count = Math.min(96, Math.max(6, Math.round(columns * rows * 0.15)));
   const dots: Dot[] = [];
-  for (let i = 0; i < count; i++) {
-    // Draw every number for every particle, in one order, so each particle is the same at any t.
-    const x0 = next() * width;
-    const drift = (next() - 0.5) * 12;
-    const rise = 0.35 + next() * 0.3;
-    const peak = height * (0.55 + next() * 0.45);
-    const delay = next() * 0.5;
-    const phase = next() * 2 * Math.PI;
-    const token = TOKENS[Math.floor(next() * TOKENS.length)];
-    const s = t / 1000 - delay;
-    if (s < 0) continue;
-    // Up under gravity g to `peak` in `rise` seconds, then down at a third of g, fluttering.
-    const g = (2 * peak) / rise ** 2;
-    const falling = s - rise;
-    const y = falling < 0 ? height - g * rise * s + (g * s * s) / 2 : height - peak + (g / 3) * falling * falling * 0.5;
-    const x = x0 + drift * s + (falling > 0 ? Math.sin(falling * 9 + phase) * 1.5 : 0);
-    // A flake of two dots that tumbles: flat, then upright, 8 times a second.
-    const upright = Math.floor(s * 8 + phase) % 2 === 1;
-    for (const [dx, dy] of [[0, 0], upright ? [0, 1] : [1, 0]]) {
-      const px = Math.floor(x) + dx;
-      const py = Math.floor(y) + dy;
-      if (px >= 0 && px < width && py >= 0 && py < height) dots.push({ x: px, y: py, token });
+  for (const p of confettiParticles(seed, columns, rows)) {
+    if (p.chunk) continue;
+    const at = particleAt(p, t);
+    if (!at) continue;
+    // The shape tumbles: a quarter turn at a time, `spin` times a second.
+    const turns = Math.floor(at.s * p.spin + p.phase) % 4;
+    for (let [dx, dy] of SHAPES[p.shape]) {
+      for (let turn = 0; turn < turns; turn++) [dx, dy] = [-dy, dx];
+      const x = Math.floor(at.x * width) + dx;
+      const y = Math.floor(at.y * height) + dy;
+      if (x >= 0 && x < width && y >= 0 && y < height) dots.push({ x, y, token: p.token });
     }
   }
   return dots;
+}
+
+/** The chunk flakes `t` ms after launch, one cell each. None from CONFETTI_MS on. */
+export function confettiPixels(seed: number, t: number, columns: number, rows: number): Pixel[] {
+  if (!(t >= 0 && t < CONFETTI_MS)) return [];
+  const pixels: Pixel[] = [];
+  confettiParticles(seed, columns, rows).forEach((p, i) => {
+    if (!p.chunk) return;
+    const at = particleAt(p, t);
+    if (!at) return;
+    // The flake wobbles: flat-on while |cos| is high, edge-on near 0.
+    const face = Math.cos(at.s * p.spin + p.phase);
+    const flat = Math.abs(face) > 0.6;
+    const glyphs = flat ? FLAT_GLYPHS : EDGE_GLYPHS;
+    const glyph = glyphs[(i + Math.floor(at.s * p.spin)) % glyphs.length];
+    const fading = t - p.delay > p.life - 350;
+    pixels.push({ x: Math.floor(at.x * columns), y: Math.floor(at.y * rows), glyph, token: p.token, bold: flat && !fading, dim: Math.abs(face) < 0.3 || fading });
+  });
+  return pixels;
 }
 
 /** A new top layer of `stage` with `dots` packed into braille glyphs; each cell takes its last dot's colour. */
@@ -82,14 +200,31 @@ export function fxLayer(stage: Stage, dots: readonly Dot[], theme: Theme): Layer
   return layer;
 }
 
+/** A new top layer of `stage` with the chunk flakes; a dimmed one is blended halfway to the dim colour. */
+export function pixelLayer(stage: Stage, pixels: readonly Pixel[], theme: Theme): Layer {
+  const layer = stage.layer();
+  const colors = theme.colors as Record<string, Color | undefined>;
+  for (const { x, y, glyph, token, bold, dim } of pixels) {
+    const fg = colors[token] ?? theme.colors.accent;
+    layer.put(x, y, glyph, { fg: dim ? blend(fg, theme.colors.dim, 0.5) : fg, bold });
+  }
+  return layer;
+}
+
+/** Both confetti layers over what `stage` already holds: the chunks, then the braille flakes on top. */
+export function confettiLayers(stage: Stage, seed: number, t: number, theme: Theme): void {
+  pixelLayer(stage, confettiPixels(seed, t, stage.columns, stage.rows), theme);
+  fxLayer(stage, confettiDots(seed, t, stage.columns, stage.rows), theme);
+}
+
 /**
- * The /confetti ribbon `elapsed` ms after it landed: 4 rows of confetti over a dim caption, then from
- * CONFETTI_MS on the caption row alone.
+ * The /confetti ribbon `elapsed` ms after it landed: CONFETTI_ROWS rows of confetti over a dim caption,
+ * then from CONFETTI_MS on the caption row alone.
  */
 export function drawConfetti(seed: number, elapsed: number, width: number, theme: Theme): string[] {
   const stage = new Stage(width, CONFETTI_ROWS);
   stage.layer().put(0, CONFETTI_ROWS - 1, " ✦ confetti", { fg: theme.colors.dim });
-  fxLayer(stage, confettiDots(seed, elapsed, width, CONFETTI_ROWS), theme);
+  confettiLayers(stage, seed, elapsed, theme);
   const lines = stage.lines(theme.getColorMode());
   return elapsed >= CONFETTI_MS ? lines.slice(-1) : lines;
 }
