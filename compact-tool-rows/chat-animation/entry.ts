@@ -8,6 +8,7 @@ import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
+import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
 import { validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_ENTRY = "pi-tatui.chat-animation";
@@ -196,10 +197,14 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
   pi.registerEntryRenderer<{ seed?: unknown }>(CONFETTI_ENTRY, (entry, _options, theme) =>
     confettiView(entry.data?.seed, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, playbackOf(entry.id)),
   );
+  // Over the whole screen when the "screen fx" patch holds, leaving nothing in the transcript; else a chat entry.
+  const screenFx = installScreenFx();
   pi.registerCommand("confetti", {
-    description: "Throw confetti in the chat",
-    handler: async () => {
-      pi.appendEntry(CONFETTI_ENTRY, { seed: Date.now() >>> 0 });
+    description: "Throw confetti over the screen",
+    handler: async (_args, ctx) => {
+      const seed = Date.now() >>> 0;
+      if (requestRender && ctx.hasUI && playScreenConfetti(seed, ctx.ui.theme, requestRender)) return;
+      pi.appendEntry(CONFETTI_ENTRY, { seed });
     },
   });
   pi.registerCommand("replay", {
@@ -223,5 +228,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     requestRender = undefined;
     newest = undefined;
     playbacks.clear();
+    stopScreenConfetti();
+    screenFx?.restore();
   });
 }

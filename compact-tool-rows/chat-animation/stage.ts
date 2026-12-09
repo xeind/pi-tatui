@@ -67,10 +67,29 @@ export class Stage {
 
   /** Every row, the layers flattened: no wider than the stage, nothing after its last glyph. */
   lines(mode: TerminalColorMode): string[] {
-    return Array.from({ length: this.rows }, (_, y) => glyphsToLine(this.row(y), mode));
+    return Array.from({ length: this.rows }, (_, y) => glyphsToLine(this.row(y).map(({ glyph }) => glyph ?? { char: " " }), mode));
   }
 
-  private row(y: number): Glyph[] {
+  /**
+   * Row `y`'s covered stretches: where each run of cells some layer covers starts, how many columns it
+   * spans, and its text. What lies between runs is see-through, for drawing over another screen.
+   */
+  runs(y: number, mode: TerminalColorMode): { x: number; width: number; text: string }[] {
+    const runs: { x: number; width: number; glyphs: Glyph[] }[] = [];
+    for (const { x, glyph } of this.row(y)) {
+      if (!glyph) continue;
+      const last = runs.at(-1);
+      const width = Math.max(1, visibleWidth(glyph.char));
+      if (last && last.x + last.width === x) {
+        last.glyphs.push(glyph);
+        last.width += width;
+      } else runs.push({ x, width, glyphs: [glyph] });
+    }
+    return runs.map(({ x, width, glyphs }) => ({ x, width, text: glyphsToLine(glyphs, mode) }));
+  }
+
+  /** Row `y` up to its last glyph: each glyph with its column, or a see-through column with none. */
+  private row(y: number): { x: number; glyph?: Glyph }[] {
     // The top cell of each column, which layer it came from, and the top background under it.
     const top = Array.from({ length: this.columns }, (_, x) => {
       let found: { cell: Cell; layer: number } | undefined;
@@ -85,18 +104,18 @@ export class Stage {
     });
     let end = top.length;
     while (end > 0 && !top[end - 1]) end--;
-    const glyphs: Glyph[] = [];
+    const glyphs: { x: number; glyph?: Glyph }[] = [];
     for (let x = 0; x < end; x++) {
       const here = top[x];
       if (!here) {
-        glyphs.push({ char: " " });
+        glyphs.push({ x });
         continue;
       }
       const { cell, layer, bg } = here;
       // A wide glyph whose other half lies under a higher layer's cell would show only in part: a space instead.
       const whole = cell.width === 2 ? top[x + 1]?.layer === layer : cell.width === 0 ? top[x - 1]?.layer === layer && top[x - 1]?.cell.width === 2 : true;
       if (cell.width === 0 && whole) continue;
-      glyphs.push({ char: whole ? cell.char : " ", fg: cell.ink.fg, bg, bold: cell.ink.bold });
+      glyphs.push({ x, glyph: { char: whole ? cell.char : " ", fg: cell.ink.fg, bg, bold: cell.ink.bold } });
     }
     return glyphs;
   }

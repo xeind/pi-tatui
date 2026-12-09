@@ -20,7 +20,7 @@ The first release. Tested on pi 1.8.0.
 - Retries, model and thinking-level changes, session branches and context compaction each get
   one line.
 - With pi-durable-subagents installed, its workflows draw as a tree with one row per agent.
-- Eight features patch pi's internals. Each checks its target and hands its work back to pi
+- Nine features patch pi's internals. Each checks its target and hands its work back to pi
   with one notice if pi has changed. `PI_TATUI_SAFE=1`, or `"patches": false` in
   `pi-tatui.json`, switches them all off. `/tatui-status` lists each as held, fell back
   or off, and says whether tui loaded.
@@ -36,7 +36,9 @@ The first release. Tested on pi 1.8.0.
   draws it at rest. `"chatAnimations": false` in `pi-tatui.json` removes the tool.
 - An animation over 3 rows folds to one summary line 4 s after it plays; Ctrl+O shows it in
   full. `/replay` plays the newest one again, and in fullscreen a click unfolds or replays one.
-- `/confetti` throws braille confetti in the chat. A card takes `celebrate: true` for the same,
-  which the model may set only when the user asks to celebrate or a goal they set is met.
+- `/confetti` throws confetti over the whole screen for 2.5 s, from both bottom corners and the
+  middle, with the chat showing through; with the patches off it plays in the chat instead.
+  A card takes `celebrate: true` for confetti over the card, which the model may set only
+  when the user asks to celebrate or a goal they set is met.
 - Other extensions can draw with `pi-tatui/draw`: chat animations, see-through layers, a
   timeline, confetti and the shared frame clock. `examples/draw/` has three examples.

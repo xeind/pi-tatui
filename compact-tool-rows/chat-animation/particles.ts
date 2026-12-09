@@ -139,11 +139,14 @@ export function particleAt(p: Particle, t: number, unbounded = false): { x: numb
 
 /** The braille dots lit `t` ms after launch on a stage of `columns` x `rows` cells. None from CONFETTI_MS on. */
 export function confettiDots(seed: number, t: number, columns: number, rows: number): Dot[] {
-  if (!(t >= 0 && t < CONFETTI_MS)) return [];
+  return t >= 0 && t < CONFETTI_MS ? dotsOf(confettiParticles(seed, columns, rows), t, columns, rows) : [];
+}
+
+function dotsOf(particles: readonly Particle[], t: number, columns: number, rows: number): Dot[] {
   const width = 2 * columns;
   const height = 4 * rows;
   const dots: Dot[] = [];
-  for (const p of confettiParticles(seed, columns, rows)) {
+  for (const p of particles) {
     if (p.chunk) continue;
     const at = particleAt(p, t);
     if (!at) continue;
@@ -161,9 +164,12 @@ export function confettiDots(seed: number, t: number, columns: number, rows: num
 
 /** The chunk flakes `t` ms after launch, one cell each. None from CONFETTI_MS on. */
 export function confettiPixels(seed: number, t: number, columns: number, rows: number): Pixel[] {
-  if (!(t >= 0 && t < CONFETTI_MS)) return [];
+  return t >= 0 && t < CONFETTI_MS ? pixelsOf(confettiParticles(seed, columns, rows), t, columns, rows) : [];
+}
+
+function pixelsOf(particles: readonly Particle[], t: number, columns: number, rows: number): Pixel[] {
   const pixels: Pixel[] = [];
-  confettiParticles(seed, columns, rows).forEach((p, i) => {
+  particles.forEach((p, i) => {
     if (!p.chunk) return;
     const at = particleAt(p, t);
     if (!at) return;
@@ -213,8 +219,10 @@ export function pixelLayer(stage: Stage, pixels: readonly Pixel[], theme: Theme)
 
 /** Both confetti layers over what `stage` already holds: the chunks, then the braille flakes on top. */
 export function confettiLayers(stage: Stage, seed: number, t: number, theme: Theme): void {
-  pixelLayer(stage, confettiPixels(seed, t, stage.columns, stage.rows), theme);
-  fxLayer(stage, confettiDots(seed, t, stage.columns, stage.rows), theme);
+  if (!(t >= 0 && t < CONFETTI_MS)) return;
+  const particles = confettiParticles(seed, stage.columns, stage.rows);
+  pixelLayer(stage, pixelsOf(particles, t, stage.columns, stage.rows), theme);
+  fxLayer(stage, dotsOf(particles, t, stage.columns, stage.rows), theme);
 }
 
 /**

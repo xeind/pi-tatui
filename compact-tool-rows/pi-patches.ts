@@ -1,8 +1,8 @@
 // pi-tatui's patch layer: every change it makes to pi's private internals goes through here, apart
 // from its core, which uses pi's public extension API only. Pi has no hook for how a user message,
 // a queued message, a user's ! run, a reply's hidden thinking or a code block is drawn, nor for
-// fullscreen mouse input or what a copy puts on the clipboard, so those features wrap a method on
-// pi's prototypes.
+// fullscreen mouse input or what a copy puts on the clipboard, nor for drawing see-through over the
+// whole screen (/confetti), so those features wrap a method on pi's prototypes.
 //
 // A pi update can change those internals in ways no check catches, so the whole layer can be turned
 // off while the core keeps working: PI_TATUI_SAFE=1, or "patches": false in pi-tatui.json.
@@ -14,7 +14,7 @@ import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
 
 /** The features that patch pi, one name each, in the order /tatui-status lists them. */
-const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"] as const;
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"] as const;
 export type PatchFeature = (typeof FEATURES)[number];
 
 /** What became of a patch: in place, given back to pi's own method after a problem, or switched off by the user. */

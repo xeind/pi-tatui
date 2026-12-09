@@ -25,6 +25,8 @@ import { loadTui, loadedTui } from "../../tui-bridge/paint-frame.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
+// The in-chat entry is what /confetti draws when the screen fx patch is off; check_screen_fx.ts checks the rest.
+process.env.PI_TATUI_SAFE = "1";
 let clock = 1_000_000_000_000;
 Date.now = () => clock;
 const clockFrames = () => (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames;
@@ -158,7 +160,7 @@ if (renderer) {
       const lines = view.render(width);
       if (lines.length > CONFETTI_ROWS) failures.push(`width ${width}, ${ms} ms: ${lines.length} rows`);
       for (const line of lines) if (visibleWidth(line) > width) failures.push(`width ${width}, ${ms} ms: ${visibleWidth(line)} columns`);
-      if (ms >= CONFETTI_MS && (lines.length !== 1 || /[⠀-⣿]/.test(plain(lines[0])))) failures.push(`width ${width}, ${ms} ms: not one still row: ${JSON.stringify(lines.map(plain))}`);
+      if (ms >= CONFETTI_MS && (lines.length !== 1 || /[⠀-⣿]/.test(plain(lines[0])) || PIXEL_GLYPHS.some((glyph) => plain(lines[0]).includes(glyph)))) failures.push(`width ${width}, ${ms} ms: not one still row: ${JSON.stringify(lines.map(plain))}`);
     }
   }
   clock = landed + 3_600_000;

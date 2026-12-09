@@ -43,6 +43,7 @@ const SLOTS: Slot[] = [
   slot("compaction line", CompactionSummaryMessageComponent.prototype, "render"),
   slot("compaction click", CompactionSummaryMessageComponent.prototype, "handleMouse"),
   slot("user bash rows", BashExecutionComponent.prototype, "render"),
+  slot("screen fx", Object.getPrototypeOf(TuiAltScreen.prototype), "applyLineResets"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {
@@ -142,9 +143,9 @@ else process.env.PI_CODING_AGENT_DIR = home;
 
 result = run();
 const status = await result.status();
-const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy"];
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"];
 for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
-if ((status?.match(/ held$/gm) ?? []).length !== 8) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
+if ((status?.match(/ held$/gm) ?? []).length !== FEATURES.length) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
 if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);
 if (status) report.push(`/tatui-status lists ${FEATURES.length} patches and tui`);
 const missing = SLOTS.map((s) => s.name).filter((name) => !result.patched.includes(name));

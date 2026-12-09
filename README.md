@@ -78,7 +78,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter |
-| `/confetti` | Throw confetti in the chat |
+| `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
 | `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |
 
 ## Drawing kit for extensions
@@ -100,10 +100,10 @@ and an entry drawn by hand on a Stage.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
-Most of pi-tatui uses pi's public extension API. pi has no public hook for eight of the things
+Most of pi-tatui uses pi's public extension API. pi has no public hook for nine of the things
 above, so pi-tatui patches pi's own drawing code for them: the prompt bar, queued messages,
-user `!` rows, the compaction line, the hidden-thinking rows, the fullscreen hover, code panels
-and code copy.
+user `!` rows, the compaction line, the hidden-thinking rows, the fullscreen hover, code panels,
+code copy and the screen fx that draws `/confetti` over the whole screen.
 
 A pi update can change that code. Each patch checks that the parts it needs are still there.
 If a part is missing, or a patch throws, the patch hands its work back to pi's own drawing and
@@ -119,6 +119,7 @@ pi-tatui patches of pi 1.8.0:
   fullscreen hover  held
   code panel        held
   code copy         held
+  screen fx         held
 tui 0.2.0: loaded
 ```
 
@@ -131,7 +132,7 @@ To switch every patch off and keep the rest, start pi with `PI_TATUI_SAFE=1`:
 PI_TATUI_SAFE=1 pi
 ```
 
-Or set `"patches": false` in the settings file below. With the patches off, those eight parts
+Or set `"patches": false` in the settings file below. With the patches off, those nine parts
 look as pi draws them. Tool rows, the working state, plans, git diagrams, subagents and the
 other rare-state lines still draw.
 
