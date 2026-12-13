@@ -2,7 +2,7 @@
 
 ## 0.1.0 - 2026-12-08
 
-The first release. Tested on pi 1.8.0.
+The first release. Tested on pi 1.10.0.
 
 - Tool calls draw as compact rows: a braille wave and a timer while a call runs, then ✓ or ✗
   and its time. In fullscreen mode a click opens a call's input and output; `/tool-calls` does
