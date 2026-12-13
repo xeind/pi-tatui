@@ -92,11 +92,12 @@ chatAnimation(pi, { kind: "kpi", columns: [{ label: "Users", value: 1204 }, { la
 ```
 
 It exports `chatAnimation` and `animationView` (an animation as a transcript entry or as a tool's
-result row), `validateSpec` and the 13 kinds, `Stage` (see-through layers), the timeline (`clip`,
-`sequence`, `parallel`, `stagger`, `springTo`), braille confetti (`confettiDots`, `fxLayer`) and the
-shared frame clock (`runFrames`, `stopFrames`). Three examples live in
-[`examples/draw/`](examples/draw/): a command that appends a card, a tool whose result row animates,
-and an entry drawn by hand on a Stage.
+result row), `validateSpec` and the 14 kinds, `Stage` (see-through layers), the timeline (`clip`,
+`sequence`, `parallel`, `stagger`, `springTo`), confetti (`confettiLayers`, `fxLayer`), the
+dashboard's parts (`panelFrame`, `tableSpark`, `areaChart`, `fullBar`) and the shared frame clock
+(`runFrames`, `stopFrames`). Four examples live in [`examples/draw/`](examples/draw/): a command
+that appends a card, a tool whose result row animates, an entry drawn by hand on a Stage, and a
+session dashboard.
 
 ## When pi updates: patches, safe mode and /tatui-status
 

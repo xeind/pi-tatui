@@ -1,6 +1,6 @@
 // The drawing kit for extension authors (chat-animation-tool-brief.md, Next e): `pi-tatui/draw`.
 //   - it resolves by package name, and exports what the brief and the roadmap name;
-//   - each of the 3 examples in examples/draw/ loads with a fake pi and draws inside its width,
+//   - each of the 4 examples in examples/draw/ loads with a fake pi and draws inside its width,
 //     8 to 160 columns, while it plays and at rest, and holds still at rest.
 // Usage, from this folder: node --import ./register.mjs check_draw_sdk.ts
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -134,6 +134,25 @@ const load = async (file: string) => ((await import(`../../examples/draw/${file}
   }
 }
 
+// 4. A command that appends a session dashboard.
+{
+  const pi = fakePi();
+  (await load("session-dashboard.ts"))(pi);
+  await pi.commands.get("session-dashboard")?.handler("", ctx);
+  const entry = pi.appended[0];
+  const spec = (entry?.data as { spec?: { kind?: string } } | undefined)?.spec;
+  const checked = (draw.validateSpec as (spec: unknown) => object)(spec);
+  if (spec?.kind !== "dashboard" || !("spec" in checked)) failures.push(`session-dashboard: appended ${JSON.stringify(checked)}`);
+  else {
+    const drawAt = draw.drawAnimation as (spec: unknown, t: number, width: number, theme: unknown) => string[];
+    const drawn = drawAt(spec, 60_000, 120, theme);
+    if (drawn.length !== 16) failures.push(`session-dashboard: ${drawn.length} rows at 120 columns, want 16`);
+    const play = (draw.playMs as (spec: unknown) => number)(spec);
+    const landed = clock;
+    sweep("session-dashboard", () => ({ render: (width: number) => drawAt(spec, clock - landed, width, theme) }), landed, [0, play / 2, play]);
+  }
+}
+
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its 3 examples draw inside widths 8-160 and hold still at rest`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its 4 examples draw inside widths 8-160 and hold still at rest`);
 process.exit(failures.length ? 1 : 0);

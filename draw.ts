@@ -12,6 +12,7 @@ export {
   type ChatAnimationSpec,
   COLOR_TOKENS,
   type ColorToken,
+  type DashboardSpec,
   KINDS,
   type KpiSpec,
   type SegmentsSpec,
