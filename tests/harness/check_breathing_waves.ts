@@ -1,5 +1,5 @@
 // Check the breathing waves (agent rails by role, thinking strips by level), ported from `check()` in
-// lab/animation-demos/breathing_waves_samples.py, and check that their frames match the Python ones.
+// tests/reference/breathing_waves_samples.py, and check that their frames match the Python ones.
 //   - no frame where every column lights the same single row;
 //   - every cell holds each glyph >= 0.25 s, sampled every 10 ms over 12 s, at places 0 and 1;
 //   - every pair of roles at 4 cells, and of thinking levels at 10 cells, is >= 0.45 apart.
@@ -106,7 +106,7 @@ matrix("roles at 4 cells", ROLE_WAVES, 4);
 matrix("thinking at 10 cells", THINKING_WAVES, 10);
 
 // 3. The frames match the Python reference at the same t and place.
-const reference = fileURLToPath(new URL("../../../../../lab/animation-demos", import.meta.url));
+const reference = fileURLToPath(new URL("../reference", import.meta.url));
 const samples: [BreathingWave, number, number][] = [...ROLE_WAVES.flatMap((w) => [[w, 4, 0], [w, 4, 1]] as [BreathingWave, number, number][]), ...THINKING_WAVES.flatMap((w) => [[w, 10, 0], [w, 8, 0]] as [BreathingWave, number, number][])];
 const times = Array.from({ length: 60 }, (_, i) => i * 0.1 + 0.005);
 const python = `

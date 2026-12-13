@@ -26,7 +26,7 @@ test("tui's braille canvas draws every wave glyph for glyph as the hand packing 
   const byHand = everyWave();
   const patterns = Array.from({ length: 256 }, (_, bits) => brailleGlyphs([bits & 15, bits >> 4])[0]);
   await loadBrailleCanvas();
-  assert.ok(loadedTui(), "tui did not load: run npm install in pi/packages/tui-bridge");
+  assert.ok(loadedTui(), "tui did not load: run npm install");
   assert.deepEqual(everyWave(), byHand);
   assert.deepEqual(Array.from({ length: 256 }, (_, bits) => brailleGlyphs([bits & 15, bits >> 4])[0]), patterns);
 });

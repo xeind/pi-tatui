@@ -205,13 +205,16 @@ writes it, and you can leave it alone. These are the defaults:
 ## Checks
 
 For contributors. The checks live in the source repository; the npm package leaves them out.
-From the package folder of a clone:
+They need pi installed, and run against the newest release under `~/.pi/agent/install/releases`.
+From a clone:
 
 ```sh
-zsh tests/install/check_install.zsh
+npm install
+npm test                              # unit tests, typecheck and the view harnesses
+zsh tests/install/check_install.zsh   # a stranger's install on stock pi
 ```
 
-The check packs pi-tatui and installs it into an empty pi agent folder. tui comes from the npm
+The install check packs pi-tatui and installs it into an empty pi agent folder. tui comes from the npm
 cache, or from the repository's copy, never the network. Then it runs real turns against a
 model on localhost: at 80 and 44 columns, at 80 with `PI_TATUI_SAFE=1`, and at 60 after an
 install without the optional tui. Every line must fit the width, the screen must hold still

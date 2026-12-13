@@ -7,12 +7,12 @@
 # the user's settings change nothing,
 # and reports each patch of pi's internals as held, fell back (pi draws its own, with the reason) or
 # broken (a guard check failed: the patch could throw into pi). Then it runs check_pi_release.ts and
-# the repo's verify.sh against the same release. Exit 0 only when nothing is broken and every check passes.
+# tests/run_checks.zsh against the same release. Exit 0 only when nothing is broken and every check passes.
 #
 # Usage: check_pi_update.sh <version | node_modules path>      e.g. check_pi_update.sh 1.7.0
 set -uo pipefail
 harness=${0:A:h}
-repo=${harness:h:h:h:h:h}
+repo=${harness:h:h}
 release=${1:?"usage: check_pi_update.sh <version | node_modules path>"}
 
 if [[ $release == */* ]]; then pi_modules=$release; else pi_modules=$HOME/.pi/agent/install/releases/$release/node_modules; fi
@@ -44,11 +44,11 @@ fi
 print "\n== harness release"
 node --import ./register.mjs check_pi_release.ts || failed=1
 
-print "\n== verify.sh"
-if gtimeout 900 $repo/.agents/verify.sh > $PI_CODING_AGENT_DIR/verify.log 2>&1; then
-  print "ok · verify.sh passes on pi $release"
+print "\n== run_checks.zsh"
+if gtimeout 900 zsh $repo/tests/run_checks.zsh > $PI_CODING_AGENT_DIR/verify.log 2>&1; then
+  print "ok · run_checks.zsh passes on pi $release"
 else
-  print "verify.sh fails on pi $release; its last lines:"
+  print "run_checks.zsh fails on pi $release; its last lines:"
   tail -15 $PI_CODING_AGENT_DIR/verify.log
   failed=1
 fi

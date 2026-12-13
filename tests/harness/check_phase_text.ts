@@ -280,7 +280,7 @@ function show(style: Style, width = 80): string[] {
 }
 
 for (const style of STYLES) run(style, false);
-if (!(await loadTui())) failures.push("tui did not load: run npm install in pi/packages/tui-bridge");
+if (!(await loadTui())) failures.push("tui did not load: run npm install");
 for (const style of STYLES) run(style, true);
 runOff();
 

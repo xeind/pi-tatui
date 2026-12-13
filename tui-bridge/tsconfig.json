@@ -7,14 +7,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": [],
-    "baseUrl": ".",
-    "paths": {
-      "@earendil-works/pi-coding-agent": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"],
-      "@earendil-works/pi-tui": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-tui/dist/index.d.ts"],
-      "@earendil-works/pi-ai": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-ai/dist/index.d.ts"],
-      "typebox": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/typebox/build/index.d.mts"]
-    }
+    "types": []
   },
   "files": ["index.ts", "widget.ts", "node-builtins.d.ts"]
 }
