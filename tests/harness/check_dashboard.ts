@@ -37,6 +37,34 @@ const TABLE = {
     { label: "web", value: 61 },
   ],
 };
+/** A line as cells: each printed character with the foreground and background codes it is drawn in. */
+type Cell = { char: string; fg?: string; bg?: string };
+const cells = (line: string): Cell[] => {
+  const out: Cell[] = [];
+  let fg: string | undefined;
+  let bg: string | undefined;
+  for (const [, codes, char] of line.matchAll(/\x1b\[([0-9;:]*)m|([^\x1b])/gu)) {
+    if (char !== undefined) {
+      out.push({ char, fg, bg });
+      continue;
+    }
+    const parts = codes.split(";");
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p === "" || p === "0") fg = bg = undefined;
+      else if (p === "39") fg = undefined;
+      else if (p === "49") bg = undefined;
+      else if (p === "38" || p === "48") {
+        const n = parts[i + 1] === "2" ? 5 : 3;
+        const code = parts.slice(i, i + n).join(";");
+        if (p === "38") fg = code;
+        else bg = code;
+        i += n - 1;
+      }
+    }
+  }
+  return out;
+};
 const table = (width: number, rows = TABLE.rows, at: (name: string) => number = done) => {
   const stage = new Stage(width, rows.length + 2);
   tableSpark(stage.layer(), { x: 1, y: 0, w: width - 2, h: rows.length + 2 }, { ...TABLE, rows }, at, theme);
@@ -162,6 +190,41 @@ const table = (width: number, rows = TABLE.rows, at: (name: string) => number = 
   const p95 = [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
   console.log(`dashboard frame p95 ${p95.toFixed(2)} ms at 160 columns`);
   if (p95 >= 2) failures.push(`a dashboard frame costs ${p95.toFixed(2)} ms at p95`);
+  // Cell by cell at rest (the 40-column screenshot of 2026-12-10): the highlight row is tinted from its
+  // accent bar to the panel's right border, a cut INSPECT ends in an ellipsis, and the chart's area
+  // stays the fill's colour: never the border grey itself (nightingale's success is an indexed colour
+  // that blend() cannot mix), and never nearer the grey than the fill when both are RGB.
+  const rgb = (sgr: string) => /38;2;(\d+);(\d+);(\d+)/.exec(sgr)?.slice(1).map(Number);
+  const fill = rgb(theme.getFgAnsi("success"));
+  const greyCode = /38;[0-9;]+/.exec(theme.getFgAnsi("border"))?.[0];
+  const grey = rgb(theme.getFgAnsi("border"));
+  const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const width of [40, 41, 44, 48, 60, 89, 90, 120]) {
+    // The example's chart (examples/draw/session-dashboard.ts) climbs past a plot row, into the full blocks.
+    const climbing = { ...SAMPLE.chart, values: [40, 62, 75, 90, 120, 135, 160, 182, 210, 228, 250, 270, 300, 318, 330, 352, 370, 388, 401, 412] };
+    const rows = drawAnimation({ ...SAMPLE, chart: climbing } as never, play, width, theme).map(cells);
+    const text = (row: Cell[]) => row.map((cell) => cell.char).join("");
+    const lit = rows.find((row) => text(row).includes("▎■"));
+    if (lit) {
+      const from = text(lit).indexOf("▎") + 1;
+      const to = text(lit).indexOf("│", from);
+      const tints = new Set(lit.slice(from, to).map((cell) => cell.bg));
+      if (tints.size !== 1 || tints.has(undefined)) failures.push(`dashboard at ${width}: the highlight row's tint is patchy: ${[...tints].join(" | ")}`);
+    } else failures.push(`dashboard at ${width}: no highlight row`);
+    const inspect = rows.map(text).find((row) => row.includes("INSPECT "));
+    const shown = inspect?.slice(inspect.indexOf("INSPECT ") + 8).split("│")[0].trimEnd();
+    if (shown === undefined || (!SAMPLE.table.inspect.startsWith(shown) && !shown.endsWith("…")) || (shown !== SAMPLE.table.inspect && !shown.endsWith("…"))) failures.push(`dashboard at ${width}: INSPECT reads ${JSON.stringify(shown)}`);
+    for (const row of rows) {
+      for (const cell of row) {
+        if (!/[▁-█]/.test(cell.char) || !cell.fg) continue;
+        const color = rgb(cell.fg);
+        if (cell.fg === greyCode || (color && fill && grey && far(color, grey) < far(color, fill))) {
+          failures.push(`dashboard at ${width}: a chart cell ${cell.char} is drawn in ${cell.fg}, the border grey or nearer it than the fill`);
+          break;
+        }
+      }
+    }
+  }
   const party = drawAnimation({ ...SAMPLE, celebrate: true } as never, 600, 120, theme).map(plain);
   if (party.join("\n") === at(120, 600).join("\n")) failures.push("a celebrating dashboard has no confetti");
   const celebratingPlay = playMs({ ...SAMPLE, celebrate: true } as never);

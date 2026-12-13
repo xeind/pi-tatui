@@ -98,7 +98,8 @@ const SPARKS_MAX = 512;
 /**
  * A ranked table in `box`: swatch, label, micro-bar against the largest row, value, share of the total,
  * a braille trend and its delta (▲ in the warning colour, ▼ in success). The trend and delta drop out
- * when the box is narrow. The highlight row is tinted, with an accent bar left of the box. `at(name)`
+ * when the box is narrow. The highlight row is tinted from an accent bar left of the box to the column
+ * right of it (a panel's padding), so it meets the border. `at(name)`
  * gives each part's progress: "frame" (the header waits for 1, with the border), "row<i>", "inspect".
  */
 export function tableSpark(layer: Layer, box: Box, table: TableData, at: (name: string) => number, theme: Theme): void {
@@ -135,7 +136,7 @@ export function tableSpark(layer: Layer, box: Box, table: TableData, at: (name: 
     const on = (style: Ink): Ink => (bg ? { ...style, bg } : style);
     if (lit) {
       layer.put(box.x - 1, y, "▎", ink("accent"));
-      layer.put(box.x, y, " ".repeat(Math.max(0, box.w)), { bg });
+      layer.put(box.x, y, " ".repeat(Math.max(0, box.w + 1)), { bg });
     }
     layer.put(box.x, y, "■", on(ink(token)));
     layer.put(box.x + 2, y, cut(row.label, labelWidth, "…"), on(ink("text", lit)));
@@ -180,7 +181,9 @@ export function areaChart(layer: Layer, box: Box, chart: ChartData, sweep: numbe
     thresholds.put(plot.x, row, "╌".repeat(plot.w), ink("warning"));
   }
   const fill = theme.colors.success;
-  const shade = blend(fill, theme.colors.border, 0.6);
+  // Under half way: when blend() cannot mix (an indexed colour, as nightingale's success), it keeps
+  // the nearer end, which must be the fill, not a solid block of border grey.
+  const shade = blend(fill, theme.colors.border, 0.25);
   const shown = Math.ceil(plot.w * Math.min(1, sweep));
   for (let c = 0; c < shown; c++) {
     const v = chart.values[Math.min(chart.values.length - 1, Math.floor((c / plot.w) * chart.values.length))];
