@@ -3,13 +3,49 @@
 // Checks: a workflow whose status call fails is not polled on the timer; a live one is polled
 // every 2s until session_start leaves it off the branch; an activity event retries a failed one once;
 // a call count that rises lights only its changed digits, and for no longer than 280 ms.
+// Time is fake: Date.now is a counter that moves 40 ms with each frame the harness draws by hand,
+// so a loaded machine cannot stretch a poll gap. The status CLI is a real child process; each
+// frame waits for the replies it started before the next one.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rgbColor } from "@earendil-works/pi-tui";
-import { DEFAULT_TREE_SETTINGS } from "../../compact-tool-rows/subagent-format.ts";
-import { applyTreeSettings, registerSubagentTree } from "../../compact-tool-rows/subagent-tree.ts";
+
+let clock = 1_000_000_000_000;
+Date.now = () => clock;
+// The fake CLI reads the fake time from here, so its log and its start times agree with the tree's clock.
+process.env.SIMULATE_TREE_NOW = String(clock);
+// The shared frame clock starts a real setInterval when its `timer` is unset (`timer ??= setInterval`).
+// A timer that always reads as set means it never does: only advance() below draws frames.
+type Clock = { frames: Map<object, (now: number) => boolean>; timer?: unknown };
+const CLOCK = Symbol.for("pi-animations.frame-clock");
+const frameClock: Clock = ((globalThis as Record<symbol, Clock | undefined>)[CLOCK] ??= { frames: new Map(), timer: undefined });
+clearInterval(frameClock.timer as ReturnType<typeof setInterval> | undefined);
+const MANUAL = Object.freeze({});
+Object.defineProperty(frameClock, "timer", { get: () => MANUAL, set: () => {} });
+// Count the status calls in flight: the tree's execFile is the module's, rebound here before the tree loads.
+const childProcess = createRequire(import.meta.url)("node:child_process");
+const realExecFile = childProcess.execFile;
+let pending = 0;
+let answered = () => {};
+childProcess.execFile = (...args: any[]) => {
+  const callback = args.pop();
+  pending++;
+  return realExecFile(...args, (...result: unknown[]) => {
+    try {
+      callback(...result);
+    } finally {
+      if (--pending === 0) answered();
+    }
+  });
+};
+syncBuiltinESMExports();
+
+const { FRAME_MS, drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
+const { DEFAULT_TREE_SETTINGS } = await import("../../compact-tool-rows/subagent-format.ts");
+const { applyTreeSettings, registerSubagentTree } = await import("../../compact-tool-rows/subagent-tree.ts");
 
 // The tree finds the CLI through PI_CODING_AGENT_DIR/npm/node_modules/pi-durable-subagents/package.json.
 const agentDir = mkdtempSync(join(tmpdir(), "simulate-tree-sessions-"));
@@ -18,13 +54,14 @@ const log = join(agentDir, "invocations.log");
 mkdirSync(packageDir, { recursive: true });
 writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "pi-durable-subagents", bin: { "pi-durable-subagents": "status.mjs" } }));
 writeFileSync(log, "");
-// Every call logs "<ms> <wid>". wf-live answers with a running workflow; any other wid fails.
+// Every call logs "<fake ms> <wid>". wf-live answers with a running workflow; any other wid fails.
 writeFileSync(
   join(packageDir, "status.mjs"),
   `import { appendFileSync, readFileSync } from "node:fs";
 const wid = process.argv[3];
-appendFileSync(${JSON.stringify(log)}, \`\${Date.now()} \${wid}\\n\`);
-const now = Date.now();
+const now = Number(process.env.SIMULATE_TREE_NOW);
+if (!Number.isFinite(now)) { console.error("SIMULATE_TREE_NOW is not set"); process.exit(2); }
+appendFileSync(${JSON.stringify(log)}, \`\${now} \${wid}\\n\`);
 if (wid === "wf-mixed") {
   const call = (index, over) => ({ key: "tasks:" + index, gen: 1, callId: "m" + index, agent: "delegate", phase: "running", startedAt: now - 9000, ...over });
   console.log(JSON.stringify({ wid, status: "running", startedAt: now - 9000,
@@ -59,7 +96,30 @@ console.log(JSON.stringify({ wid, status: "running", startedAt: now - 1000,
 process.env.PI_CODING_AGENT_DIR = agentDir;
 
 const calls = (wid: string) => readFileSync(log, "utf8").split("\n").filter((line) => line.endsWith(` ${wid}`)).map((line) => Number(line.split(" ")[0]));
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// A safety net only: a status call takes tens of ms; past this the harness fails rather than hangs.
+const ANSWER_TIMEOUT_MS = 30_000;
+/** Wait, in real time, until every status call in flight has run its callback. */
+async function settle(): Promise<void> {
+  if (pending === 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    new Promise<void>((resolve) => (answered = resolve)),
+    new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`the status CLI did not answer within ${ANSWER_TIMEOUT_MS} ms of real time (${pending} calls pending)`)), ANSWER_TIMEOUT_MS))),
+  ]);
+  clearTimeout(timer);
+}
+/** Move the fake clock `ms` forward one frame at a time: draw the frame, wait for the status calls it started, then run `each`. */
+async function advance(ms: number, each?: () => void): Promise<void> {
+  await settle();
+  for (let moved = 0; moved < ms; moved += FRAME_MS) {
+    clock += FRAME_MS;
+    process.env.SIMULATE_TREE_NOW = String(clock);
+    const errors = drawFrames(frameClock.frames, clock);
+    if (errors.length > 0) throw errors[0];
+    await settle();
+    each?.();
+  }
+}
 const strip = (s: string) => s.replace(/\x1b\[[0-9;:]*m/g, "");
 // With `coded` on, the theme writes real style codes, as pi's does, so a split code shows as text.
 let coded = false;
@@ -102,31 +162,41 @@ function startRun(id: string, wid: string, task = "List the files.", raw = false
 
 // 1. The status CLI fails: the package's text stays, and the timer does not call the CLI again.
 const showMissing = startRun("t1", "wf-missing");
-await sleep(5000);
+assert.equal(pending, 1, "the tree's status call runs through the harness's execFile");
+await advance(5000);
 assert.equal(calls("wf-missing").length, 1, "a failed workflow is fetched once, then not polled on the timer");
 assert.match(showMissing().join("\n"), /started workflow wf-missing/, "a failed workflow keeps the package's text");
 console.log(`1 ok · wf-missing called ${calls("wf-missing").length} time in 5s`);
 
 // 3. An activity event retries the failed workflow once, on the next poll frame (within 2s).
 activity({});
-await sleep(2500);
+const event = clock;
+await advance(2500);
 assert.equal(calls("wf-missing").length, 2, "an activity event retries a failed workflow");
-await sleep(2500);
+const wait = calls("wf-missing")[1] - event;
+assert.ok(wait > 0 && wait <= 2000, `the retry comes on the next poll frame, at most one poll gap of 2000 ms after the event (got ${wait}ms)`);
+await advance(2500);
 assert.equal(calls("wf-missing").length, 2, "the retry happens once");
 console.log(`3 ok · wf-missing called ${calls("wf-missing").length} times after one activity event`);
 
-// 2. A live workflow is polled about every 2s, and session_start with an empty branch stops it.
+// 2. A live workflow is polled every 50 frames (2000 ms), and session_start with an empty branch stops it.
 const showLive = startRun("t2", "wf-live");
-await sleep(5000);
+const liveFrom = clock;
+await advance(5000);
 const live = calls("wf-live");
 assert.ok(live.length >= 3 && live.length <= 4, `a live workflow is polled every 2s (got ${live.length} calls in 5s)`);
+assert.equal(live[0], liveFrom, "a new workflow is fetched at once");
+const first = live[1] - live[0];
+assert.ok(first > 0 && first <= 2000, `the first poll comes on the next poll frame, at most one poll gap of 2000 ms after the fetch (got ${first}ms)`);
 const gaps = live.slice(2).map((at, index) => at - live[index + 1]);
-for (const gap of gaps) assert.ok(gap > 1700 && gap < 2500, `polls come about 2s apart (got ${gap}ms)`);
+for (const gap of gaps) assert.equal(gap, 2000, `polls come exactly one poll gap of 2000 ms apart (got ${gap}ms)`);
+const idle = liveFrom + 5000 - live[live.length - 1];
+assert.ok(idle < 2000, `no poll is missed at the end of the 5 s (last one ${idle}ms before it)`);
 assert.match(showLive().join("\n"), /└─ [⠀-⣿]{4} delegate  List the files\./, "the live workflow draws as a tree, its working agent with a four-cell wave");
 // A task longer than the row is cut with "…"; the shimmer colours it a character at a time, so the cut must leave no style code to split.
 // This theme adds no codes of its own, so any code in the line came from the cut.
 const showLong = startRun("t2-long", "wf-long", `cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch ${"x".repeat(80)}`, true);
-await sleep(2500);
+await advance(2500);
 for (const line of showLong()) assert.ok(!line.includes("\x1b"), `no style code in a cut task: ${JSON.stringify(line)}`);
 // With real codes, at every width: the row is also cut whole when it is too wide, and no code may split.
 coded = true;
@@ -138,7 +208,7 @@ coded = false;
 assert.deepEqual(split.slice(0, 3), [], `a style code split in ${split.length} tree lines`);
 handlers.get("session_start")?.({}, { sessionManager: { getBranch: () => [] } });
 const before = calls("wf-live").length;
-await sleep(3000);
+await advance(5000);
 assert.equal(calls("wf-live").length, before, "session_start with an empty branch stops the polling");
 console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join(", ")}ms; none after session_start`);
 
@@ -149,7 +219,7 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   const tasks = [0, 1, 2, 3, 4].map((index) => ({ agent: "delegate", task: `Task ${index}.` }));
   const view = renderers.renderCall({ action: "run", tasks }, theme, context);
   renderers.renderResult({ content: [], details: { wid: "wf-mixed" } }, { expanded: false, isPartial: false }, theme, context);
-  await sleep(1500);
+  await advance(1500);
   // A time under 10 s has a tenth ("9.3s"); which one shows depends on when the last poll landed.
   const time = String.raw`\d+(?:\.\d)?s`;
   const show = () => view.render(100).map(strip);
@@ -206,15 +276,17 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   marking = true;
   type Seen = { at: number; count: number; lit: string };
   const frames: Seen[] = [];
-  const started = Date.now();
-  while (Date.now() - started < 7_000) {
+  // One sample a frame: the view redraws only on a frame or a status reply, and both come before the sample.
+  const sample = () => {
     const row = showCount.at(100).find((line: string) => /calls/.test(strip(line))) ?? "";
     const count = Number(/(\d+) calls/.exec(strip(row))?.[1] ?? NaN);
     // Only the count, after the gap of spaces before it: the task may sweep, and the sweep is bright too.
     const note = row.slice(row.lastIndexOf("  ", row.indexOf(" calls")));
-    frames.push({ at: Date.now(), count, lit: [...note.matchAll(LIT)].map((m) => m[1]).join("").trim() });
-    await sleep(10);
-  }
+    frames.push({ at: clock, count, lit: [...note.matchAll(LIT)].map((m) => m[1]).join("").trim() });
+  };
+  await settle();
+  sample();
+  await advance(7_000, sample);
   marking = false;
   // Each landing: the frames of one count that show lit cells.
   const landings = new Map<number, Seen[]>();
