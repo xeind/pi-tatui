@@ -4,7 +4,7 @@
 // The clock is frozen, so each frame is compared with shimmer() at the same moment, character by character.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_running_text_change.ts
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
@@ -12,7 +12,7 @@ import { applyRowSettings, rowTheme, shimmer } from "../../compact-tool-rows/dra
 import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-format.ts";
 
 initTheme("nightingale");
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 const theme = rowTheme(piTheme);
 
 let clock = 1_000_000;

@@ -10,10 +10,10 @@
     "types": [],
     "baseUrl": ".",
     "paths": {
-      "@earendil-works/pi-coding-agent": ["/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"],
-      "@earendil-works/pi-tui": ["/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-tui/dist/index.d.ts"],
-      "@earendil-works/pi-ai": ["/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-ai/dist/index.d.ts"],
-      "typebox": ["/Users/demo/.pi/agent/install/releases/1.7.0/node_modules/typebox/build/index.d.mts"],
+      "@earendil-works/pi-coding-agent": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-coding-agent/dist/index.d.ts"],
+      "@earendil-works/pi-tui": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-tui/dist/index.d.ts"],
+      "@earendil-works/pi-ai": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-ai/dist/index.d.ts"],
+      "typebox": ["/Users/demo/.pi/agent/install/releases/1.10.0/node_modules/typebox/build/index.d.mts"],
       "node:os": ["./node-builtins.d.ts"],
       "node:fs": ["./node-builtins.d.ts"],
       "node:child_process": ["./node-builtins.d.ts"]

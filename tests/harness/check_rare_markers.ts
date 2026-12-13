@@ -11,14 +11,14 @@
 //     drawn above the editor for it.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_rare_markers.ts
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { performance } from "node:perf_hooks";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import rareStates from "../../rare-states.ts";
 
 initTheme("nightingale");
-const { theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme } = await import(PI_THEME);
 
 type Entry = { type: "custom"; customType: string; data?: unknown; id: string; parentId: string | null; timestamp: string };
 const handlers = new Map<string, Function[]>();

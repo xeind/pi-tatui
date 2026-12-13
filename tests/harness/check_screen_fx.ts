@@ -99,9 +99,10 @@ const load = () => {
     },
   };
 };
-const screen = (columns: number, rows: number) => ({ terminal: { columns, rows } });
+// pi-tui's own prototype under the fake screen: from pi 1.10.0, applyLineResets calls this.prepareTextLine.
+const screen = (columns: number, rows: number) => Object.assign(Object.create(base), { terminal: { columns, rows } });
 const chat = (count: number) => Array.from({ length: count }, (_, i) => `\x1b[3${i % 7}m line ${i} of the chat, with some words\x1b[0m`);
-const reset = (lines: string[]) => original.call({}, [...lines]);
+const reset = (lines: string[]) => original.call(Object.create(base), [...lines]);
 
 {
   const pi = load();
@@ -164,7 +165,7 @@ const reset = (lines: string[]) => original.call({}, [...lines]);
   // A wrapper that throws: pi's own result, one notice, and /confetti falls back to the entry.
   await pi.confetti();
   clock += 300;
-  const broken = { get terminal(): never { throw new Error("terminal renamed"); } };
+  const broken = Object.create(base, { terminal: { get(): never { throw new Error("terminal renamed"); } } });
   if (JSON.stringify(base.applyLineResets.call(broken, [...lines])) !== JSON.stringify(want)) failures.push("a throwing wrapper did not return pi's result");
   await Promise.resolve();
   if (notices.filter((notice) => notice.includes("screen fx")).length !== 1) failures.push(`screen fx notices: ${JSON.stringify(notices)}`);

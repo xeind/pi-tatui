@@ -19,10 +19,10 @@ import extension from "../../compact-tool-rows/index.ts";
 import tuiComparisons from "../../tui-comparisons/index.ts";
 import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { DEFAULT_ROW_SETTINGS, type RowSettings } from "../../compact-tool-rows/color-settings-format.ts";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 
 initTheme("nightingale");
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 const theme = rowTheme(piTheme);
 
 const handlers = new Map<string, Function[]>();

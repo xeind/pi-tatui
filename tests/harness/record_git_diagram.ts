@@ -9,10 +9,10 @@ import { classifyGitCommand, parseGitOutcome } from "../../compact-tool-rows/git
 import { renderGitDiagram } from "../../compact-tool-rows/git-diagram.ts";
 import { rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { loadBrailleCanvas } from "../../compact-tool-rows/braille-dots.ts";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 
 // Pi's live theme is not a public export, so it is read from the installed release.
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 
 initTheme("nightingale");
 const theme = rowTheme(piTheme);

@@ -3,13 +3,13 @@
 // passed without output, instead of snapping. Checks the count's colour at 1400 ms (lit), 1600 ms
 // (between lit and dim) and from 1750 ms (dim), and that the row keeps its width. Exits 1 on failure.
 // Run, from this folder: node --import ./register.mjs check_line_count_ease.ts [--print]
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
 import { applyRowSettings, rowOptions } from "../../compact-tool-rows/drawing.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 
-const { initTheme, theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
 let clock = 11_000_000;
 Date.now = () => clock;

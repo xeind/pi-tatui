@@ -5,14 +5,14 @@
 // forgets its cached lines and is drawn again).
 // Run, from this folder: node --import ./register.mjs probe_row_animation.ts noop|wired
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import extension from "../../compact-tool-rows/index.ts";
 import { applyRowSettings, rowTheme } from "../../compact-tool-rows/drawing.ts";
 import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-format.ts";
 
 const mode = process.argv[2] === "wired" ? "wired" : "noop";
 initTheme("nightingale");
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 const theme = rowTheme(piTheme);
 const handlers = new Map<string, Function[]>();
 const resolvers: Function[] = [];

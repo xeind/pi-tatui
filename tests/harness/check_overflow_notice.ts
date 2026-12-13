@@ -5,13 +5,13 @@
 // Every line fits 40, 80 and 120 columns.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_overflow_notice.ts
 import assert from "node:assert/strict";
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import rareStates from "../../rare-states.ts";
 
 initTheme("nightingale");
-const { theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme } = await import(PI_THEME);
 
 const handlers = new Map<string, Function[]>();
 const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {}, events: { on: () => () => {} } };

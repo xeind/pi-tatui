@@ -3,10 +3,9 @@
 // is left out: how far it has landed by now is /tui-git's animation, not its colours.
 // Run, from this folder: node --import ./register.mjs check_git_tip_ink.ts [theme]
 import { registerGitPush } from "../../tui-comparisons/git-push.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
-const { initTheme, theme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
-);
+const { initTheme, theme } = await import(PI_THEME);
 initTheme(process.argv[2] ?? "nightingale");
 let clock = 3_600 * 1_000;
 Date.now = () => clock;

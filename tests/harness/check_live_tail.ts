@@ -4,7 +4,7 @@
 // width. Both places the newest line shows: the row's tail (rows.tail on) and the opened box.
 // A real bash row through the extension, in the nightingale theme, on a fake clock every 10 ms.
 // Usage, from this folder: node --import ./register.mjs check_live_tail.ts [tail|box]   (default both)
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
@@ -13,7 +13,7 @@ import { DEFAULT_ROW_SETTINGS } from "../../compact-tool-rows/color-settings-for
 import { TAIL_CHANGE_MS } from "../../compact-tool-rows/live-format.ts";
 
 // Pi's live theme is not a public export, so it is read from the installed release.
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 initTheme("nightingale");
 const theme = rowTheme(piTheme);
 

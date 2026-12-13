@@ -2,12 +2,12 @@
 // drives update_plan calls and checks the rendered rows; any failed case exits 1. Last, it times the
 // list's render while a step runs and fails if the 95th percentile reaches 8 ms.
 // Run, from this folder: node --import ./register.mjs check_plan_rows.ts [--print]
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { registerPlanSteps } from "../../compact-tool-rows/plan-steps.ts";
 import type { PlanStep } from "../../compact-tool-rows/plan-format.ts";
 
-const { initTheme, theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
 let clock = 5_000_000;
 Date.now = () => clock;

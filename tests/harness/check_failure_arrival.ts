@@ -3,7 +3,7 @@
 // every frame keeps the same rows and widths, and that a failure restored with a session (never seen
 // to end) is error from its first frame. Exits 1 on any failure.
 // Run, from this folder: node --import ./register.mjs check_failure_arrival.ts [--print]
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
@@ -11,7 +11,7 @@ import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 /** One tick of the shared frame clock at the fake time: the redraws pi would get now. */
 const tick = () => drawFrames((globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames, Date.now());
 
-const { initTheme, theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
 let clock = 7_000_000;
 Date.now = () => clock;

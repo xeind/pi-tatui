@@ -5,13 +5,13 @@
 import assert from "node:assert/strict";
 import { CompactionSummaryMessageComponent, initTheme } from "@earendil-works/pi-coding-agent";
 import rareStates from "../../rare-states.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
 initTheme("nightingale");
 const handlers = new Map<string, Function[]>();
 const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), registerCommand: () => {}, registerEntryRenderer: () => {}, appendEntry: () => {}, events: { on: () => () => {} } };
 rareStates(pi);
-const { homedir } = await import("node:os");
-const { theme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme } = await import(PI_THEME);
 const ui: any = { theme, setWidget: () => {} };
 handlers.get("session_start")?.forEach((f) => f({}, { hasUI: true, ui, model: undefined }));
 

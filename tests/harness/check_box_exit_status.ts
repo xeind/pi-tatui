@@ -5,14 +5,14 @@
 // A real bash row through the extension, in the nightingale theme, on a fake clock every 100 ms.
 // Usage, from this folder: node --import ./register.mjs check_box_exit_status.ts [print]
 // With print, it also prints the 60-column box at 1.2 s, as it ends, and 2 s later.
-import { homedir } from "node:os";
+import { PI_THEME } from "./pi-release.mjs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import extension from "../../compact-tool-rows/index.ts";
 import { rowTheme } from "../../compact-tool-rows/drawing.ts";
 
 // Pi's live theme is not a public export, so it is read from the installed release.
-const { theme: piTheme } = await import(`${homedir()}/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js`);
+const { theme: piTheme } = await import(PI_THEME);
 initTheme("nightingale");
 const theme = rowTheme(piTheme);
 

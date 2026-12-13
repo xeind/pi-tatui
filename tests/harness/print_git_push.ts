@@ -3,10 +3,9 @@
 // Run, from this folder: node --import ./register.mjs print_git_push.ts [width]
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { registerGitPush } from "../../tui-comparisons/git-push.ts";
+import { PI_THEME } from "./pi-release.mjs";
 
-const { initTheme, theme } = await import(
-  "/Users/demo/.pi/agent/install/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js"
-);
+const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
 
 const width = Number(process.argv[2] ?? 80);
