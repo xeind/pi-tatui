@@ -6,10 +6,10 @@ output stays one click away.
 
 ![pi-tatui in a turn: thinking, three commands running side by side, each settling with its time](docs/demo.gif)
 
-The recording is stock pi with pi-tatui and nothing else: no pi-spark and no other package. The
-model is a stand-in that thinks, runs three commands at once and replies. In it you can see the
-working state on the editor border ("Thinking", then "Running tools"), three command rows with
-their waves and timers, each settling to ✓ with its time, and the reply.
+The recording shows pi with pi-tatui and no other extension. A scripted model, not a real one,
+thinks, runs three commands at once and replies. You can see "Thinking" and then "Running tools"
+on the editor border, and three command rows with a wave and a timer each, which settle to ✓
+with their time.
 
 ## Install
 
@@ -17,8 +17,16 @@ their waves and timers, each settling to ✓ with its time, and the reply.
 pi install npm:pi-tatui
 ```
 
-To try it for one session without adding it to your settings, run `pi -e npm:pi-tatui`. To
-remove it, run `pi remove npm:pi-tatui`.
+Then start pi, or run `/reload` in a running session. Ask pi to run a command: it draws as one
+row with a braille wave and a timer, and ends in ✓ or ✗. Run `/tatui-status`: it should list
+nine patches as `held` and say `tui 0.2.0: loaded`.
+
+To try it for one session without adding it to your settings, run `pi -e npm:pi-tatui`.
+
+To stop using it, run `pi remove npm:pi-tatui`, then `/reload`. Your settings stay in
+`~/.pi/agent/pi-tatui.json` and `pi-tatui-durations.json`; delete them if you want them gone. To
+keep pi-tatui but switch off the parts that patch pi, see
+[safe mode](#when-pi-updates-patches-safe-mode-and-tatui-status).
 
 To install from a copy of the source:
 
@@ -28,19 +36,23 @@ npm install --omit=dev --legacy-peer-deps   # tui 0.2.0, optional
 pi install .
 ```
 
-These are the npm arguments pi uses when it installs a package from git.
+These are the npm flags pi uses for a git install: they skip development packages and ignore
+peer-dependency conflicts.
 
 ## Requirements
 
-- pi. pi-tatui was tested on pi 1.8.0.
+- pi. pi-tatui was tested on pi 1.10.0. If a later pi changes a part pi-tatui patches, pi-tatui
+  gives that part back to pi (see below).
+- Node 24 or newer for the optional `tui` package. Without it, pi-tatui runs on the Node that
+  pi runs on.
 - A truecolor terminal. pi falls back to 256 colours in other terminals, and pi-tatui's fades
   then step between fewer shades.
 - A font, or your terminal's font fallback, that draws braille characters (U+2800 to U+28FF).
   The waves are braille.
 
-pi supplies `@earendil-works/pi-coding-agent`, `pi-tui`, `pi-ai` and `typebox`. The one other
-package, [tui](https://www.npmjs.com/package/tui) 0.2.0, is optional. pi-tatui paints its rows
-through tui once it has loaded. If tui is missing or fails to load, every row still draws:
+pi supplies `@earendil-works/pi-coding-agent`, `pi-tui`, `pi-ai` and `typebox`. pi-tatui uses
+one optional package of its own, [tui](https://www.npmjs.com/package/tui) 0.2.0 (not pi's
+`pi-tui`), to paint the waves. If `tui` is missing or fails to load, every row still draws:
 pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says which.
 
 ## What it changes on screen
@@ -63,6 +75,10 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   row copies only the code.
 - **Rare states.** Retries, model and thinking-level changes, session branches and context
   compaction each get one quiet line.
+- **Animations.** pi-tatui adds a `show_animation` tool to the model's tools. The model can use
+  it to draw a short card, chart or progress animation in the chat, at most 2 a turn. Each plays
+  for up to 3 s, then holds still, and a tall one folds to one line 4 s later. `/replay` plays
+  the newest one again. Set `"chatAnimations": false` in `pi-tatui.json` to remove the tool.
 - **Subagents.** With [pi-durable-subagents](https://www.npmjs.com/package/pi-durable-subagents)
   installed, its workflows draw as a tree with one row per agent. Without it, nothing changes.
 
@@ -83,7 +99,8 @@ view hold still, so the terminal does not redraw its scrollback.
 
 ## Drawing kit for extensions
 
-Other extensions can draw with pi-tatui through `pi-tatui/draw`:
+This section is for people who write pi extensions; most users can skip it. Other extensions
+can draw with pi-tatui through `pi-tatui/draw`:
 
 ```ts
 import { chatAnimation } from "pi-tatui/draw";
@@ -95,23 +112,29 @@ It exports `chatAnimation` and `animationView` (an animation as a transcript ent
 result row), `validateSpec` and the 14 kinds, `Stage` (see-through layers), the timeline (`clip`,
 `sequence`, `parallel`, `stagger`, `springTo`), confetti (`confettiLayers`, `fxLayer`), the
 dashboard's parts (`panelFrame`, `tableSpark`, `areaChart`, `fullBar`) and the shared frame clock
-(`runFrames`, `stopFrames`). Four examples live in [`examples/draw/`](examples/draw/): a command
-that appends a card, a tool whose result row animates, an entry drawn by hand on a Stage, and a
-session dashboard.
+(`runFrames`, `stopFrames`). Four examples live in [`examples/draw/`](examples/draw/) in the
+source repository, not in the npm package: a command that appends a card, a tool whose result
+row animates, an entry drawn by hand on a Stage, and a session dashboard.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
-Most of pi-tatui uses pi's public extension API. pi has no public hook for nine of the things
-above, so pi-tatui patches pi's own drawing code for them: the prompt bar, queued messages,
-user `!` rows, the compaction line, the hidden-thinking rows, the fullscreen hover, code panels,
-code copy and the screen fx that draws `/confetti` over the whole screen.
+Most of pi-tatui uses pi's public extension API. pi has no extension hook for nine of the
+things above. For those, pi-tatui wraps one of pi's drawing methods while pi runs; it does not
+edit pi's files. The nine are:
 
-A pi update can change that code. Each patch checks that the parts it needs are still there.
-If a part is missing, or a patch throws, the patch hands its work back to pi's own drawing and
-shows one notice. pi keeps running either way. `/tatui-status` shows what happened:
+- the prompt bar, queued messages and your `!` rows;
+- the compaction line and the hidden-thinking rows;
+- the fullscreen hover (the highlight under the mouse);
+- code panels, and code copy (a copied panel row holds only the code);
+- the screen fx (the `/confetti` overlay over the whole screen).
+
+A pi update can change those methods. At start-up each wrapper checks that the method and the
+parts it reads are still there; if not, it stays off. If a wrapper fails later, pi's own drawing
+takes over. Either way you see one notice. pi keeps running either way. `/tatui-status` shows what
+happened:
 
 ```text
-pi-tatui patches of pi 1.8.0:
+pi-tatui patches of pi 1.10.0:
   prompt bar        held
   queued messages   held
   user bash rows    held
@@ -125,7 +148,8 @@ tui 0.2.0: loaded
 ```
 
 `held` means the patch is in place. `fell back` means pi draws that part itself, and the
-reason follows. `off` means you switched the patches off.
+reason follows. `off` means you switched the patches off. `not loaded` means that part of
+pi-tatui has not started in this session.
 
 To switch every patch off and keep the rest, start pi with `PI_TATUI_SAFE=1`:
 
@@ -146,13 +170,14 @@ transcript. Enter saves every change to `pi-tatui.json`, and Escape keeps the ol
 colour, so they stay in the file.
 
 pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
-edit. While that file does not exist, it reads `compact-tool-rows.json` from the same folder,
-the name an earlier version used. Every key is optional. A wrong value keeps its default, and pi shows a warning naming
-it. These are the defaults:
+edit. Every key is optional. A wrong value keeps its default, and pi shows a warning naming it.
+`pi-tatui-durations.json` in the same folder holds how long each command took before; pi-tatui
+writes it, and you can leave it alone. These are the defaults:
 
 ```json
 {
   "patches": true,
+  "chatAnimations": true,
   "colors": {},
   "reply": {},
   "rows": { "groupCommands": false, "running": "sweep", "output": "none", "finish": "quiet", "tail": false, "strip": false, "tests": "counts" },
@@ -179,8 +204,8 @@ it. These are the defaults:
 
 ## Checks
 
-The checks live in the source repository; the npm package leaves them out. From the package
-folder:
+For contributors. The checks live in the source repository; the npm package leaves them out.
+From the package folder of a clone:
 
 ```sh
 zsh tests/install/check_install.zsh
