@@ -221,7 +221,8 @@ const table = (width: number, rows = TABLE.rows, at: (name: string) => number = 
     const inspect = rows.map(text).find((row) => row.includes("INSPECT "));
     const shown = inspect?.slice(inspect.indexOf("INSPECT ") + 8).split("│")[0].trimEnd();
     if (shown === undefined || (!SAMPLE.table.inspect.startsWith(shown) && !shown.endsWith("…")) || (shown !== SAMPLE.table.inspect && !shown.endsWith("…"))) failures.push(`dashboard at ${width}: INSPECT reads ${JSON.stringify(shown)}`);
-    for (const row of rows) {
+    // From the chart panel's top rule down: the full bar above it draws its parts in block glyphs too.
+    for (const row of rows.slice(rows.findIndex((row) => text(row).includes("CONTEXT · LAST 20 TURNS")))) {
       for (const cell of row) {
         if (!/[▁-█]/.test(cell.char) || !cell.fg) continue;
         const color = rgb(cell.fg);

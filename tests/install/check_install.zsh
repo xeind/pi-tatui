@@ -5,7 +5,7 @@
 # 1. npm pack, and check what the tarball holds (check_packed_imports.mjs).
 # 2. npm install --offline in the unpacked copy, with the arguments pi uses for a git install. tui
 #    0.2.0 is an optional dependency, so npm skips it without an error when the npm cache lacks it;
-#    the check then installs the repo's own copy (tui-bridge/node_modules/tui) and never reads the
+#    the check then installs the repo's own copy (node_modules/tui, from npm install) and never reads the
 #    registry.
 # 3. pi install into a fresh PI_CODING_AGENT_DIR; settings must name this package alone.
 # 4. In a detached tmux session of its own (its own server socket), at 80 and 44 columns: pi loads
@@ -41,7 +41,7 @@ npm_install=(install --offline --omit=dev --legacy-peer-deps --no-audit --no-fun
 if [[ ! -e $tmp/src/node_modules/tui ]]; then
   print "tui 0.2.0 is not in the npm cache: installing the repo's copy, not reading the registry"
   # --ignore-scripts: tui's prepack rebuilds it from sources an installed copy does not have.
-  (cd $package/tui-bridge/node_modules/tui && npm pack --offline --ignore-scripts --pack-destination $tmp >/dev/null 2>&1) || fail "could not pack the repo's tui"
+  (cd $package/node_modules/tui && npm pack --offline --ignore-scripts --pack-destination $tmp >/dev/null 2>&1) || fail "could not pack the repo's tui"
   (cd $tmp/src && npm $npm_install --no-save $tmp/tui-0.2.0.tgz >/dev/null 2>&1) || fail "could not install the repo's tui"
 fi
 [[ $(node -p 'require(process.argv[1]).version' $tmp/src/node_modules/tui/package.json) == 0.2.0 ]] || fail "tui is not 0.2.0"

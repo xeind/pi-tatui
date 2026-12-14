@@ -12,6 +12,9 @@
     "url": "git+https://github.com/xeind/pi-tatui.git"
   },
   "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "scripts": {
     "test": "zsh tests/run_checks.zsh"
   },
