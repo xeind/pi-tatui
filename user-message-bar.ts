@@ -28,7 +28,8 @@ import {
   sendFadeAmount,
 } from "./compact-tool-rows/message-format.ts";
 
-const BAR = "▌";
+/** A space with a coloured background: it looks like a bar but copies as plain whitespace. */
+const BAR = " ";
 /** Pi's own render method, kept on the prototype so a reload wraps it once, not twice. */
 const ORIGINAL = Symbol.for("user-message-bar:original-render");
 /** Shell-integration marks pi puts before the first and last line; they stay at the line start. */
@@ -148,11 +149,7 @@ export default function (pi: ExtensionAPI) {
     const chip = overflowChipText(hidden);
 
     const barred = rows.map((line, index) => {
-      const bar = theme.style(BAR, {
-        fg: fading ? blend(emphasisColor(theme), color, amount) : color,
-        bg: "userMessageBg",
-        bold: fading && amount < 0.5,
-      });
+      const bar = theme.style(BAR, { bg: fading ? blend(emphasisColor(theme), color, amount) : color });
       const marks = ZONE_MARKS.exec(line)?.[0] ?? "";
       const rest = line.slice(marks.length);
       // The right edge: the turn summary on the first row, the overflow chip on the last. The summary
@@ -240,11 +237,10 @@ export default function (pi: ExtensionAPI) {
     const body = cut + " ".repeat(Math.max(0, room - visibleWidth(cut)));
     // While it waits, the bar and the tag breathe together between border and dim/text (no status colour).
     const waiting = steering ? blend(border, dim, 0.25 + 0.75 * pulse, "srgb") : blend(border, text, 0.1 + 0.7 * pulse, "srgb");
-    const bar = theme.style(steering ? BAR : QUEUED_BAR, {
-      fg: amount < 1 ? blend(emphasisColor(theme), waiting, amount) : waiting,
-      bg: "userMessageBg",
-      bold: amount < 0.5,
-    });
+    const barColor = amount < 1 ? blend(emphasisColor(theme), waiting, amount) : waiting;
+    const bar = steering
+      ? theme.style(BAR, { bg: barColor })
+      : theme.style(QUEUED_BAR, { fg: barColor, bg: "userMessageBg", bold: amount < 0.5 });
     const fill = theme.style(` ${body} `, { fg: landing(steering ? theme.colors.userMessageText : dim), bg: "userMessageBg" });
     const tagText = theme.style(tag, { fg: landing(waiting), bg: "userMessageBg" });
     return [truncateToWidth(pad + bar + fill + tagText, width, "…")];
