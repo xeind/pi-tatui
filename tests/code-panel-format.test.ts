@@ -41,6 +41,15 @@ test("the language sits at the right end of the top row; no language leaves it e
   assert.equal(codePanelRows(["x"], "typescript", 6, plain)[0], " ".repeat(6), "a label that does not fit is left out");
 });
 
+test("with no tint, rules above and below mark the panel; the code rows stay the same", () => {
+  const ruled = { ...plain, rule: (text: string) => `<${text}>` };
+  const rows = codePanelRows(["def f():"], "python", 16, ruled);
+  assert.deepEqual(rows, [`<${"─".repeat(7)}> python <─>`, " def f():       ", `<${"─".repeat(16)}>`]);
+  assert.ok(rows.every((row) => measure(row) === 16));
+  assert.equal(codePanelRows(["x"], undefined, 12, ruled)[0], `<${"─".repeat(12)}>`, "no language: a plain rule");
+  assert.equal(codePanelRows(["x"], "python", 9, ruled)[0], `<${"─".repeat(9)}>`, "a label that does not fit between rules is left out");
+});
+
 test("a code row copies as exactly its code: no fence, no indent, no glyph", () => {
   const code = ["def f():", "    return 1"];
   const rows = codePanelRows(code, "python", 30, plain);

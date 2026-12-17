@@ -19,7 +19,10 @@ const ORIGINAL_COPY = Symbol.for("code-panel:original-selection-text");
 /** Conceal on: drawn as a blank cell either way, it marks where a panel row's pad is. */
 const PAD_MARK = "\x1b[8m";
 const PAD = `${PAD_MARK} \x1b[28m`;
-/** The tint: pi's background for messages an extension adds, a surface every theme defines. */
+/**
+ * The tint: pi's background for messages an extension adds. A theme can leave it to the terminal
+ * (pi's `system` theme does when the terminal reports no colours); the panel then has rules instead.
+ */
 const TINT = "customMessageBg";
 /** Narrower than this, a panel has no room; pi's own drawing stays. */
 const MIN_WIDTH = 12;
@@ -85,8 +88,8 @@ export function registerCodePanel(pi: ExtensionAPI): void {
 
   const wrapper = (original: RenderToken): RenderToken => function (token, width, nextTokenType, ...rest) {
     const theme = token.type === "code" && width >= MIN_WIDTH && ui?.theme ? rowTheme(ui.theme) : undefined;
-    const tint = theme && tintCodes(theme);
-    if (!theme || !tint) return original.call(this, token, width, nextTokenType, ...rest);
+    if (!theme) return original.call(this, token, width, nextTokenType, ...rest);
+    const tint = tintCodes(theme);
     const text = token.text ?? "";
     const code = SHELL_LANGUAGES.has((token.lang ?? "").trim().toLowerCase())
       ? shellLines(text, theme)
@@ -97,9 +100,10 @@ export function registerCodePanel(pi: ExtensionAPI): void {
       width: visibleWidth,
       wrap: wrapTextWithAnsi,
       // A full reset inside highlighted code would end the tint; it opens again after each one.
-      tint: (row) => tint.open + row.replace(/\x1b\[(?:0)?m/g, (reset) => reset + tint.open) + tint.close,
+      tint: tint ? (row) => tint.open + row.replace(/\x1b\[(?:0)?m/g, (reset) => reset + tint.open) + tint.close : (row) => row,
       label: (name) => theme.fg("dim", name),
       pad: PAD,
+      rule: tint ? undefined : (text) => theme.fg("mdCodeBlockBorder", text),
     });
     // The blank row pi puts after a block, unless a space token follows.
     return nextTokenType && nextTokenType !== "space" ? [...rows, ""] : rows;

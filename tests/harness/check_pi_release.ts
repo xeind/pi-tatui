@@ -6,19 +6,20 @@
 //   - the override moves the hooks to the release it names.
 // Usage, from this folder: node --import ./register.mjs check_pi_release.ts
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { PI_MODULES, PI_RELEASE } from "./pi-release.mjs";
 
 const RELEASES = `${homedir()}/.pi/agent/install/releases`;
 const TESTS = fileURLToPath(new URL("../", import.meta.url));
-const versions = readdirSync(RELEASES).filter((name) => /^\d+\.\d+\.\d+$/.test(name));
+// With no pi installed there, pi-release.mjs falls back to this repository's node_modules.
+const versions = existsSync(RELEASES) ? readdirSync(RELEASES).filter((name) => /^\d+\.\d+\.\d+$/.test(name)) : [];
 const order = (a: string, b: string) => a.split(".").map(Number).reduce((diff, part, i) => diff || part - Number(b.split(".")[i]), 0);
 const newest = [...versions].sort(order).at(-1);
 const failures: string[] = [];
 
-if (!process.env.PI_TATUI_PI_RELEASE && PI_RELEASE !== newest) failures.push(`the harness runs pi ${PI_RELEASE}, the newest installed is ${newest}`);
+if (!process.env.PI_TATUI_PI_RELEASE && newest && PI_RELEASE !== newest) failures.push(`the harness runs pi ${PI_RELEASE}, the newest installed is ${newest}`);
 const resolved = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
 if (!resolved.startsWith(PI_MODULES)) failures.push(`hooks.mjs resolves pi to ${resolved}, not ${PI_MODULES}`);
 
@@ -48,5 +49,5 @@ if (older) {
 }
 
 for (const failure of failures) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · the harness runs pi ${PI_RELEASE}${process.env.PI_TATUI_PI_RELEASE ? " (override)" : ", the newest installed"}${older ? `; the override reaches ${older}` : ""}`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · the harness runs pi ${PI_RELEASE}${process.env.PI_TATUI_PI_RELEASE ? " (override)" : newest ? ", the newest installed" : " from this repository's node_modules"}${older ? `; the override reaches ${older}` : ""}`);
 process.exit(failures.length ? 1 : 0);

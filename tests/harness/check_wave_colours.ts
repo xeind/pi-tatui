@@ -10,7 +10,6 @@
 //     every cell carries the code the theme itself writes for the token.
 //   - The running row's wave (wideStatusGlyph) draws the accent ramp the same way.
 // Usage, from this folder: node --import ./register.mjs check_wave_colours.ts
-import { homedir } from "node:os";
 import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { rowTheme, waveCellsText, wideStatusGlyph } from "../../compact-tool-rows/drawing.ts";
@@ -23,7 +22,7 @@ const { getThemeByName, initTheme, loadThemeFromPath } = await import(
   PI_THEME
 );
 initTheme("nightingale");
-const NIGHTINGALE = `${homedir()}/.pi/agent/themes/nightingale.json`;
+const NIGHTINGALE = new URL("./fixture-agent/themes/nightingale.json", import.meta.url).pathname;
 const THEMES: [string, Theme][] = [
   ["nightingale truecolor", loadThemeFromPath(NIGHTINGALE, "truecolor")],
   ["nightingale 256 colours", loadThemeFromPath(NIGHTINGALE, "256color")],

@@ -1,4 +1,4 @@
-// Record the git diagram under a git row frame by frame, in the user's nightingale theme.
+// Record the git diagram under a git row frame by frame, in the nightingale fixture theme.
 // Usage, from this folder: node --import ./register.mjs record_git_diagram.ts [op|ends] [width]
 //   ends: print, for every op, the last ms at which the finished diagram still changes.
 //   op: commit | push | pull | branch | merge | rebase | conflict | rejected (default push); width default 74.

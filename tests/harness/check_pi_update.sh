@@ -3,8 +3,8 @@
 # disk: a version under ~/.pi/agent/install/releases/, or the node_modules folder of a temporary
 # install (installing one is the user's call; this script installs nothing).
 #
-# It loads pi-tatui on that release in a temporary agent folder holding only the user's themes, so
-# the user's settings change nothing,
+# It loads pi-tatui on that release in a temporary agent folder holding only the fixture themes, so
+# the user's themes and settings change nothing,
 # and reports each patch of pi's internals as held, fell back (pi draws its own, with the reason) or
 # broken (a guard check failed: the patch could throw into pi). Then it runs check_pi_release.ts and
 # tests/run_checks.zsh against the same release. Exit 0 only when nothing is broken and every check passes.
@@ -24,9 +24,8 @@ fi
 export PI_TATUI_PI_RELEASE=$release
 export PI_CODING_AGENT_DIR=$(mktemp -d -t pi-update-check)
 trap 'rm -rf $PI_CODING_AGENT_DIR' EXIT
-# The tests draw with the user's themes (nightingale); settings such as pi-tatui.json stay out.
-# -L: the themes folder may be a link (to dotfiles); copy what it points to.
-[[ -d $HOME/.pi/agent/themes ]] && cp -RL $HOME/.pi/agent/themes $PI_CODING_AGENT_DIR/
+# The tests draw with the fixture theme (nightingale), never the user's; settings stay out.
+cp -R $harness/fixture-agent/themes $PI_CODING_AGENT_DIR/
 cd $harness
 failed=0
 
