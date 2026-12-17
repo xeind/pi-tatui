@@ -2,6 +2,9 @@
 // Pi-tui's Markdown renders a block in renderToken; this wraps that method for "code" tokens only
 // and restores it at shutdown. The layout and why a code row holds nothing but code are in
 // code-panel-format.ts.
+// The same wrap draws a blockquote's left edge as a space with a coloured background in place of
+// pi's `│ ` border: it looks like a bar but copies as whitespace, and the text keeps its column.
+// Pi still draws the quote; only its theme's quoteBorder changes for the call.
 // A row's code starts one pad cell in. Pi's fullscreen copy takes every selected cell, so the
 // copy method of pi-tui's TuiAltScreen is wrapped too: on a panel row it drops the pad and pi's
 // margin before it. It relies on three TuiAltScreen methods pi-tui does not publish;
@@ -26,9 +29,17 @@ const PAD = `${PAD_MARK} \x1b[28m`;
 const TINT = "customMessageBg";
 /** Narrower than this, a panel has no room; pi's own drawing stays. */
 const MIN_WIDTH = 12;
+/** Pi's quote border, which the quote edge replaces cell for cell. */
+const QUOTE_BORDER = "│ ";
+const QUOTE_EDGE = Symbol.for("code-panel:quote-edge");
 
 type CodeToken = { type: string; text?: string; lang?: string };
-type MarkdownTheme = { highlightCode?: (code: string, lang?: string) => string[]; codeBlock: (text: string) => string };
+type MarkdownTheme = {
+  highlightCode?: (code: string, lang?: string) => string[];
+  codeBlock: (text: string) => string;
+  quoteBorder: (text: string) => string;
+  [QUOTE_EDGE]?: true;
+};
 type RenderToken = (this: { theme: MarkdownTheme }, token: CodeToken, width: number, nextTokenType?: string, ...rest: unknown[]) => string[];
 
 type SelectionPoint = { row: number; col: number };
@@ -83,10 +94,30 @@ function tintCodes(theme: Theme): { open: string; close: string } | undefined {
   return open && !open.startsWith("\x1b[49m") ? { open, close: close ?? "" } : undefined;
 }
 
+/**
+ * The quote edge: a space with the quote border's colour as background, then a plain space. Undefined
+ * when the theme leaves that colour to the terminal (pi's `system` theme with no reported colours).
+ */
+function quoteEdge(theme: Theme): string | undefined {
+  return theme.fg("mdQuoteBorder", "\u0000").startsWith("\x1b[39m") ? undefined : `${theme.style(" ", { bg: theme.colors.mdQuoteBorder })} `;
+}
+
 export function registerCodePanel(pi: ExtensionAPI): void {
   let ui: ExtensionContext["ui"] | undefined;
 
   const wrapper = (original: RenderToken): RenderToken => function (token, width, nextTokenType, ...rest) {
+    if (token.type === "blockquote" && ui?.theme && !this.theme[QUOTE_EDGE]) {
+      const edge = quoteEdge(rowTheme(ui.theme));
+      if (!edge) return original.call(this, token, width, nextTokenType, ...rest);
+      // Nested quotes render through this method again; they find the edge theme already set.
+      const own = this.theme;
+      this.theme = { ...own, quoteBorder: (text) => (text === QUOTE_BORDER ? edge : own.quoteBorder(text)), [QUOTE_EDGE]: true };
+      try {
+        return original.call(this, token, width, nextTokenType, ...rest);
+      } finally {
+        this.theme = own;
+      }
+    }
     const theme = token.type === "code" && width >= MIN_WIDTH && ui?.theme ? rowTheme(ui.theme) : undefined;
     if (!theme) return original.call(this, token, width, nextTokenType, ...rest);
     const tint = tintCodes(theme);

@@ -25,6 +25,7 @@ print "== palette theme harness"
 print "== code panel harness"
 (cd $harness && node --import ./register.mjs simulate_code_panel.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_code_panel_system.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_quote_edge.ts | tail -1)
 
 print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_expand_toggle_rows.ts | tail -1)
