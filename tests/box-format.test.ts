@@ -33,7 +33,7 @@ test("the footer gives test counts, then lines, then the box's own note", () => 
   assert.deepEqual(footerParts({ passed: 3, failed: 0 }, 1, "").map((part) => `${part.kind}:${part.text}`), ["passed:✓ 3", "none-failed:✗ 0", "plain:1 line"]);
   assert.deepEqual(footerParts({ passed: 0, failed: 0 }, 5, "esc close"), [{ text: "5 lines", kind: "plain" }, { text: "esc close", kind: "plain" }]);
   assert.deepEqual(footerParts(undefined, 142, "14 of 142 lines · click for all"), [{ text: "14 of 142 lines · click for all", kind: "plain" }], "a note that counts lines is not repeated");
-  assert.deepEqual(footerParts(undefined, 142, "14/142 \u{F054F}"), [{ text: "14/142 \u{F054F}", kind: "plain" }], "nor is one that counts them as N/M");
+  assert.deepEqual(footerParts(undefined, 142, "14/142 · click to open"), [{ text: "14/142 · click to open", kind: "plain" }], "nor is one that counts them as N/M");
 });
 
 test("a streaming box shows the end of its body, a finished one the start", () => {

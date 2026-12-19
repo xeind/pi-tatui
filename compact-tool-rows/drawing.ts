@@ -593,7 +593,6 @@ function waveText(ms: number, theme: Theme, wave?: { shape: number; reverse?: bo
 /** Body lines a detail panel shows until it is clicked to show them all. */
 export const PANEL_ROWS = 14;
 
-/** Nerd Font unfold_more and unfold_less (U+F054F, U+F054E): a panel that shows part of its lines, or all of them. */
 /**
  * Lines with each tab written as the three spaces pi-tui measures it as. A terminal draws a raw tab to
  * the next tab stop, up to eight cells, so a line holding one is wider than its measured width and wraps.
@@ -610,12 +609,18 @@ export function truncatePlain(text: string, width: number, pad = false): string 
   return truncateToWidth(text, width, "…", pad).replace(/\x1b\[[0-9;:]*m/g, "");
 }
 
-const UNFOLD_MORE = "\u{F054F}";
-const UNFOLD_LESS = "\u{F054E}";
+/** What a click on a panel does. The panel never scrolls: the wheel always scrolls the transcript. */
+const PANEL_HINTS = [" · click to open", " · click to fold"];
 
-/** The bottom-edge note of a panel with more than PANEL_ROWS lines: "14/44 󰕏", or "44/44 󰕎" once opened. */
+/** The bottom-edge note of a panel with more than PANEL_ROWS lines: "14/44 · click to open", or "44/44 · click to fold" once opened. */
 export function panelNote(lines: number, full: boolean): string {
-  return full ? `${lines}/${lines} ${UNFOLD_LESS}` : `${PANEL_ROWS}/${lines} ${UNFOLD_MORE}`;
+  return full ? `${lines}/${lines}${PANEL_HINTS[1]}` : `${PANEL_ROWS}/${lines}${PANEL_HINTS[0]}`;
+}
+
+/** A note wider than `width` drops a panel's click hint whole, so a cut never ends mid-word in it. */
+function fitNote(note: string, width: number): string {
+  if (visibleWidth(note) <= width) return note;
+  return PANEL_HINTS.reduce((text, hint) => text.replace(hint, ""), note);
 }
 
 /** What a box's side borders say about a call that is streaming or longer than the box. */
@@ -638,7 +643,7 @@ export function boxLines(title: string, body: string[], note: string, width: num
   if (width < 4) return [];
   const inner = width - 4;
   const top = truncateToWidth(` ${title} `, inner, "…");
-  const bottom = note ? truncateToWidth(` ${note} `, inner, "…") : "";
+  const bottom = note ? truncateToWidth(` ${fitNote(note, inner - 2)} `, inner, "…") : "";
   const thumb = marks.slice ? thumbRows(marks.slice.top, body.length, marks.slice.total) : undefined;
   const left = (row: number) => {
     if (row === marks.tailRow) return theme.fg("accent", "▌");
