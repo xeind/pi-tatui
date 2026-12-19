@@ -47,6 +47,7 @@ import {
   stateCounts,
   type TreeSettings,
   currentAction,
+  isExplicitKey,
   narrowAction,
   observeAgent,
   queuedText,
@@ -61,6 +62,7 @@ import {
   shortModel,
   taskOf,
   treeSummary,
+  unnamedWorkflow,
   type AgentCall,
   type AgentState,
   type Workflow,
@@ -298,10 +300,10 @@ let ui: ExtensionContext["ui"] | undefined;
 let boardShown = false;
 let boardRender: (() => void) | undefined;
 
-/** What a workflow is called on the board: its name, the name its run call gave, its one call's key, or its id. */
+/** What a workflow is called on the board: its name, the name its run call gave, what its calls make it (see unnamedWorkflow), or its id. */
 function workflowName(wid: string, workflow: Workflow, calls: AgentCall[]): string {
   const given = [...records.values()].find((record) => record.wid === wid)?.args.name;
-  return workflow.name || (typeof given === "string" && given) || (calls.length === 1 ? calls[0].key : wid);
+  return workflow.name || (typeof given === "string" && given) || unnamedWorkflow(calls) || wid;
 }
 
 /**
@@ -583,17 +585,25 @@ function agentRow(
             ? "waiting on your answer"
             : question || task.split("\n")[0]
           : task.split("\n")[0];
-  const summary = truncatePlain(said || call.key, Math.max(8, width - fixed), true);
-  const summaryText =
+  // A call the run gave a key leads with it, so calls whose tasks start alike are told apart:
+  // "finish-line · Repo: ~/dev/…". A narrow working row keeps its room for the action.
+  const keyed = isExplicitKey(call.key) && (ended(state) || (state === "working" && !narrow));
+  const lead = `${call.key} · `;
+  const summary = truncatePlain(keyed && said ? lead + said : said || call.key, Math.max(8, width - fixed), true);
+  // The key keeps the default ink and never lands; what follows it is drawn as the row's text alone would be.
+  const named = keyed && summary.startsWith(lead);
+  const body = named ? summary.slice(lead.length) : summary;
+  const bodyText =
     state !== "working"
-      ? state === "queued" || pill
-        ? theme.fg("dim", summary)
-        : summary
+      ? state === "queued" || pill || named
+        ? theme.fg("dim", body)
+        : body
       : seen?.action !== undefined
         ? // The action lands bright when it changes and settles to dim; an agent that stays on one action stays flat.
           // Only what differs from the action before lights up: "reading auth.ts" to "reading session.ts" keeps "reading" still.
-          landingCells(summary, changedCharacters(actionBefore, summary), seen.actionAt === undefined ? 0 : settleLevel(now - seen.actionAt, LANDING_MS), theme)
-        : sweepText(summary, now, theme);
+          landingCells(body, changedCharacters(actionBefore, body), seen.actionAt === undefined ? 0 : settleLevel(now - seen.actionAt, LANDING_MS), theme)
+        : sweepText(body, now, theme);
+  const summaryText = named ? `${call.key}${theme.fg("dim", " · ")}${bodyText}` : keyed ? summary : bodyText;
   // A queued agent's circle brightens and dims slowly in place; nothing else on its row moves.
   const pulse = breath(now, ASKING_ARM_MS);
   const glyph = pill

@@ -4,6 +4,7 @@
 //   - A tool call open: "editing drawing.ts".
 //   - That call closed and none open: "thinking · last edited drawing.ts"; below 64 columns
 //     "thinking · edited drawing.ts". The board's line says the same at 80 and 44 columns.
+//   - From 64 columns the row leads with the call's key, which the run gave: "panel-note · …".
 //   - A new action lands bright only where it differs from the one before, at a wide and a narrow
 //     width: "thinking · last " (or "thinking · ") stays dim.
 //   - At every width from 8 to 160 a row and a board line are no wider than the width, with no style
@@ -170,22 +171,23 @@ async function until(width: number, said: string): Promise<string> {
 
 // 1. Never any tool call: the task's first line, and "working" on the board.
 await advance(2_000);
-assert.ok(flat(row(120)).includes("worker Fix the panel note."), `the task when no tool was ever seen: ${flat(row(120))}`);
+assert.ok(flat(row(120)).includes("worker panel-note · Fix the panel note."), `the task when no tool was ever seen: ${flat(row(120))}`);
 assert.ok(!flat(row(120)).includes("thinking"), "no thinking text without a tool call");
 assert.ok(boardLine(80).includes("panel-note working"), `the board says working: ${boardLine(80)}`);
 console.log(`1 ok · no tool yet: ${flat(row(120)).trim()}`);
 
 // 2. A tool call open.
 appendFileSync(session, asked("x1", "edit", { path: "/repo/src/drawing.ts" }));
-await until(120, "worker editing drawing.ts");
+await until(120, "worker panel-note · editing drawing.ts");
 assert.ok(boardLine(80).includes("panel-note editing drawing.ts"), `the board says the open call: ${boardLine(80)}`);
 console.log(`2 ok · open call: ${flat(row(120)).trim()}`);
 
 // 3. The call closed and none open: the model is thinking.
 appendFileSync(session, result("x1"));
-await until(120, "worker thinking · last edited drawing.ts");
-assert.ok(flat(row(63)).includes("worker thinking · edited drawing.ts"), `a narrow row drops "last": ${flat(row(63))}`);
-assert.ok(flat(row(64)).includes("worker thinking · last edited"), `at 64 the row keeps "last": ${flat(row(64))}`);
+await until(120, "worker panel-note · thinking · last edited drawing.ts");
+assert.ok(flat(row(63)).includes("worker thinking · edited drawing.ts"), `a narrow row drops "last" and the key: ${flat(row(63))}`);
+assert.ok(flat(row(64)).includes("worker panel-note · thinking ·"), `at 64 the row leads with the key: ${flat(row(64))}`);
+assert.ok(flat(row(100)).includes("worker panel-note · thinking · last edited"), `a wide row keeps "last": ${flat(row(100))}`);
 assert.ok(boardLine(80).includes("panel-note thinking · last edited drawing.ts"), `the board at 80: ${boardLine(80)}`);
 assert.ok(boardLine(44).includes("bugs 0/1 thinking · edited drawin"), `the board at 44: ${boardLine(44)}`);
 console.log(`3 ok · thinking: ${flat(row(120)).trim()} | 50: ${flat(row(50)).trim()}`);

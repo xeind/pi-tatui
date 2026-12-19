@@ -281,6 +281,22 @@ export function sessionPath(home: string, wid: string, key: string, gen: number)
   return `${home}/w/${wid}/x/${encodeURIComponent(key)}@${gen}/session.jsonl`;
 }
 
+/** Whether the run gave this key, as against `tasks:<n>` or `chain:<n>`, the names the CLI makes up. */
+export const isExplicitKey = (key: string): boolean => !/^(tasks|chain):\d+$/.test(key);
+
+/**
+ * What a workflow with no name is called: the keys the run gave its calls, else its one call's agent,
+ * "2 delegates" when all calls share one agent, or "3 calls". Undefined when there are no calls.
+ */
+export function unnamedWorkflow(calls: AgentCall[]): string | undefined {
+  if (calls.length === 0) return undefined;
+  const explicit = calls.map((call) => call.key).filter(isExplicitKey);
+  if (explicit.length > 0) return explicit.join(", ");
+  const agents = new Set(calls.map((call) => call.agent ?? "command"));
+  if (calls.length === 1) return [...agents][0];
+  return agents.size === 1 ? `${calls.length} ${[...agents][0]}s` : `${calls.length} calls`;
+}
+
 /** "queued · after writer", or "queued" when the orchestrator gives no reason. */
 export function queuedText(call: AgentCall): string {
   const why = call.queuedFor?.detail?.trim();
