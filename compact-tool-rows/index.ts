@@ -64,6 +64,7 @@ import { registerSettingsPicker } from "./settings-picker.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
+import { printedFile } from "./shell-format.ts";
 import { patchStatusLines, reportPatchesTo } from "./pi-patches.ts";
 import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
@@ -738,7 +739,10 @@ function detailLines(record: CallRecord, width: number, theme: Theme): Detail {
     const readable = record.result?.details as { terminalTextExpanded?: unknown; terminalText?: unknown } | undefined;
     const forReader = record.toolName === "web_explore" ? (readable?.terminalTextExpanded ?? readable?.terminalText) : undefined;
     const output = typeof forReader === "string" && forReader ? forReader : outputText(record.result);
-    if (record.toolName === "read" && output && record.status !== "failed") addCode(output, record.args.path);
+    // A bash command that prints one file unchanged (`head -n 40 a.ts`) shows it as that file's code.
+    const printed = record.toolName === "bash" ? printedFile(String(record.args.command ?? "")) : undefined;
+    const codePath = record.toolName === "read" ? record.args.path : printed && getLanguageFromPath(printed) ? printed : undefined;
+    if (codePath !== undefined && output && record.status !== "failed") addCode(output, codePath);
     else {
       for (const line of (output || "(no output)").split("\n")) {
         add(outputSpans(line).map((span) => theme.fg(OUTPUT_COLOR[span.kind], span.text)).join(""));

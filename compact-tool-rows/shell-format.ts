@@ -86,3 +86,38 @@ export function shellTokens(code: string): ShellToken[] {
   }
   return out;
 }
+
+/** A word that is a plain argument: unquoted text with no shell meaning, or a quoted string with no expansion. */
+const PLAIN_WORD = /^(?:[^\s'"\\$`|;&<>(){}[\]*?~]+|'[^']*'|"[^"$`\\]*")+$/;
+/** A head or tail count: `40`, `+40` (tail from line 40). */
+const COUNT = /^\+?\d+$/;
+/** A sed script that prints a line or a range of lines: `10p`, `10,80p`, `10,$p`. */
+const SED_PRINT = /^\d+(?:,(?:\d+|\$))?p$/;
+
+/**
+ * The one file a command prints unchanged, so its output can be coloured as that file's code:
+ * `cat f`, `head -n 40 f`, `tail -20 f`, `sed -n '10,80p' f`. Undefined for anything else,
+ * including pipes, redirects, chains, globs, expansions, several files, and `cat -n`, whose
+ * line numbers are not code.
+ */
+export function printedFile(command: string): string | undefined {
+  const words = command.trim().split(/\s+/);
+  if (!words.every((word) => PLAIN_WORD.test(word))) return undefined;
+  const [verb, ...args] = words.map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, "$1$2"));
+  const files: string[] = [];
+  let script = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!arg.startsWith("-") || arg === "-") files.push(arg);
+    else if (verb === "head" || verb === "tail") {
+      if (arg === "-n" || arg === "-c") {
+        if (!COUNT.test(args[++i] ?? "")) return undefined;
+      } else if (!/^-[nc]?\d+$|^--(?:lines|bytes)=\+?\d+$|^-[qfF]$/.test(arg)) return undefined;
+    } else if (verb === "sed" && arg === "-n" && !script) {
+      if (!SED_PRINT.test(args[++i] ?? "")) return undefined;
+      script = true;
+    } else return undefined;
+  }
+  if (verb === "sed" ? !script : verb !== "cat" && verb !== "head" && verb !== "tail") return undefined;
+  return files.length === 1 && files[0] !== "-" ? files[0] : undefined;
+}
