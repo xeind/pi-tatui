@@ -25,6 +25,7 @@ let resolver: any;
 const pi: any = {
   on: (name: string, fn: Function) => handlers.set(name, fn),
   events: { on: () => () => {} },
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: any) => (resolver = fn),
 };
 registerSubagentTree(pi);

@@ -130,7 +130,11 @@ test("an agent's current action is the tool call with no result yet", () => {
   assert.equal(currentAction([asked("1", "edit", { path: "/x/schema.ts" })].join("\n")), "editing schema.ts");
   assert.equal(currentAction([asked("1", "bash", { command: "cd /repo && npm test" })].join("\n")), "running npm test");
   assert.equal(currentAction([asked("1", "web_explore", {})].join("\n")), "running web_explore");
-  assert.equal(currentAction([asked("1", "read", { path: "a.ts" }), answered("1")].join("\n")), undefined, "nothing is in flight");
+  assert.equal(currentAction([asked("1", "read", { path: "/x/a.ts" }), answered("1")].join("\n")), "thinking · last read a.ts", "nothing is in flight");
+  assert.equal(currentAction([asked("1", "read", { path: "a.ts" }), answered("1"), asked("2", "bash", { command: "cd /r && npm test" }), answered("2")].join("\n")), "thinking · last ran npm test");
+  assert.equal(currentAction([asked("1", "write", { path: "/x/drawing.ts" }), answered("1")].join("\n")), "thinking · last edited drawing.ts");
+  assert.equal(currentAction([asked("1", "web_explore", {}), answered("1")].join("\n")), "thinking · last ran web_explore");
+  assert.equal(currentAction(answered("7")), undefined, "a result whose call is before the tail names nothing");
   assert.equal(currentAction(`{"type":"mess\n${asked("9", "read", { path: "b.ts" })}\n`), "reading b.ts", "a line cut in half is skipped");
   assert.equal(currentAction(""), undefined);
 });

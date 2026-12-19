@@ -143,6 +143,7 @@ let resolver: any;
 const pi: any = {
   on: (name: string, fn: Function) => handlers.set(name, fn),
   events: { on: (_channel: string, fn: Function) => ((activity = fn), () => {}) },
+  registerEntryRenderer: () => {},
   registerToolRenderer: (fn: any) => (resolver = fn),
 };
 registerSubagentTree(pi);

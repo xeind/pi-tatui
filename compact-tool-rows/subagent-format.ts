@@ -19,6 +19,8 @@ export type AgentCall = {
 
 export type Workflow = {
   wid: string;
+  /** The name the run was given, when it was given one. */
+  name?: string;
   status: string;
   startedAt?: number;
   endedAt?: number;
@@ -224,13 +226,36 @@ export function beatTide(beats: number[], now: number): { glyph: string; level: 
 
 type SessionToolCall = { id?: string; type?: string; name?: string; arguments?: Record<string, unknown> };
 
+/** "reading auth.ts", "editing auth.ts", "running npm test", "running <tool>"; in the past tense once `done`. */
+function toolAction(tool: SessionToolCall & { name: string }, done: boolean): string {
+  const given = tool.arguments ?? {};
+  const file = String(given.path ?? given.file_path ?? "").split("/").pop() ?? "";
+  const [read, edited, ran] = done ? ["read", "edited", "ran"] : ["reading", "editing", "running"];
+  if (tool.name === "read") return `${read} ${file}`.trimEnd();
+  if (tool.name === "edit" || tool.name === "write") return `${edited} ${file}`.trimEnd();
+  if (tool.name === "bash") return `${ran} ${withoutLeadingCd(String(given.command ?? "").replace(/\s+/g, " ").trim())}`.trimEnd();
+  return `${ran} ${tool.name}`;
+}
+
+const THINKING_LAST = "thinking · last ";
+
+/** An action as a narrow row says it: "thinking · last ran npm test" is "thinking · ran npm test". */
+export function narrowAction(action: string): string;
+export function narrowAction(action: string | undefined): string | undefined;
+export function narrowAction(action: string | undefined): string | undefined {
+  return action?.startsWith(THINKING_LAST) ? `thinking · ${action.slice(THINKING_LAST.length)}` : action;
+}
+
 /**
  * What an agent is doing now, from the end of its session file: the tool call that has no result
- * yet, as "reading auth.ts", "editing auth.ts", "running npm test" or "running <tool>". Undefined
- * when no tool call is in flight. A first line cut in half by reading only the file's end is skipped.
+ * yet, as "reading auth.ts", "editing auth.ts", "running npm test" or "running <tool>". With none in
+ * flight, the model is thinking: "thinking · last ran npm test", from the last call that got its
+ * result. Undefined when the tail holds no tool call at all. A first line cut in half by reading only
+ * the file's end is skipped.
  */
 export function currentAction(sessionTail: string): string | undefined {
   const open = new Map<string, SessionToolCall>();
+  let closed: SessionToolCall | undefined;
   for (const line of sessionTail.split("\n")) {
     let message: { role?: string; content?: unknown; toolCallId?: string } | undefined;
     try {
@@ -241,17 +266,14 @@ export function currentAction(sessionTail: string): string | undefined {
     if (message?.role === "assistant" && Array.isArray(message.content)) {
       for (const part of message.content as SessionToolCall[]) if (part.type === "toolCall" && part.id) open.set(part.id, part);
     } else if (message?.role === "toolResult" && message.toolCallId) {
+      closed = open.get(message.toolCallId) ?? closed;
       open.delete(message.toolCallId);
     }
   }
   const tool = [...open.values()].at(-1);
-  if (!tool?.name) return undefined;
-  const given = tool.arguments ?? {};
-  const file = String(given.path ?? given.file_path ?? "").split("/").pop() ?? "";
-  if (tool.name === "read") return `reading ${file}`.trimEnd();
-  if (tool.name === "edit" || tool.name === "write") return `editing ${file}`.trimEnd();
-  if (tool.name === "bash") return `running ${withoutLeadingCd(String(given.command ?? "").replace(/\s+/g, " ").trim())}`.trimEnd();
-  return `running ${tool.name}`;
+  if (tool?.name) return toolAction({ ...tool, name: tool.name }, false);
+  if (open.size === 0 && closed?.name) return `${THINKING_LAST}${toolAction({ ...closed, name: closed.name }, true)}`;
+  return undefined;
 }
 
 /** Where pi-durable-subagents keeps one call's session, under its state folder. */

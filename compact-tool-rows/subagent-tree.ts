@@ -47,6 +47,7 @@ import {
   stateCounts,
   type TreeSettings,
   currentAction,
+  narrowAction,
   observeAgent,
   queuedText,
   sessionPath,
@@ -64,6 +65,8 @@ import {
   type AgentState,
   type Workflow,
 } from "./subagent-format.ts";
+import { FINISH_ENTRY, finishLine, finishRecord, type FinishRecord } from "./subagent-finish.ts";
+import { boardLines, type BoardItem } from "./subagent-board.ts";
 
 const TOOL = "subagents";
 const ACTIVITY_CHANNEL = "durable-subagents:activity";
@@ -144,8 +147,9 @@ function stateKey(workflow: Workflow | undefined): string {
   return `${isLive(workflow)}:${latestCalls(workflow.calls).map((call) => `${call.key}=${agentState(call, workflow)}`).join(",")}`;
 }
 
-/** What has been seen of each agent across polls: its activity, and what it is doing now. */
+/** What has been seen of each agent across polls: its state, its activity, and what it is doing now. */
 type Watched = {
+  state: AgentState;
   pulse: AgentPulse;
   action: string | undefined;
   actionAt: number | undefined;
@@ -209,8 +213,18 @@ function sessionAction(path: string, seen: Watched | undefined): { action: strin
   }
 }
 
-/** Take one poll of a workflow: note each agent's activity, and what each working agent does now. */
-function watch(wid: string, workflow: Workflow): void {
+/** Puts one finish line in the transcript; set by registerSubagentTree. */
+let appendFinish: (record: FinishRecord) => void = () => {};
+
+const ended = (state: AgentState): state is "done" | "failed" => state === "done" || state === "failed";
+
+/**
+ * Take one poll of a workflow: note each agent's state and activity, and what each working agent
+ * does now. Returns the calls seen to end since the last poll. An agent seen for the first time is
+ * a baseline, so a call already over when its tree is restored or reloaded is not among them.
+ */
+function watch(wid: string, workflow: Workflow): FinishRecord[] {
+  const finished: FinishRecord[] = [];
   const now = Date.now();
   const home = process.env.DSA_HOME || `${homedir()}/.pi/durable-subagents`;
   const before = watched.get(wid);
@@ -218,12 +232,14 @@ function watch(wid: string, workflow: Workflow): void {
   for (const call of latestCalls(workflow.calls)) {
     const seen = before?.get(call.key);
     const pulse = observeAgent(seen?.pulse, call, now);
-    const working = agentState(call, workflow) === "working";
+    const state = agentState(call, workflow);
+    if (seen && !ended(seen.state) && ended(state)) finished.push(finishRecord(call, state));
+    const working = state === "working";
     const { action, tail } = working ? sessionAction(sessionPath(home, wid, call.key, call.gen), seen) : { action: undefined, tail: undefined };
     // The first sight of an agent is a baseline, so a tree that was reloaded or restored does not flash.
     const swapped = seen !== undefined && action !== undefined && action !== seen.action;
     const actionAt = swapped ? now : seen?.actionAt;
-    after.set(call.key, { pulse, action, actionAt, actionBefore: swapped ? seen.action : seen?.actionBefore, tail });
+    after.set(call.key, { state, pulse, action, actionAt, actionBefore: swapped ? seen.action : seen?.actionBefore, tail });
     // A beat moves only a heartbeat that is drawn: a working agent's, with the setting on.
     if (pulse !== seen?.pulse && seen && working && treeSettings.heartbeat !== "none") settling.set(wid, now + BEAT_ENDS_MS);
     if (actionAt === now) settling.set(wid, Math.max(settling.get(wid) ?? 0, now + LANDING_MS));
@@ -241,6 +257,7 @@ function watch(wid: string, workflow: Workflow): void {
     }
   }
   counted.set(wid, { counts, changedAt });
+  return finished;
 }
 
 function refresh(wid: string): void {
@@ -261,13 +278,85 @@ function refresh(wid: string): void {
       if (!Array.isArray(workflow.calls)) throw new Error("no calls");
       tracked.workflow = workflow;
       tracked.failed = false;
-      watch(wid, workflow);
+      const finished = watch(wid, workflow);
+      // A reply that lands after the session has shut down adds nothing to its transcript.
+      if (active) for (const record of finished) appendFinish(record);
     } catch {
       // A pruned workflow or a busy orchestrator: keep what is known; the row falls back to the package's text.
       tracked.failed = true;
     }
     if (active) redraw(new Set([wid]), stateKey(tracked.workflow) !== before || tracked.failed);
+    syncBoard();
   });
+}
+
+const BOARD_WIDGET = "subagent-board";
+/** The states that keep a workflow on the board, in the order the board lists them: the one that needs the user first. */
+const LIVE_STATES = ["asking", "working", "queued"] as const;
+/** Where the board is drawn; set at session start when pi has a UI. */
+let ui: ExtensionContext["ui"] | undefined;
+let boardShown = false;
+let boardRender: (() => void) | undefined;
+
+/** What a workflow is called on the board: its name, the name its run call gave, its one call's key, or its id. */
+function workflowName(wid: string, workflow: Workflow, calls: AgentCall[]): string {
+  const given = [...records.values()].find((record) => record.wid === wid)?.args.name;
+  return workflow.name || (typeof given === "string" && given) || (calls.length === 1 ? calls[0].key : wid);
+}
+
+/**
+ * One board item for each workflow with a call working, asking or queued, from what the polls
+ * have seen. A workflow whose last poll failed is left out until a poll answers again.
+ */
+function boardItems(): BoardItem[] {
+  const items: BoardItem[] = [];
+  const now = Date.now();
+  for (const [wid, tracked] of workflows) {
+    const workflow = tracked.workflow;
+    if (!workflow || tracked.failed) continue;
+    const calls = latestCalls(workflow.calls);
+    const states = calls.map((call) => agentState(call, workflow));
+    const state = LIVE_STATES.find((live) => states.includes(live));
+    if (!state) continue;
+    // The call in the workflow's state with the most tool calls speaks for it.
+    const busiest = calls.filter((_, index) => states[index] === state).reduce((best, call) => ((call.tools ?? 0) > (best.tools ?? 0) ? call : best));
+    const action =
+      state === "asking"
+        ? questionOf(busiest, workflow) || "waiting on your answer"
+        : state === "queued"
+          ? queuedText(busiest)
+          : (watched.get(wid)?.get(busiest.key)?.action ?? "working");
+    items.push({
+      name: workflowName(wid, workflow, calls),
+      state,
+      done: states.filter((one) => one === "done").length,
+      total: calls.length,
+      key: busiest.key,
+      agent: busiest.agent ?? "command",
+      tools: busiest.tools ?? 0,
+      action,
+      ranMs: workflow.startedAt === undefined ? undefined : (workflow.endedAt ?? now) - workflow.startedAt,
+    });
+  }
+  return items.sort((a, b) => LIVE_STATES.indexOf(a.state) - LIVE_STATES.indexOf(b.state));
+}
+
+/** Show the board while some workflow is live and remove it once none is; redraw it while shown. */
+function syncBoard(): void {
+  const live = active && ui !== undefined && boardItems().length > 0;
+  if (live && !boardShown) {
+    ui?.setWidget(BOARD_WIDGET, (tui, theme) => {
+      boardRender = () => tui.requestRender();
+      const drawn = rowTheme(theme);
+      return { render: (width: number) => boardLines(boardItems(), width, drawn), invalidate() {} };
+    });
+    boardShown = true;
+  } else if (!live && boardShown) {
+    ui?.setWidget(BOARD_WIDGET, undefined);
+    boardShown = false;
+    boardRender = undefined;
+  }
+  boardRender?.();
 }
 
 /**
@@ -292,6 +381,8 @@ function tick(now: number): boolean {
     refreshAll = false;
   }
   redraw(moving);
+  // The board's spinners and times move on the tree's frames; it is removed before they stop.
+  boardRender?.();
   return true;
 }
 
@@ -476,6 +567,9 @@ function agentRow(
   const noteColumn = narrow ? 0 : NOTE_COLUMN;
   const durationText = formatDuration(ran);
   const durationColumn = narrow ? visibleWidth(durationText) : DURATION_COLUMN;
+  // A narrow row drops the "last" of "thinking · last ran npm test", in the action before as well, so the landing compares like with like.
+  const action = narrow ? narrowAction(seen?.action) : seen?.action;
+  const actionBefore = narrow ? narrowAction(seen?.actionBefore) : seen?.actionBefore;
   const fixed = 2 * record.outputPad + 5 + AGENT_COLUMN + 2 + noteColumn + durationColumn + visibleWidth(beat) + (pill ? ASKING_PILL.length - 1 : wave ? WAVE_CELLS - 1 : 0);
   // A working agent's row says what it does now, when that is known; a queued one says what it waits
   // for; an asking one gives its question, or points to the line under the pill that does.
@@ -483,7 +577,7 @@ function agentRow(
     state === "queued"
       ? queuedText(call)
       : state === "working"
-        ? (seen?.action ?? task.split("\n")[0])
+        ? (action ?? task.split("\n")[0])
         : state === "asking"
           ? pill
             ? "waiting on your answer"
@@ -498,7 +592,7 @@ function agentRow(
       : seen?.action !== undefined
         ? // The action lands bright when it changes and settles to dim; an agent that stays on one action stays flat.
           // Only what differs from the action before lights up: "reading auth.ts" to "reading session.ts" keeps "reading" still.
-          landingCells(summary, changedCharacters(seen.actionBefore, summary), seen.actionAt === undefined ? 0 : settleLevel(now - seen.actionAt, LANDING_MS), theme)
+          landingCells(summary, changedCharacters(actionBefore, summary), seen.actionAt === undefined ? 0 : settleLevel(now - seen.actionAt, LANDING_MS), theme)
         : sweepText(summary, now, theme);
   // A queued agent's circle brightens and dims slowly in place; nothing else on its row moves.
   const pulse = breath(now, ASKING_ARM_MS);
@@ -720,6 +814,12 @@ function startedWorkflow(args: Record<string, unknown>, details: unknown): strin
 }
 
 export function registerSubagentTree(pi: ExtensionAPI): void {
+  appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
+  // A finish line holds still: it never asks for a frame.
+  pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => ({
+    render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme))] : []),
+    invalidate() {},
+  }));
   // Runs of another session or branch are not drawn here: drop them and stop polling their workflows.
   const prune = (ctx: ExtensionContext) => {
     const drawn = new Set<string>();
@@ -735,6 +835,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
     for (const wid of workflows.keys()) if (!tracked.has(wid)) workflows.delete(wid);
     // What was seen of a workflow goes with it.
     for (const map of [watched, counted, settling]) for (const wid of map.keys()) if (!workflows.has(wid)) map.delete(wid);
+    syncBoard();
   };
   pi.on("agent_end", () => {
     // A subagents call with no result once the agent has stopped was interrupted: settle it, so it
@@ -748,6 +849,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
   });
   pi.on("session_start", (_event, ctx) => {
     active = true;
+    ui = ctx.hasUI ? ctx.ui : undefined;
     prune(ctx);
   });
   pi.on("session_tree", (_event, ctx) => prune(ctx));
@@ -757,6 +859,8 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
     active = false;
     stopListening?.();
     stopFrames(treeClock);
+    syncBoard();
+    ui = undefined;
   });
   stopListening = pi.events.on(ACTIVITY_CHANNEL, () => {
     if (workflows.size === 0) return;
