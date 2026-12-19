@@ -43,8 +43,11 @@ const KEY_MIN = 4;
 /**
  * The line at `width`. Where the full line does not fit, the call count goes first, then the agent
  * name with the separators: "✓ panel-note done 4m 10s checks pass". Then the key is cut, then the line.
+ * Like pi's own rows, it keeps one blank cell at each edge: pi's full screen draws its scrollbar
+ * over the last cell of the width an entry gets.
  */
-export function finishLine(record: FinishRecord, width: number, theme: Theme): string {
+export function finishLine(record: FinishRecord, fullWidth: number, theme: Theme): string {
+  const width = fullWidth - 1;
   const failed = record.state === "failed";
   const glyph = theme.fg(failed ? "error" : "success", failed ? "✗" : "✓");
   const verb = theme.fg(failed ? "error" : "dim", `${record.state} ${formatDuration(record.ranMs)}`.trimEnd());

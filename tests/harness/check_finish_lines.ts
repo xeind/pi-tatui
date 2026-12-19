@@ -7,6 +7,8 @@
 //   - The checks token shows only when the call's output ends with a `checks: pass|fail` line.
 //   - The line matches the brief at 80 and 44 columns, and at every width from 8 to 160 it is one
 //     line, no wider than the width, with no style code cut in half.
+//   - On pi's full screen, with the transcript scrollbar showing, no finish line reaches the
+//     scrollbar column at any width from 8 to 160.
 //   - Once the workflow is over, the tree's frame owner leaves the frame clock and the status CLI is
 //     not called again; drawing an entry asks for no frame.
 // Time is fake (as in simulate_tree_sessions.ts): Date.now is a counter that moves 40 ms with each
@@ -17,8 +19,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { PI_THEME } from "./pi-release.mjs";
+import { Container, Text, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
+import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
 
 let clock = 1_000_000_000_000;
 Date.now = () => clock;
@@ -231,6 +233,8 @@ const cases = [
   { key: "x".repeat(70), agent: "a-very-long-agent-name-that-goes-on", state: "failed", ranMs: 3_600_000, tools: 1_234, checks: "fail" },
   { key: "修正-パネル-幅", agent: "実装者", state: "done", checks: "pass" },
   { key: "tasks:0", agent: "command", state: "done", ranMs: 900 },
+  // Seen in pi at 46 columns as "… · 1 cal│": the line was exactly 46 wide.
+  { key: "tasks:1", agent: "delegate", state: "done", ranMs: 74_000, tools: 1 },
   { key: "k", state: "done" },
 ];
 let drawn = 0;
@@ -245,6 +249,53 @@ for (const data of cases) {
   }
 }
 console.log(`7-8 ok · brief lines at 80 and 44; ${drawn} lines at widths 8-160 fit`);
+
+// 8b. The same entries on pi's full screen: pi's transcript viewport, scrollbar "auto" (pi's default),
+// scrolled so the scrollbar shows. Pi paints the scrollbar over the last column of the width an entry
+// gets, so a finish line that reaches that column loses its last cell.
+const { initTheme } = await import(PI_THEME);
+const { CustomEntryComponent } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/interactive/components/custom-entry.js`);
+const { createChatViewport } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/interactive/chat-viewport.js`);
+initTheme("dark");
+const terminal: any = {
+  start: () => {}, stop: () => {}, drainInput: async () => {}, write: () => {}, columns: 80, rows: 24, kittyProtocolActive: false,
+  moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
+  setTitle: () => {}, setProgress: () => {}, setProgramStatus: () => {},
+};
+class Screen extends TuiAltScreen {
+  draw(): void {
+    this.doRender();
+  }
+}
+const documentRows = new Container();
+for (let i = 0; i < 30; i++) documentRows.addChild(new Text("filler", 1, 0));
+const shownEntries = cases.map((data) => new CustomEntryComponent({ ...finishes()[0], data }, renderer, 1));
+for (const component of shownEntries) documentRows.addChild(component);
+const dock = { pendingMessages: new Container(), status: new Container(), editor: new Container(), footer: new Container() };
+const viewport = createChatViewport({ document: documentRows, ...dock, scrollbar: "auto" });
+// Mounted as pi's interactive mode mounts it (mountInteractiveTui).
+const fullScreen = new Screen(terminal, false);
+for (const component of [documentRows, ...Object.values(dock)]) fullScreen.addChild(component);
+fullScreen.setLayoutRoot(viewport.root);
+fullScreen.start();
+fullScreen.draw();
+viewport.transcript.setScrollbarActive(true);
+const SCROLLBAR = /[│┃█]$/;
+let onScreen = 0;
+for (let width = 8; width <= 160; width++) {
+  terminal.columns = width;
+  fullScreen.draw();
+  const rows = fullScreen.getScreenLines().map(plain).filter((row) => /^ [✓✗] /.test(row));
+  assert.equal(rows.length, cases.length, `every finish line is on screen at ${width}: ${JSON.stringify(rows)}`);
+  for (const [index, row] of rows.entries()) {
+    assert.ok(SCROLLBAR.test(row) && visibleWidth(row) === width, `the scrollbar is drawn at column ${width - 1}: ${JSON.stringify(row)}`);
+    const want = plain(shownEntries[index].render(width).at(-1)).trimEnd();
+    assert.equal(row.replace(SCROLLBAR, "").trimEnd(), want, `the finish line stops short of the scrollbar at ${width}`);
+    onScreen++;
+  }
+}
+fullScreen.stop();
+console.log(`8b ok · ${onScreen} finish lines on pi's full screen at widths 8-160 stop short of the scrollbar`);
 
 // 9. The checks token is read only from the last line with text on it.
 assert.equal(checksResult("done\nchecks: pass"), "pass");
