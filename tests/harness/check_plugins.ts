@@ -3,7 +3,7 @@
 // once pi-tatui loads:
 //   - compactRows and subagentTree: pi's own renderer draws bash and subagents calls;
 //   - planSteps, chatAnimations: no plan or show_animation tool; sessionDashboard, confetti: no
-//     /tatui-session or /confetti; phaseLine: no phase line widget when pi waits on a prompt;
+//     /tatui-session or /confetti; overlays: no screen fx patch (confetti keeps it); phaseLine: no phase line widget when pi waits on a prompt;
 //   - a plugin that patches pi: each of its patches is off, named as "plugins.<name>": false;
 //   - /tatui-status lists the plugins that are off;
 //   - an extension's registerPlugin entry is listed, and its switch reads off when set false.
@@ -91,7 +91,9 @@ const PRESENT: Record<string, (loaded: Loaded) => boolean> = {
   planSteps: (loaded) => loaded.tools.has("update_plan"),
   phaseLine: (loaded) => loaded.widgets.has("phase-line"),
   chatAnimations: (loaded) => loaded.tools.has("show_animation"),
-  confetti: (loaded) => loaded.commands.has("confetti") && patchStates().get("screen fx")?.state === "held",
+  // overlays owns the screen layer; confetti is only /confetti, which falls back to a chat entry without it.
+  overlays: () => patchStates().get("screen fx")?.state === "held",
+  confetti: (loaded) => loaded.commands.has("confetti"),
   sessionDashboard: (loaded) => loaded.commands.has("tatui-session"),
 };
 const patched = (name: string) => PLUGINS.find((plugin: { name: string }) => plugin.name === name)?.patches ?? [];

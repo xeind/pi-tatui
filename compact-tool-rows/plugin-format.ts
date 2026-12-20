@@ -22,7 +22,8 @@ export const PLUGINS: readonly Plugin[] = [
   { name: "compactionLine", description: "A compaction as one line that opens on a click", patches: ["compaction line"] },
   { name: "fullscreenHover", description: "Hover and clicks on rows in pi's full screen", patches: ["fullscreen hover"] },
   { name: "chatAnimations", description: "The show_animation tool and its animations in the chat" },
-  { name: "confetti", description: "/confetti, thrown over the whole screen", patches: ["screen fx"] },
+  { name: "overlays", description: "Layers drawn over pi's whole screen: toasts, confetti, other extensions' notes", patches: ["screen fx"] },
+  { name: "confetti", description: "/confetti, thrown over the whole screen" },
   { name: "sessionDashboard", description: "/tatui-session, a dashboard of this session" },
 ];
 

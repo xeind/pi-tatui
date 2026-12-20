@@ -71,8 +71,9 @@ use, a theme it cannot find (and ignores), and any key a theme file gets wrong.
 Each part of pi-tatui is a plugin you can turn off with `"plugins": { "<name>": false }`; it
 goes at the next `/reload`. The plugins are `compactRows`, `subagentTree`, `board`,
 `finishLine`, `planSteps`, `phaseLine`, `codePanel`, `promptBar`, `userBashRows`,
-`thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `confetti` and
-`sessionDashboard`. The ones that patch pi's internals also follow `"patches": false`. An
+`thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `overlays`, `confetti`
+and `sessionDashboard`. `overlays` owns the screen layer every drawing over the whole screen
+needs; with it off, `/confetti` lands in the chat. The ones that patch pi's internals also follow `"patches": false`. An
 extension adds its own entry with `registerPlugin({ name, description })` from `pi-tatui/draw`
 and reads it with `pluginEnabled(name)`.
 
@@ -175,7 +176,7 @@ pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on
 layer draws again only after `update()`; one with `movesUntil` runs on the frame clock until
 then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
 `onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
-click and key goes to pi. The layers need pi-tatui's screen fx patch, so check
+click and key goes to pi. The layers need pi-tatui's screen fx patch (the `overlays` plugin), so check
 `screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
 mid-session, every layer stops and its `onStop` is called once:
 

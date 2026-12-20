@@ -81,6 +81,11 @@
           "type": "boolean",
           "default": true
         },
+        "overlays": {
+          "description": "Layers drawn over pi's whole screen: toasts, confetti, other extensions' notes",
+          "type": "boolean",
+          "default": true
+        },
         "confetti": {
           "description": "/confetti, thrown over the whole screen",
           "type": "boolean",
