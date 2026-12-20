@@ -3,18 +3,26 @@
 // scrollback, in a reopened session, and in regular mode once it is above the window. The shared frame
 // clock runs for it only while it plays. Public pi API only (appendEntry, registerEntryRenderer).
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
+import { selectTableRow, tableRowAt } from "./dashboard.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
-import { validateSpec } from "./spec.ts";
+import { type DashboardSpec, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_ENTRY = "pi-tatui.chat-animation";
 /** A /confetti ribbon. Not a kind of the model's tool: confetti runs only when the user asks. */
 export const CONFETTI_ENTRY = "pi-tatui.confetti";
 const CLOCK_WIDGET = "chat-animation-clock";
+
+/**
+ * What pi's TUI offers for keyboard focus; set while a session runs. Its TUI interface leaves out
+ * getFocusedComponent, which every pi-tui screen class has (pi 1.10.0): without it, no focus is taken.
+ */
+type FocusHost = { getFocusedComponent?(): Component | null; setFocus(component: Component | null): void };
+let focusHost: FocusHost | undefined;
 
 /**
  * Append an animation to the transcript, from any extension. The entry plays as it lands. Refused,
@@ -45,12 +53,24 @@ export function animationView(
   let folded = false;
   let foldTimer: ReturnType<typeof setTimeout> | undefined;
   let drawn: string[] | undefined;
-  let still: { width: number; lines: string[] } | undefined;
-  const view = {
+  let still: { width: number; selected?: number; lines: string[] } | undefined;
+  /** The dashboard last drawn in full and its width, for a click to find its table rows. */
+  let dashboard: { spec: DashboardSpec; width: number } | undefined;
+  /** What had keyboard focus (pi's editor) before a row click took it; any key but ↑ ↓ gives it back. */
+  let focusBefore: Component | undefined;
+  const giveBack = (): Component | undefined => {
+    const back = focusBefore;
+    focusBefore = undefined;
+    if (focusHost?.getFocusedComponent?.() === view) focusHost.setFocus(back ?? null);
+    return back;
+  };
+  const view: Component = {
     render(width: number): string[] {
       try {
         const checked = validateSpec(spec);
         if ("errors" in checked) return [truncateToWidth(theme.fg("dim", ` animation not shown: ${checked.errors[0]}`), width, "…")];
+        const selected = playback.selected;
+        const shown = checked.spec.kind === "dashboard" && selected !== undefined ? selectTableRow(checked.spec, selected) : checked.spec;
         const play = playMs(checked.spec);
         const start = playback.start ?? landedAt;
         // Replayed (perhaps through a view pi has since replaced): play again even if scrolled away.
@@ -59,11 +79,12 @@ export function animationView(
           drawn = undefined;
         }
         const elapsed = playedFor(start, play, drawn);
+        dashboard = checked.spec.kind === "dashboard" ? { spec: checked.spec, width } : undefined;
         if (elapsed < play) {
           playFrames(owner, start, play, redraw, playing);
-          return (drawn = drawAnimation(checked.spec, elapsed, width, theme));
+          return (drawn = drawAnimation(shown, elapsed, width, theme));
         }
-        if (still?.width !== width) still = { width, lines: drawAnimation(checked.spec, play, width, theme) };
+        if (still?.width !== width || still.selected !== selected) still = { width, selected, lines: drawAnimation(shown, play, width, theme) };
         // Above the window in regular mode, history holds still: folded or not, it stays as it was.
         if (drawn === undefined || !scrolledAway(probeLine(drawn))) {
           const tall = !expanded && !playback.open && still.lines.length > FOLD_ROWS;
@@ -86,14 +107,40 @@ export function animationView(
     invalidate() {
       still = undefined;
     },
-    /** Fullscreen: a left click unfolds a folded line, and plays a full animation again. */
+    /**
+     * Fullscreen: a left click unfolds a folded line, selects the dashboard table row under it, and
+     * plays a full animation again anywhere else. Selecting draws once: nothing replays.
+     */
     handleMouse(event: TuiMouseEvent) {
       if (event.type !== "click" || event.button !== "left") return undefined;
+      const row = !folded && dashboard ? tableRowAt(dashboard.spec, dashboard.width, theme, event.x, event.y) : undefined;
       if (folded) {
         playback.open = true;
         redraw();
+      } else if (row !== undefined) {
+        playback.selected = row;
+        redraw();
+        // The arrows then move the selection: the view takes keyboard focus until another key.
+        const before = focusHost?.getFocusedComponent?.();
+        if (before && before !== view) focusBefore = before;
+        return { handled: true, focus: focusBefore !== undefined };
       } else replay(playback, redraw);
+      giveBack();
       return { handled: true };
+    },
+    /** After a row click: ↑ and ↓ move the selection; any other key goes back to what had focus. */
+    handleInput(data: string) {
+      const rows = dashboard?.spec.table?.rows.length ?? 0;
+      const step = matchesKey(data, "up") ? -1 : matchesKey(data, "down") ? 1 : 0;
+      if (step && rows) {
+        const from = playback.selected ?? dashboard?.spec.table?.highlight ?? 0;
+        playback.selected = Math.max(0, Math.min(rows - 1, from + step));
+        redraw();
+        return;
+      }
+      const back = giveBack();
+      // Esc only hands focus back; every other key does what it would have done there.
+      if (!matchesKey(data, "escape")) back?.handleInput?.(data);
     },
   };
   track(landedAt, playback, redraw);
@@ -105,7 +152,7 @@ export function animationView(
  * tool row on every redraw, an entry on Ctrl+O), so this lives with the row, not the view: a tool row's
  * context.state, or the entry's slot in registerChatAnimations.
  */
-export type Playback = { start?: number; open?: boolean; plays?: number };
+export type Playback = { start?: number; open?: boolean; plays?: number; /** The dashboard table row a click selected. */ selected?: number };
 
 /** Play a row again from now; a click had unfolded it, so it folds again after its hold. */
 function replay(playback: Playback, redraw: () => void): void {
@@ -227,6 +274,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     // Pi gives an extension its redraw only through a widget, so this one draws nothing.
     ctx.ui?.setWidget(CLOCK_WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
+      focusHost = tui;
       return { render: () => [], invalidate: () => {} };
     });
   });
@@ -234,6 +282,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     for (const owner of playing) stopFrames(owner);
     playing.clear();
     requestRender = undefined;
+    focusHost = undefined;
     newest = undefined;
     playbacks.clear();
     stopScreenConfetti();

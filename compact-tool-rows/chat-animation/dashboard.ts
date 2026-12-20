@@ -270,6 +270,37 @@ export function drawDashboard(spec: DashboardSpec, elapsed: number, width: numbe
   });
 }
 
+/**
+ * The INSPECT line for row `i`: the spec's own for its highlight row, else the row's label, value,
+ * share of the total and, with a trend, its first and last points.
+ */
+export function inspectRow(table: TableData, i: number): string {
+  if (i === table.highlight && table.inspect !== undefined) return table.inspect;
+  const row = table.rows[i];
+  const total = table.rows.reduce((sum, r) => sum + r.value, 0) || 1;
+  const unit = table.unit ? ` ${table.unit}` : "";
+  const parts = [row.label, `${kpiValue(row.value, 1)}${unit}`, `${Math.round((row.value / total) * 100)}% of total`];
+  if (row.trend && row.trend.length > 1) parts.push(`trend ${kpiValue(row.trend[0], 1)} → ${kpiValue(row.trend[row.trend.length - 1], 1)}`);
+  return parts.join(" · ");
+}
+
+/** `spec` with row `i` of its table highlighted and its INSPECT line rewritten for that row. */
+export function selectTableRow(spec: DashboardSpec, i: number): DashboardSpec {
+  if (!spec.table || !spec.table.rows[i]) return spec;
+  return { ...spec, table: { ...spec.table, highlight: i, inspect: inspectRow(spec.table, i) } };
+}
+
+/** The table row drawDashboard draws at column `x`, row `y` of `width` columns, if any. */
+export function tableRowAt(spec: DashboardSpec, width: number, theme: Theme, x: number, y: number): number | undefined {
+  if (!spec.table || width < ONE_LINE_BELOW) return undefined;
+  const kpis = { kind: "kpi" as const, columns: spec.kpis };
+  // The header, the KPIs, the bar; then the table panel's top rule and its column names.
+  const first = 1 + drawCard(kpis, cardPlayMs(kpis), width, theme).length + (spec.bar ? 3 : 0) + 2;
+  const [table] = splitGrid(width, width >= SIDE_BY_SIDE && Boolean(spec.chart), [0, 0]);
+  const i = y - first;
+  return x >= 0 && x < table.w && i >= 0 && i < spec.table.rows.length ? i : undefined;
+}
+
 function dashboardSeed(spec: DashboardSpec): number {
   let hash = 0x811c9dc5;
   for (const char of spec.title + JSON.stringify(spec.kpis)) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
