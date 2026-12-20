@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseMotionSettings } from "../compact-tool-rows/motion-format.ts";
+import { parseLoaderSettings } from "../compact-tool-rows/matrix-loader-format.ts";
 import { parsePhaseSettings } from "../compact-tool-rows/phase-format.ts";
 import { parsePlanSettings } from "../compact-tool-rows/plan-format.ts";
 import { parseRareSettings } from "../compact-tool-rows/rare-format.ts";
@@ -35,7 +36,8 @@ test("every choice /tatui offers is one the settings readers accept without a pr
   for (const choice of spec("motion").choices) assert.deepEqual(parseMotionSettings(JSON.stringify({ motion: choice })), { motion: choice, problems: [] });
   assert.deepEqual(parseMotionSettings('{"motion":"slow"}').motion, "full");
   assert.match(parseMotionSettings('{"motion":"slow"}').problems[0], /"motion" must be one of/);
-  assert.equal(PICKER_SETTINGS.length, 24);
+  for (const choice of spec("loaders").choices) assert.deepEqual(parseLoaderSettings(JSON.stringify({ loaders: choice })), { loaders: choice, problems: [] });
+  assert.equal(PICKER_SETTINGS.length, 25);
 });
 
 test("a value shows as written when it is a choice, else as the default", () => {

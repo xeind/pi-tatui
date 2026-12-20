@@ -8,6 +8,8 @@ import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tu
 import { parseRowSettings } from "./color-settings-format.ts";
 import { setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
+import { parseLoaderSettings } from "./matrix-loader-format.ts";
+import { applyLoaderSettings, loadLoaderSettings } from "./matrix-loaders.ts";
 import { applyRowSettings, applyTimerSettings, loadMotionSettings, loadRowSettings, loadTimerSettings, rowTheme, runningText, runningTimer, settingsPath, wideStatusGlyph } from "./drawing.ts";
 import { VERB_COLUMN, formatRunningDuration } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
@@ -50,6 +52,7 @@ function preview(object: SettingsObject): void {
   applyPlanSettings(parsePlanSettings(text).plan);
   applyTreeSettings(parseTreeSettings(text).tree);
   setMotion(parseMotionSettings(text).motion);
+  applyLoaderSettings(parseLoaderSettings(text).loaders);
 }
 
 /** Read the settings file again, as a session start does: the values in force after Escape or Enter. */
@@ -60,6 +63,7 @@ function reload(): void {
   loadPlanSettings();
   loadTreeSettings();
   loadMotionSettings();
+  loadLoaderSettings();
 }
 
 /** Write pi-tatui.json in one step, so no reader sees half a file. */

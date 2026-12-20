@@ -28,6 +28,7 @@ Each rule is quoted from the check that enforces it. No rule here lacks a check.
 | Rule (as the check states it) | Check |
 | --- | --- |
 | "every line a row draws fits its width, also where the layout skips truncateToWidth, and no style code is broken into visible text" (widths 8-160, settings `default` and `sweep`) | `check_row_widths.ts`, `check_row_widths.ts sweep` |
+| A hovered line is on selectedBg in every cell, animated ones too: "all … cells on the hover tint or their own background". Tint a line with `withRowBackground` (drawing.ts), never `theme.bg` over styled text | `check_hover_bg.ts` |
 | /tui-meters over a 40 s loop (24,480 renders): "Exits 1 if a line is wider than its width, leaves part of a style code, or shows one as text" | `tui-bridge/tests/print_meters.ts` (run from `tui-bridge/`) |
 | "every transcript entry and message this repository draws keeps the last cell of its width blank. Pi's full screen draws the transcript scrollbar over that cell" | `check_scrollbar_cell.ts` |
 | "the transcript rows check_scrollbar_cell.ts does not reach keep the last cell of their width blank": tool rows with their own frame and pi components pi-tatui wraps | `check_scrollbar_tool_rows.ts` |
@@ -98,6 +99,7 @@ What these mean when you write code:
 | Git push/pull/merge wire | `git-diagram.ts`, `git-diagram-format.ts` | `check_git_dots.ts`, `check_git_tip_ink.ts` |
 | Subagent tree (tool row of a subagents call) | `subagent-tree.ts` (`render(fullWidth)`), `subagent-format.ts` | `simulate_tree_sessions.ts`, `check_call_key_names.ts`, `check_thinking_action.ts`, `check_finished_tree_cache.ts`, `check_scrollbar_tool_rows.ts` |
 | Board above the editor | `subagent-board.ts`, shown by `subagent-tree.ts` (`setWidget`) | `check_subagent_board.ts` |
+| Dot-matrix loaders (`"loaders": "matrix"`): an agent's marker column, the board's glyph, a running row's glyph | `matrix-loaders.ts` (`loaderText`), `matrix-loader-format.ts` (loaders, which one an action takes) | `check_matrix_loaders.ts`, `tests/matrix-loader-format.test.ts` |
 | Finish line (`✓ key  agent  done 4m 10s · …`) | `subagent-finish.ts` (`finishLine`), renderer registered in `subagent-tree.ts` | `check_finish_lines.ts` |
 | Plan steps (checklist above the editor, plan call row) | `plan-steps.ts`, `plan-format.ts` | `check_plan_rows.ts`, `check_scrollbar_tool_rows.ts` |
 | Phase line and editor-border status | `phase-line.ts`, `phase-format.ts`, `state-waves.ts` | `check_phase_text.ts`, `check_wave_colours.ts` |

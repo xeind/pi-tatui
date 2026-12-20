@@ -42,7 +42,8 @@ const call = (key: string, phase: string, status?: string) => ({
 const workflow = (status: string, calls: object[], attention: object[] = []) =>
   writeFileSync(stateFile, JSON.stringify({ wid: "wf-colours", status, startedAt: clock - 90_000, calls, attention }));
 workflow("running", [call("ask-call", "running"), call("pass-call", "running"), call("fail-call", "running")], [{ kind: "question", call: "ask-call", text: "Push to origin?" }]);
-writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ colors: COLORS }));
+// The marks checked here are the waves and the tree's state glyphs, which "loaders": "matrix" replaces.
+writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ colors: COLORS, loaders: "wave" }));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 process.env.DSA_HOME = join(agentDir, "dsa");
 

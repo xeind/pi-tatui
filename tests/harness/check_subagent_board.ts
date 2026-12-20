@@ -94,8 +94,8 @@ async function advance(ms: number): Promise<void> {
   }
 }
 const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\]8;;[^\x07]*\x07/g, "");
-/** The spinner moves with the clock; the lines are compared with it as one known glyph. */
-const steady = (line: string) => plain(line).replace(/^ [⠀-⣿] /, " ⠿ ");
+/** The loader (three cells) moves with the clock; the lines are compared with it as known glyphs. */
+const steady = (line: string) => plain(line).replace(/^ [⠀-⣿]{3} /, " ⠿⠿⠿ ");
 /** `left` with `right` ending at column `width`. */
 const edge = (left: string, right: string, width: number) => left + " ".repeat(width - left.length - right.length) + right;
 
@@ -180,10 +180,10 @@ const release = flows["wf-release"];
 const want: Record<number, string[]> = {
   120: [
     edge(' ? release-check                   asking: "Push to origin?"  (↓ to answer)', ran(release), 120),
-    edge(" ⠿ bugs: panel note, bash colour   1/2 done   panel-note · implementer editing drawing.ts", `14 calls   ${ran(bugs)}`, 120),
+    edge(" ⠿⠿⠿ bugs: panel note, bash colour   1/2 done   panel-note · implementer editing drawing.ts", `14 calls   ${ran(bugs)}`, 120),
   ],
-  80: [edge(' ? release-check  asking: "Push to origin?"', ran(release), 80), edge(" ⠿ bugs: panel note, bash col…  1/2  panel-note editing drawing.ts", ran(bugs), 80)],
-  44: [edge(" ? release-check asking", ran(release), 44), edge(" ⠿ bugs 1/2 editing drawing.ts", ran(bugs), 44)],
+  80: [edge(' ? release-check  asking: "Push to origin?"', ran(release), 80), edge(" ⠿⠿⠿ bugs: panel note, bash col…  1/2  panel-note editing drawing.ts", ran(bugs), 80)],
+  44: [edge(" ? release-check asking", ran(release), 44), edge(" ⠿⠿⠿ bugs 1/2 editing drawing.ts", ran(bugs), 44)],
 };
 for (const [width, lines] of Object.entries(want)) assert.deepEqual(shown().render(Number(width)).map(steady), lines, `the board at ${width}`);
 for (const line of shown().render(80)) console.log(`   ${plain(line)}`);
@@ -265,19 +265,19 @@ const defaultKey = item({ key: "tasks:0", agent: "delegate" });
 const keyAsName = item({ name: "short-sleep", key: "short-sleep", agent: "delegate", done: 0, total: 1, action: "running sleep 30" });
 const keyLines: Record<number, string[]> = {
   120: [
-    edge(" ⠿ bugs: panel note, bash colour   1/2 done   panel-note · implementer editing drawing.ts", `14 calls   ${ranText}`, 120),
-    edge(" ⠿ bugs: panel note, bash colour   1/2 done   delegate editing drawing.ts", `14 calls   ${ranText}`, 120),
-    edge(" ⠿ short-sleep                     0/1 done   delegate running sleep 30", `14 calls   ${ranText}`, 120),
+    edge(" ⠿⠿⠿ bugs: panel note, bash colour   1/2 done   panel-note · implementer editing drawing.ts", `14 calls   ${ranText}`, 120),
+    edge(" ⠿⠿⠿ bugs: panel note, bash colour   1/2 done   delegate editing drawing.ts", `14 calls   ${ranText}`, 120),
+    edge(" ⠿⠿⠿ short-sleep                     0/1 done   delegate running sleep 30", `14 calls   ${ranText}`, 120),
   ],
   80: [
-    edge(" ⠿ bugs: panel note, bash col…  1/2  panel-note editing drawing.ts", ranText, 80),
-    edge(" ⠿ bugs: panel note, bash col…  1/2  editing drawing.ts", ranText, 80),
-    edge(" ⠿ short-sleep  0/1  running sleep 30", ranText, 80),
+    edge(" ⠿⠿⠿ bugs: panel note, bash col…  1/2  panel-note editing drawing.ts", ranText, 80),
+    edge(" ⠿⠿⠿ bugs: panel note, bash col…  1/2  editing drawing.ts", ranText, 80),
+    edge(" ⠿⠿⠿ short-sleep  0/1  running sleep 30", ranText, 80),
   ],
   44: [
-    edge(" ⠿ bugs 1/2 editing drawing.ts", ranText, 44),
-    edge(" ⠿ bugs 1/2 editing drawing.ts", ranText, 44),
-    edge(" ⠿ short-sleep 0/1 running sleep 30", ranText, 44),
+    edge(" ⠿⠿⠿ bugs 1/2 editing drawing.ts", ranText, 44),
+    edge(" ⠿⠿⠿ bugs 1/2 editing drawing.ts", ranText, 44),
+    edge(" ⠿⠿⠿ short-sleep 0/1 running sleep 30", ranText, 44),
   ],
 };
 for (const [width, lines] of Object.entries(keyLines)) {

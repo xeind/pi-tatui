@@ -190,7 +190,7 @@ assert.ok(flat(row(63)).includes("worker thinking · edited drawing.ts"), `a nar
 assert.ok(flat(row(64)).includes("worker panel-note · thinking"), `at 64 the row leads with the key: ${flat(row(64))}`);
 assert.ok(flat(row(100)).includes("worker panel-note · thinking · last edited"), `a wide row keeps "last": ${flat(row(100))}`);
 assert.ok(boardLine(80).includes("panel-note thinking · last edited drawing.ts"), `the board at 80: ${boardLine(80)}`);
-assert.ok(boardLine(44).includes("bugs 0/1 thinking · edited drawin"), `the board at 44: ${boardLine(44)}`);
+assert.ok(boardLine(44).includes("bugs 0/1 thinking · edited draw"), `the board at 44: ${boardLine(44)}`);
 console.log(`3 ok · thinking: ${flat(row(120)).trim()} | 50: ${flat(row(50)).trim()}`);
 
 // 4. Another call runs and closes between two polls: only the changed part lands bright.
