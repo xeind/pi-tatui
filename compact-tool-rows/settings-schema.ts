@@ -2,6 +2,7 @@
 // settings file by it. `pi-tatui.schema.json` in the package root is this schema, written by
 // tests/harness/write_settings_schema.ts. Pure but for typebox/compile, which pi maps for extensions.
 import { Compile } from "typebox/compile";
+import { COLOR_SCOPES, type ColorScope } from "./color-settings-format.ts";
 import { PICKER_SETTINGS, settingName, type SettingSpec } from "./settings-picker-format.ts";
 
 /** The names of pi's theme colours, as pi 1.10 lists them in THEME_TOKENS. check_settings_schema compares the two. */
@@ -55,6 +56,20 @@ const DEFINITIONS: Schema = {
   themeColor: { title: "a theme token", enum: [...THEME_COLOR_NAMES] },
   color: { title: 'a theme token or "#rrggbb"', anyOf: [{ $ref: "#/definitions/themeColor" }, { $ref: "#/definitions/hex" }] },
   palette: { title: "a palette colour from 0 to 15", type: "integer", minimum: 0, maximum: 15 },
+  colors: {
+    title: "an object of theme tokens",
+    type: "object",
+    additionalProperties: false,
+    properties: Object.fromEntries(THEME_COLOR_NAMES.map((name) => [name, { $ref: "#/definitions/color" }])),
+  },
+};
+
+const SCOPE_DESCRIPTIONS: Record<ColorScope, string> = {
+  waves: "Every braille wave: running rows and the tree's agents (accent), the border status (mdLink, the thinking levels, muted), the waiting mark (warning).",
+  tree: "The subagent tree under a subagents call.",
+  board: "The board of live workflows above the editor.",
+  finishLine: "The line each subagent call leaves in the transcript when it ends.",
+  phase: "The phase line under the transcript and the working status on the editor's border.",
 };
 
 function buildSchema(): Schema {
@@ -62,10 +77,13 @@ function buildSchema(): Schema {
     $schema: { type: "string" },
     chatAnimations: { description: "false removes the show_animation tool.", type: "boolean", default: true },
     colors: {
-      description: 'A theme token mapped to another token or to "#rrggbb", in pi-tatui\'s rows only.',
+      description: 'A theme token mapped to another token or to "#rrggbb" wherever pi-tatui draws; under a part\'s name, in that part alone.',
       type: "object",
       additionalProperties: false,
-      properties: Object.fromEntries(THEME_COLOR_NAMES.map((name) => [name, { $ref: "#/definitions/color" }])),
+      properties: {
+        ...Object.fromEntries(THEME_COLOR_NAMES.map((name) => [name, { $ref: "#/definitions/color" }])),
+        ...Object.fromEntries(COLOR_SCOPES.map((scope) => [scope, { description: SCOPE_DESCRIPTIONS[scope], $ref: "#/definitions/colors" }])),
+      },
     },
     reply: {
       type: "object",

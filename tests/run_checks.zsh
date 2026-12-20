@@ -59,6 +59,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_settings_picker.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_presets_status.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_settings_schema.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_color_overrides.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_motion.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_pi_release.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_failure_arrival.ts | tail -1)

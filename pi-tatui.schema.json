@@ -14,7 +14,7 @@
       "default": true
     },
     "colors": {
-      "description": "A theme token mapped to another token or to \"#rrggbb\", in pi-tatui's rows only.",
+      "description": "A theme token mapped to another token or to \"#rrggbb\" wherever pi-tatui draws; under a part's name, in that part alone.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -185,6 +185,26 @@
         },
         "bashMode": {
           "$ref": "#/definitions/color"
+        },
+        "waves": {
+          "description": "Every braille wave: running rows and the tree's agents (accent), the border status (mdLink, the thinking levels, muted), the waiting mark (warning).",
+          "$ref": "#/definitions/colors"
+        },
+        "tree": {
+          "description": "The subagent tree under a subagents call.",
+          "$ref": "#/definitions/colors"
+        },
+        "board": {
+          "description": "The board of live workflows above the editor.",
+          "$ref": "#/definitions/colors"
+        },
+        "finishLine": {
+          "description": "The line each subagent call leaves in the transcript when it ends.",
+          "$ref": "#/definitions/colors"
+        },
+        "phase": {
+          "description": "The phase line under the transcript and the working status on the editor's border.",
+          "$ref": "#/definitions/colors"
         }
       }
     },
@@ -530,6 +550,181 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 15
+    },
+    "colors": {
+      "title": "an object of theme tokens",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "$ref": "#/definitions/color"
+        },
+        "border": {
+          "$ref": "#/definitions/color"
+        },
+        "borderAccent": {
+          "$ref": "#/definitions/color"
+        },
+        "borderMuted": {
+          "$ref": "#/definitions/color"
+        },
+        "success": {
+          "$ref": "#/definitions/color"
+        },
+        "error": {
+          "$ref": "#/definitions/color"
+        },
+        "warning": {
+          "$ref": "#/definitions/color"
+        },
+        "muted": {
+          "$ref": "#/definitions/color"
+        },
+        "dim": {
+          "$ref": "#/definitions/color"
+        },
+        "text": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingText": {
+          "$ref": "#/definitions/color"
+        },
+        "scrollbarTrack": {
+          "$ref": "#/definitions/color"
+        },
+        "scrollbarThumb": {
+          "$ref": "#/definitions/color"
+        },
+        "selectedBg": {
+          "$ref": "#/definitions/color"
+        },
+        "searchMatchBg": {
+          "$ref": "#/definitions/color"
+        },
+        "searchMatchText": {
+          "$ref": "#/definitions/color"
+        },
+        "userMessageBg": {
+          "$ref": "#/definitions/color"
+        },
+        "userMessageText": {
+          "$ref": "#/definitions/color"
+        },
+        "customMessageBg": {
+          "$ref": "#/definitions/color"
+        },
+        "customMessageText": {
+          "$ref": "#/definitions/color"
+        },
+        "customMessageLabel": {
+          "$ref": "#/definitions/color"
+        },
+        "toolPendingBg": {
+          "$ref": "#/definitions/color"
+        },
+        "toolSuccessBg": {
+          "$ref": "#/definitions/color"
+        },
+        "toolErrorBg": {
+          "$ref": "#/definitions/color"
+        },
+        "toolTitle": {
+          "$ref": "#/definitions/color"
+        },
+        "toolOutput": {
+          "$ref": "#/definitions/color"
+        },
+        "mdHeading": {
+          "$ref": "#/definitions/color"
+        },
+        "mdLink": {
+          "$ref": "#/definitions/color"
+        },
+        "mdLinkUrl": {
+          "$ref": "#/definitions/color"
+        },
+        "mdCode": {
+          "$ref": "#/definitions/color"
+        },
+        "mdCodeBlock": {
+          "$ref": "#/definitions/color"
+        },
+        "mdCodeBlockBorder": {
+          "$ref": "#/definitions/color"
+        },
+        "mdQuote": {
+          "$ref": "#/definitions/color"
+        },
+        "mdQuoteBorder": {
+          "$ref": "#/definitions/color"
+        },
+        "mdHr": {
+          "$ref": "#/definitions/color"
+        },
+        "mdListBullet": {
+          "$ref": "#/definitions/color"
+        },
+        "toolDiffAdded": {
+          "$ref": "#/definitions/color"
+        },
+        "toolDiffRemoved": {
+          "$ref": "#/definitions/color"
+        },
+        "toolDiffContext": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxComment": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxKeyword": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxFunction": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxVariable": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxString": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxNumber": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxType": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxOperator": {
+          "$ref": "#/definitions/color"
+        },
+        "syntaxPunctuation": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingOff": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingMinimal": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingLow": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingMedium": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingHigh": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingXhigh": {
+          "$ref": "#/definitions/color"
+        },
+        "thinkingMax": {
+          "$ref": "#/definitions/color"
+        },
+        "bashMode": {
+          "$ref": "#/definitions/color"
+        }
+      }
     }
   }
 }

@@ -223,8 +223,13 @@ defaults:
 - `patches: false` switches the patches of pi's internals off, as `PI_TATUI_SAFE=1` does.
 - `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
   `"off"` (nothing moves). Under both, a finished row lands at once.
-- `colors` maps a theme token to another token or to `"#rrggbb"`, in these rows only. For
-  example, `{ "error": "#C34043" }`.
+- `colors` maps a theme token to another token or to `"#rrggbb"`, wherever pi-tatui draws.
+  For example, `{ "error": "#C34043" }`. Under the name of one part, a map applies in that part
+  alone, over the top-level one: `waves` (every braille wave; running rows draw in `accent`),
+  `tree` (the subagent tree), `board` (the live workflows above the editor), `finishLine` (the
+  line a subagent leaves when it ends) and `phase` (the phase line and the editor border's
+  status). For example, `{ "waves": { "accent": "#7E9CD8" }, "tree": { "success": "#98BB6C" } }`.
+  A token you leave out keeps pi's theme colour.
 - `reply.bold` colours bold text in replies: a theme token such as `"mdLink"`, or a terminal
   palette colour from 0 to 15.
 - `rows.running` is `"sweep"` (a bright band crosses the text) or `"breathe"` (the text rises

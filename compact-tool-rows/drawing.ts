@@ -15,7 +15,16 @@ import { edgeCell, thumbRows } from "./box-format.ts";
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
 import { guardedCall, mayPatch } from "./pi-patches.ts";
 import type { Role, Span } from "./command-format.ts";
-import { DEFAULT_ROW_SETTINGS, parseColorSettings, parseRowSettings, type ColorSettings, type RowSettings } from "./color-settings-format.ts";
+import {
+  DEFAULT_ROW_SETTINGS,
+  parseColorSettings,
+  parseRowSettings,
+  parseScopedColorSettings,
+  type ColorScope,
+  type ColorSettings,
+  type RowSettings,
+  type ScopedColorSettings,
+} from "./color-settings-format.ts";
 import {
   DEFAULT_TIMER_SETTINGS,
   GAUGE_WARMS_FROM,
@@ -130,7 +139,9 @@ export function settingsPath(): string {
 }
 
 let colorSettings: ColorSettings = {};
-let rowThemes = new WeakMap<Theme, { source: Theme["colors"]; theme: Theme }>();
+let scopedColors: ScopedColorSettings = {};
+/** A theme with a set of colours drawn over it, by theme and set; rebuilt when the theme's colours change. */
+let overlays = new WeakMap<Theme, Map<ColorSettings, { source: Theme["colors"]; theme: Theme }>>();
 
 let timerSettings: TimerSettings = DEFAULT_TIMER_SETTINGS;
 
@@ -332,30 +343,44 @@ export function usualTimer(text: string, elapsedMs: number, usualMs: number, the
 
 /** Read the colour settings file again. Returns what is wrong with it; a missing file is not a fault. */
 export function loadColorSettings(tokens: readonly string[]): string[] {
-  rowThemes = new WeakMap();
+  overlays = new WeakMap();
   colorSettings = {};
+  scopedColors = {};
   if (!existsSync(settingsPath())) return [];
-  const { colors, problems } = parseColorSettings(readFileSync(settingsPath(), "utf8"), tokens);
+  const text = readFileSync(settingsPath(), "utf8");
+  const { colors, problems } = parseColorSettings(text, tokens);
+  const scoped = parseScopedColorSettings(text, tokens);
   colorSettings = colors;
-  return problems;
+  scopedColors = scoped.scopes;
+  return [...problems, ...scoped.problems];
 }
 
 /**
- * `theme` as the rows draw with it: each token named in the colour settings takes its set colour,
- * and every colour mixed from that token follows. With no settings it is the theme itself.
+ * `theme` as pi-tatui draws with it: each token named in the top-level colour settings takes its set
+ * colour, and every colour mixed from that token follows. In a part named by `scope`, that scope's
+ * colours apply over those. With no settings it is the theme itself.
  */
-export function rowTheme(theme: Theme): Theme {
+export function rowTheme(theme: Theme, scope?: ColorScope): Theme {
   noteUnblendable(theme);
-  if (Object.keys(colorSettings).length === 0) return theme;
+  const rows = overlay(theme, colorSettings);
+  const own = scope && scopedColors[scope];
+  return own ? overlay(rows, own) : rows;
+}
+
+/** `theme` with `settings` drawn over it; a token named as a value takes its colour in `theme`. */
+function overlay(theme: Theme, settings: ColorSettings): Theme {
+  if (Object.keys(settings).length === 0) return theme;
   // Pi's theme keeps its identity across a theme switch; its colours object is what changes.
   const source = theme.colors;
-  const cached = rowThemes.get(theme);
+  let byTheme = overlays.get(theme);
+  if (!byTheme) overlays.set(theme, (byTheme = new Map()));
+  const cached = byTheme.get(settings);
   if (cached?.source === source) return cached.theme;
   const colors: Record<string, Color> = { ...source };
-  for (const [token, value] of Object.entries(colorSettings)) {
+  for (const [token, value] of Object.entries(settings)) {
     colors[token] = value.startsWith("#") ? parseColor(value) : theme.colors[value as ThemeToken];
   }
-  const set = (fg: unknown) => (typeof fg === "string" && fg in colorSettings ? colors[fg] : fg);
+  const set = (fg: unknown) => (typeof fg === "string" && fg in settings ? colors[fg] : fg);
   const changed: Theme = new Proxy(theme, {
     get(target, key) {
       if (key === "colors") return colors;
@@ -369,7 +394,7 @@ export function rowTheme(theme: Theme): Theme {
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  rowThemes.set(theme, { source, theme: changed });
+  byTheme.set(settings, { source, theme: changed });
   return changed;
 }
 
@@ -513,6 +538,9 @@ const GLYPH_FILL_ABOVE = 0.51;
 /** Columns wideStatusGlyph() takes. */
 export const WIDE_GLYPH_COLUMNS = 3;
 
+/** `theme` with the "waves" colours drawn over it: every wave's ink comes through here. */
+const wavesTheme = (theme: Theme): Theme => overlay(theme, scopedColors.waves ?? {});
+
 const waveInkCache = new WeakMap<object, Map<string, Color[] | undefined>>();
 
 /**
@@ -523,6 +551,7 @@ const waveInkCache = new WeakMap<object, Map<string, Color[] | undefined>>();
  * the token as the theme writes it.
  */
 export function waveInks(theme: Theme, token: ThemeColor): Color[] | undefined {
+  theme = wavesTheme(theme);
   noteUnblendable(theme);
   let byToken = waveInkCache.get(theme.colors);
   if (!byToken) waveInkCache.set(theme.colors, (byToken = new Map()));
@@ -545,7 +574,7 @@ const rgbOf = (color: Color): Rgb => {
 /** A wave's cells, each in the ink of its level by how high it reaches (`crest`, 0 to 1), or all in `token` as the theme writes it. */
 export function waveCellsText(cells: readonly { glyph: string; crest: number }[], theme: Theme, token: ThemeColor): string {
   const inks = waveInks(theme, token);
-  if (!inks) return theme.fg(token, cells.map(({ glyph }) => glyph).join(""));
+  if (!inks) return wavesTheme(theme).fg(token, cells.map(({ glyph }) => glyph).join(""));
   return cells.map(({ glyph, crest }) => theme.style(glyph, { fg: inks[waveLevel(crest)] })).join("");
 }
 

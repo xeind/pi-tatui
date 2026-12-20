@@ -31,6 +31,7 @@ const accepted: [string, unknown][] = [
   ...PRESET_NAMES.map((name): [string, unknown] => [`preset ${name}`, { $schema: "./npm/node_modules/pi-tatui/pi-tatui.schema.json", ...withPreset({}, name) }]),
   ...PICKER_SETTINGS.flatMap((spec) => spec.choices.map((choice): [string, unknown] => [`${settingName(spec)} = ${JSON.stringify(choice)}`, withValue({}, spec, choice)])),
   ["colors", { colors: { error: "#C34043", warning: "accent", accent: "#abcdef" } }],
+  ["scoped colors", { colors: { error: "#C34043", waves: { accent: "mdLink" }, tree: { success: "#98BB6C" }, board: {}, finishLine: { error: "warning" }, phase: { warning: "#FFA066" } } }],
   ["reply.bold palette", { reply: { bold: 6 } }],
   ["reply.bold token", { reply: { bold: "mdLink" } }],
 ];
@@ -50,6 +51,9 @@ const rejected: [string, string][] = [
   ['{"timer":"steps"}', '"timer" must be an object'],
   ['{"colors":{"error":"red"}}', '"colors.error" must be a theme token or "#rrggbb"'],
   ['{"colors":{"eror":"#C34043"}}', 'unknown "colors.eror"'],
+  ['{"colors":{"tree":{"acent":"#C34043"}}}', 'unknown "colors.tree.acent"'],
+  ['{"colors":{"board":3}}', '"colors.board" must be an object of theme tokens'],
+  ['{"colors":{"phase":{"warning":"red"}}}', '"colors.phase.warning" must be a theme token or "#rrggbb"'],
   ['{"reply":{"bold":16}}', '"reply.bold" must be a theme token or a palette colour from 0 to 15'],
   ["[]", "the file must be a JSON object"],
   ["{", "the file is not valid JSON"],
