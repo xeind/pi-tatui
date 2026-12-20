@@ -8,6 +8,94 @@
     "$schema": {
       "type": "string"
     },
+    "theme": {
+      "description": "The theme drawn under these settings: a built-in one, or <name>.json in the agent folder's tatui/themes. A setting written here wins over the theme's.",
+      "type": "string"
+    },
+    "plugins": {
+      "description": "Each part of pi-tatui by name; false turns it off from the next /reload. Other extensions may add their own names.",
+      "type": "object",
+      "properties": {
+        "compactRows": {
+          "description": "Tool calls as one-line rows with a live timer; commands in a box",
+          "type": "boolean",
+          "default": true
+        },
+        "subagentTree": {
+          "description": "A subagents call drawn as a tree of its agents",
+          "type": "boolean",
+          "default": true
+        },
+        "board": {
+          "description": "Live workflows, one line each, above the editor",
+          "type": "boolean",
+          "default": true
+        },
+        "finishLine": {
+          "description": "One line in the transcript as each subagent call ends",
+          "type": "boolean",
+          "default": true
+        },
+        "planSteps": {
+          "description": "The plan tool and its checklist above the editor",
+          "type": "boolean",
+          "default": true
+        },
+        "phaseLine": {
+          "description": "The activity line under the transcript",
+          "type": "boolean",
+          "default": true
+        },
+        "codePanel": {
+          "description": "Code blocks in replies as a tinted panel; copying leaves out its padding",
+          "type": "boolean",
+          "default": true
+        },
+        "promptBar": {
+          "description": "Your messages and queued messages drawn as a bar",
+          "type": "boolean",
+          "default": true
+        },
+        "userBashRows": {
+          "description": "Your ! commands drawn as compact rows",
+          "type": "boolean",
+          "default": true
+        },
+        "thinkingLine": {
+          "description": "Hidden thinking as one line; bold text in replies coloured",
+          "type": "boolean",
+          "default": true
+        },
+        "compactionLine": {
+          "description": "A compaction as one line that opens on a click",
+          "type": "boolean",
+          "default": true
+        },
+        "fullscreenHover": {
+          "description": "Hover and clicks on rows in pi's full screen",
+          "type": "boolean",
+          "default": true
+        },
+        "chatAnimations": {
+          "description": "The show_animation tool and its animations in the chat",
+          "type": "boolean",
+          "default": true
+        },
+        "confetti": {
+          "description": "/confetti, thrown over the whole screen",
+          "type": "boolean",
+          "default": true
+        },
+        "sessionDashboard": {
+          "description": "/tatui-session, a dashboard of this session",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
     "chatAnimations": {
       "description": "false removes the show_animation tool.",
       "type": "boolean",

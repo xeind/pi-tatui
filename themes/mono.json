@@ -1,0 +1,7 @@
+{
+  "name": "mono",
+  "description": "One ink: accents, links and success drawn in text colours; only errors and warnings keep theirs.",
+  "colors": { "accent": "text", "mdLink": "text", "success": "muted", "borderAccent": "border", "thinkingText": "muted" },
+  "rows": { "running": "breathe" },
+  "tree": { "glyph": "spinner" }
+}

@@ -2,12 +2,11 @@
 // per refused field), allows 2 a run, tells the model what it drew, and draws it in its own result
 // row, which plays from the moment the result landed and then holds. "chatAnimations": false in
 // pi-tatui.json leaves it unregistered.
-import { existsSync, readFileSync } from "node:fs";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { settingsPath } from "../drawing.ts";
+import { pluginEnabled } from "../plugins.ts";
 import { stopFrames } from "../frame-clock.ts";
 import { describeAnimation, playMs } from "./draw.ts";
 import { type Playback, animationView, clearOfScrollbar } from "./entry.ts";
@@ -139,19 +138,8 @@ const PARAMETERS = Type.Object({
 
 type Details = { spec?: ChatAnimationSpec; landedAt?: number };
 
-/** Whether the user left the tool on: "chatAnimations": false in the settings file turns it off. */
-function toolEnabled(): boolean {
-  const path = settingsPath();
-  if (!existsSync(path)) return true;
-  try {
-    return (JSON.parse(readFileSync(path, "utf8")) as { chatAnimations?: unknown } | null)?.chatAnimations !== false;
-  } catch {
-    return true;
-  }
-}
-
 export function registerChatAnimationTool(pi: ExtensionAPI): void {
-  if (!toolEnabled()) return;
+  if (!pluginEnabled("chatAnimations")) return;
   let shownThisRun = 0;
   const playing = new Set<object>();
   const refuse = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} as Details, isError: true });

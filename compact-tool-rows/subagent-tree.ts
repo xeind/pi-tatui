@@ -11,8 +11,9 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
+import { pluginEnabled } from "./plugins.ts";
+import { settingsText } from "./themes.ts";
 import {
-  settingsPath,
   blend,
   PANEL_ROWS,
   boxLines,
@@ -346,8 +347,11 @@ function boardItems(): BoardItem[] {
 }
 
 /** Show the board while some workflow is live and remove it once none is; redraw it while shown. */
+/** The board plugin is on: read when pi-tatui loads. */
+let boardOn = true;
+
 function syncBoard(): void {
-  const live = active && ui !== undefined && boardItems().length > 0;
+  const live = boardOn && active && ui !== undefined && boardItems().length > 0;
   if (live && !boardShown) {
     ui?.setWidget(BOARD_WIDGET, (tui, theme) => {
       boardRender = () => tui.requestRender();
@@ -417,8 +421,9 @@ let treeSettings: TreeSettings = DEFAULT_TREE_SETTINGS;
 /** Read the tree settings from the shared settings file. Returns what is wrong with them. */
 export function loadTreeSettings(): string[] {
   applyTreeSettings(DEFAULT_TREE_SETTINGS);
-  if (!existsSync(settingsPath())) return [];
-  const { tree, problems } = parseTreeSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { tree, problems } = parseTreeSettings(text);
   applyTreeSettings(tree);
   return problems;
 }
@@ -834,6 +839,26 @@ class TreeView implements Component {
 
 const EMPTY: Component = { render: () => [], invalidate() {} };
 
+/**
+ * `workflow`'s tree as the transcript draws a subagents call, for a sample outside the transcript
+ * (/tatui-setup). It is never polled. `redraw` draws its next frame; `close` forgets it.
+ */
+export function sampleTree(workflow: Workflow, theme: Theme): { view: Component; redraw(): void; close(): void } {
+  const id = `sample:${workflow.wid}`;
+  const call: Component = { render: () => ["subagents run"], invalidate() {} };
+  const record: TreeRecord = { args: { action: "run" }, wid: workflow.wid, status: "running", expanded: false, outputPad: 0, invalidate() {}, drawn: 0, callText: call, result: undefined, open: undefined, panelFull: false, folded: false, finishedOpen: false };
+  records.set(id, record);
+  workflows.set(workflow.wid, { workflow, failed: true, fetching: false });
+  return {
+    view: new TreeView(id, rowTheme(theme, "tree")),
+    redraw: () => void record.drawn++,
+    close: () => {
+      records.delete(id);
+      workflows.delete(workflow.wid);
+    },
+  };
+}
+
 /** The workflow a result started: `{wid}` alone is a run's reply; other replies carry more fields. */
 function startedWorkflow(args: Record<string, unknown>, details: unknown): string | undefined {
   const reply = (details ?? {}) as Record<string, unknown>;
@@ -842,7 +867,9 @@ function startedWorkflow(args: Record<string, unknown>, details: unknown): strin
 }
 
 export function registerSubagentTree(pi: ExtensionAPI): void {
-  appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
+  if (pluginEnabled("finishLine")) appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
+  boardOn = pluginEnabled("board");
+  const treeOn = pluginEnabled("subagentTree");
   // A finish line holds still: it never asks for a frame.
   pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => ({
     render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme, "finishLine"))] : []),
@@ -898,7 +925,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
 
   pi.registerToolRenderer((toolName, next) => {
     const inner = next();
-    if (toolName !== TOOL || !inner) return inner;
+    if (toolName !== TOOL || !inner || !treeOn) return inner;
     return {
       renderShell: "self",
       renderCall(args, theme, context) {

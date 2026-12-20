@@ -69,6 +69,9 @@ console.log(JSON.stringify(workflow));
 `,
 );
 process.env.PI_CODING_AGENT_DIR = agentDir;
+// With "plugin-off", the finishLine plugin is off: a call that ends makes no line.
+const PLUGIN_OFF = process.argv[2] === "plugin-off";
+if (PLUGIN_OFF) writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ plugins: { finishLine: false } }));
 
 const { FRAME_MS, drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
 const { registerSubagentTree } = await import("../../compact-tool-rows/subagent-tree.ts");
@@ -156,6 +159,12 @@ console.log("1 ok · first sight makes no line; `early`, sealed before it, gets 
 Object.assign(calls["panel-note"], { phase: "sealed", endedAt: T0 - 60_000 + 250_000, tools: 31, result: { status: "ok", output: "Fixed the note.\nchecks: pass\n\n  \n" } });
 publish();
 await advance(2_500);
+if (PLUGIN_OFF) {
+  assert.deepEqual(keys(), [], "with the finishLine plugin off, a call that ends makes no line");
+  rmSync(agentDir, { recursive: true });
+  console.log("ok · finishLine off: panel-note ended and made no line");
+  process.exit(0);
+}
 assert.deepEqual(keys(), ["panel-note"], "a call seen to end makes one line");
 assert.deepEqual(finishes()[0].data, { key: "panel-note", agent: "implementer", state: "done", ranMs: 250_000, tools: 31, checks: "pass" });
 await advance(6_000);

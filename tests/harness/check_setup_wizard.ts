@@ -1,0 +1,178 @@
+// /tatui-setup, the setup wizard, on a fake pi with pi's real theme:
+//   - at every step (theme, motion, plugins, save) and every width from 8 to 160, each line leaves
+//     the last cell blank for pi's scrollbar, and no style code is cut into visible text;
+//   - the sample transcript shows a tool row, a subagent tree with its 2 agents, the board line and
+//     a code panel, and a plugin turned off leaves its part out;
+//   - moving the cursor over a theme or a motion applies it at once;
+//   - Escape writes nothing and gives back the settings in force; Enter on the last step writes
+//     exactly the chosen values (with $schema, and every other key kept) and, as the plugins
+//     changed, asks pi to reload;
+//   - after either key the frame clock holds 0 owners.
+// Usage, from this folder: node --import ./register.mjs check_setup_wizard.ts
+//   With "print" it prints each step at 100 and 44 columns, styles stripped, and checks nothing.
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { PI_THEME } from "./pi-release.mjs";
+
+const agentDir = mkdtempSync(join(tmpdir(), "setup-wizard-"));
+process.env.PI_CODING_AGENT_DIR = agentDir;
+const settingsFile = join(agentDir, "pi-tatui.json");
+const start = { rows: { tail: true }, colors: { error: "#C34043" } };
+const startText = JSON.stringify(start);
+writeFileSync(settingsFile, startText);
+
+const { initTheme, theme } = await import(PI_THEME);
+initTheme("dark");
+const { default: rows } = await import("../../compact-tool-rows/index.ts");
+const { rowOptions } = await import("../../compact-tool-rows/drawing.ts");
+const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
+const { listThemes } = await import("../../compact-tool-rows/themes.ts");
+const { PLUGINS } = await import("../../compact-tool-rows/plugin-format.ts");
+
+const CLOCK = Symbol.for("pi-animations.frame-clock");
+const frameOwners = () => ((globalThis as Record<symbol, { frames: Map<object, unknown> } | undefined>)[CLOCK]?.frames.size ?? 0);
+const KEYS: Record<string, string> = { "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r", "tui.select.cancel": "\x1b" };
+const keybindings = { matches: (data: string, id: string) => KEYS[id] === data };
+const DOWN = KEYS["tui.select.down"];
+const ENTER = KEYS["tui.select.confirm"];
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\]8;;[^\x07]*\x07/g, "");
+
+const handlers = new Map<string, Function[]>();
+const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
+const pi: any = {
+  on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
+  events: { on: () => () => {}, emit: () => {} },
+  registerCommand: (name: string, command: { handler: (args: string, ctx: unknown) => Promise<void> }) => commands.set(name, command),
+  registerTool: () => {},
+  registerMessageRenderer: () => {},
+  registerEntryRenderer: () => {},
+  registerToolRenderer: () => {},
+  appendEntry: () => {},
+  getThinkingLevel: () => "medium",
+};
+const notices: string[] = [];
+let component: { render(width: number): string[]; handleInput(data: string): void } | undefined;
+const tui = { requestRender: () => {}, terminal: { rows: 60, columns: 120 } };
+let reloads = 0;
+const ui = {
+  theme,
+  setWidget: () => {},
+  notify: (message: string) => notices.push(message),
+  onTerminalInput: () => () => {},
+  setWorkingMessage: () => {},
+  setWorkingIndicator: () => {},
+  setStatus: () => {},
+  custom: (factory: Function) => new Promise((done) => (component = factory(tui, theme, keybindings, done))),
+};
+const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] }, reload: async () => void reloads++ };
+rows(pi);
+for (const fn of handlers.get("session_start") ?? []) fn({}, ctx);
+const wizard = commands.get("tatui-setup");
+if (!wizard) throw new Error("no /tatui-setup command");
+
+const failures: string[] = [];
+/** Open /tatui-setup; `closed` settles when the command ends (wrapped, so awaiting open() does not wait for it). */
+async function open(): Promise<{ closed: Promise<void> }> {
+  component = undefined;
+  const closed = wizard!.handler("", ctx);
+  await sleep(0);
+  if (!component) throw new Error("/tatui-setup opened nothing");
+  return { closed };
+}
+const screen = (width = 120) => component!.render(width).map(plain).join("\n");
+
+/** Every line at widths 8-160 leaves the last cell blank and holds no cut style code. */
+function checkWidths(step: string): void {
+  for (let width = 8; width <= 160; width++) {
+    for (const line of component!.render(width)) {
+      if (visibleWidth(line) > width - 1) {
+        failures.push(`${step}, width ${width}: a ${visibleWidth(line)}-cell line reaches the scrollbar cell: ${plain(line)}`);
+        return;
+      }
+      if (plain(line).includes("\x1b")) {
+        failures.push(`${step}, width ${width}: a style code cut into text: ${JSON.stringify(plain(line))}`);
+        return;
+      }
+    }
+  }
+}
+
+if (process.argv[2] === "print") {
+  const { closed } = await open();
+  for (const step of ["theme", "motion", "plugins", "save"]) {
+    for (const width of [100, 44]) console.log(`── ${step} at ${width}\n${screen(width)}`);
+    component!.handleInput(step === "plugins" ? ENTER : step === "save" ? KEYS["tui.select.cancel"] : ENTER);
+  }
+  await closed;
+  rmSync(agentDir, { recursive: true });
+  process.exit(0);
+}
+
+// 1. Escape at the theme step, after the cursor moved: nothing written, the settings in force come back.
+let { closed } = await open();
+const first = screen();
+for (const part of ["pi-tatui setup", "npm test", "subagents run", "review", "tests", "sample", "render(theme)"]) if (!first.includes(part)) failures.push(`the sample does not show "${part}"`);
+const themes = listThemes().map((entry: { name: string }) => entry.name);
+const quiet = themes.indexOf("quiet");
+for (let i = 0; i < quiet; i++) component!.handleInput(DOWN);
+if (currentMotion() !== "reduced" || rowOptions().running !== "breathe") failures.push(`moving to quiet did not apply it at once: motion ${currentMotion()}, running ${rowOptions().running}`);
+component!.handleInput(KEYS["tui.select.cancel"]);
+await closed;
+if (readFileSync(settingsFile, "utf8") !== startText) failures.push("Escape changed pi-tatui.json");
+if (currentMotion() !== "full" || rowOptions().running !== "sweep") failures.push(`Escape did not give back the settings in force: motion ${currentMotion()}, running ${rowOptions().running}`);
+if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Escape`);
+
+// 2. Every step fits; choose neon, motion off, confetti and board off; Enter saves exactly that.
+({ closed } = await open());
+checkWidths("theme");
+for (let i = 0; i < themes.indexOf("neon"); i++) component!.handleInput(DOWN);
+component!.handleInput(ENTER);
+checkWidths("motion");
+component!.handleInput(DOWN);
+component!.handleInput(DOWN);
+if (currentMotion() !== "off") failures.push(`moving to motion off did not apply it at once: ${currentMotion()}`);
+component!.handleInput(ENTER);
+checkWidths("plugins");
+// In a 24-row pane pi keeps its footer under the wizard: seen live, a 23-line wizard lost its hint line.
+tui.terminal.rows = 24;
+const short = component!.render(80);
+if (short.length > 20 || !plain(short[short.length - 1]).includes("esc cancels")) failures.push(`at 24 rows the plugin step draws ${short.length} lines, ending "${plain(short[short.length - 1])}"`);
+tui.terminal.rows = 60;
+const names = PLUGINS.map((plugin: { name: string }) => plugin.name);
+for (const name of ["board", "confetti"]) {
+  while (!screen().split("\n").some((line) => line.startsWith("›") && line.includes(` ${name} `))) component!.handleInput(DOWN);
+  component!.handleInput(" ");
+}
+if (screen().includes("sample  ")) failures.push("the board line still shows with the board plugin off");
+component!.handleInput(ENTER);
+checkWidths("save");
+const summary = screen();
+if (!summary.includes("neon") || !summary.includes("off: board, confetti")) failures.push(`the summary does not name the choices: ${summary.split("\n").slice(-6).join(" | ")}`);
+if (!summary.includes("2 settings of its own")) failures.push("the summary does not say the file's own settings win over the theme");
+component!.handleInput(ENTER);
+await closed;
+const written = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : undefined;
+const schema = written?.$schema;
+if (typeof schema !== "string" || !existsSync(resolve(agentDir, schema))) failures.push(`$schema ${schema} does not lead to the schema file`);
+const wanted = { $schema: schema, theme: "neon", ...start, motion: "off", plugins: { board: false, confetti: false } };
+try {
+  assert.deepStrictEqual(written, wanted);
+} catch {
+  failures.push(`Enter wrote ${JSON.stringify(written)}, not ${JSON.stringify(wanted)}`);
+}
+if (reloads !== 1) failures.push(`the plugins changed and pi was asked to reload ${reloads} times`);
+if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Enter`);
+if (names.length < 10) failures.push(`only ${names.length} plugins listed`);
+
+for (const fn of handlers.get("session_shutdown") ?? []) fn({}, ctx);
+rmSync(agentDir, { recursive: true });
+if (failures.length) {
+  console.log(failures.slice(0, 20).map((failure) => `FAIL ${failure}`).join("\n"));
+  process.exit(1);
+}
+console.log(`ok · /tatui-setup: 4 steps fit 8-160 with the scrollbar cell blank and no cut code; the sample shows a row, a 2-agent tree, the board and a code panel; a theme or motion applies as the cursor moves; Escape writes nothing; Enter writes exactly the choices with $schema and reloads for plugins; 0 frame owners after`);
+process.exit(0);

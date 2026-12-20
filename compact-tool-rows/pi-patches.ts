@@ -9,9 +9,10 @@
 // Each patch also guards itself. It is not installed when pi lacks the method or a member it reads,
 // and a wrapper that throws hands that call and every later one to pi's own method. Either way the
 // user gets one notice. A throw inside pi's render would otherwise end pi.
-import { existsSync, readFileSync } from "node:fs";
-import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
+import { VERSION } from "@earendil-works/pi-coding-agent";
+import { pluginOfPatch } from "./plugin-format.ts";
+import { pluginEnabled } from "./plugins.ts";
+import { settingsText } from "./themes.ts";
 
 /** The features that patch pi, one name each, in the order /tatui-status lists them. */
 const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"] as const;
@@ -60,10 +61,10 @@ function fallBack(feature: PatchFeature, reason: string): void {
 /** Why the layer is off, or undefined when it is on: PI_TATUI_SAFE=1 or "patches": false. Read at each call. */
 function layerOff(): string | undefined {
   if (process.env.PI_TATUI_SAFE === "1") return "PI_TATUI_SAFE=1";
-  const path = readPath(getAgentDir(), SETTINGS_FILE, LEGACY_SETTINGS_FILE, existsSync);
-  if (!existsSync(path)) return undefined;
+  const text = settingsText();
+  if (text === undefined) return undefined;
   try {
-    return (JSON.parse(readFileSync(path, "utf8")) as { patches?: unknown } | null)?.patches === false ? `"patches": false` : undefined;
+    return (JSON.parse(text) as { patches?: unknown } | null)?.patches === false ? `"patches": false` : undefined;
   } catch {
     // The settings file's own readers report what is wrong with it; the patches stay on.
     return undefined;
@@ -80,7 +81,8 @@ export function patchesAllowed(): boolean {
  * on and pi has them all. Records the patch as held, off, or fallen back with one notice.
  */
 export function mayPatch(feature: PatchFeature, target: object | undefined, method: string, needs: readonly string[] = []): boolean {
-  const off = layerOff();
+  const plugin = pluginOfPatch(feature);
+  const off = layerOff() ?? (plugin && !pluginEnabled(plugin.name) ? `"plugins.${plugin.name}": false` : undefined);
   if (off) {
     states.set(feature, { state: "off", reason: off });
     return false;

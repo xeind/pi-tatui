@@ -102,6 +102,21 @@ function quoteEdge(theme: Theme): string | undefined {
   return theme.fg("mdQuoteBorder", "\u0000").startsWith("\x1b[39m") ? undefined : `${theme.style(" ", { bg: theme.colors.mdQuoteBorder })} `;
 }
 
+/** A code block's rows as a panel `width` wide, in `theme` (pi-tatui's colours already drawn over it). */
+export function panelRows(text: string, lang: string | undefined, width: number, theme: Theme, highlight: (code: string, lang?: string) => string[]): string[] {
+  const tint = tintCodes(theme);
+  const code = SHELL_LANGUAGES.has((lang ?? "").trim().toLowerCase()) ? shellLines(text, theme) : highlight(text, lang);
+  return codePanelRows(code, lang, width, {
+    width: visibleWidth,
+    wrap: wrapTextWithAnsi,
+    // A full reset inside highlighted code would end the tint; it opens again after each one.
+    tint: tint ? (row) => tint.open + row.replace(/\x1b\[(?:0)?m/g, (reset) => reset + tint.open) + tint.close : (row) => row,
+    label: (name) => theme.fg("dim", name),
+    pad: PAD,
+    rule: tint ? undefined : (text) => theme.fg("mdCodeBlockBorder", text),
+  });
+}
+
 export function registerCodePanel(pi: ExtensionAPI): void {
   let ui: ExtensionContext["ui"] | undefined;
 
@@ -120,22 +135,8 @@ export function registerCodePanel(pi: ExtensionAPI): void {
     }
     const theme = token.type === "code" && width >= MIN_WIDTH && ui?.theme ? rowTheme(ui.theme) : undefined;
     if (!theme) return original.call(this, token, width, nextTokenType, ...rest);
-    const tint = tintCodes(theme);
-    const text = token.text ?? "";
-    const code = SHELL_LANGUAGES.has((token.lang ?? "").trim().toLowerCase())
-      ? shellLines(text, theme)
-      : this.theme.highlightCode
-        ? this.theme.highlightCode(text, token.lang)
-        : text.split("\n").map((line) => this.theme.codeBlock(line));
-    const rows = codePanelRows(code, token.lang, width, {
-      width: visibleWidth,
-      wrap: wrapTextWithAnsi,
-      // A full reset inside highlighted code would end the tint; it opens again after each one.
-      tint: tint ? (row) => tint.open + row.replace(/\x1b\[(?:0)?m/g, (reset) => reset + tint.open) + tint.close : (row) => row,
-      label: (name) => theme.fg("dim", name),
-      pad: PAD,
-      rule: tint ? undefined : (text) => theme.fg("mdCodeBlockBorder", text),
-    });
+    const highlight = this.theme.highlightCode?.bind(this.theme) ?? ((text: string) => text.split("\n").map((line) => this.theme.codeBlock(line)));
+    const rows = panelRows(token.text ?? "", token.lang, width, theme, highlight);
     // The blank row pi puts after a block, unless a space token follows.
     return nextTokenType && nextTokenType !== "space" ? [...rows, ""] : rows;
   };

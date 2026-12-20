@@ -3,14 +3,15 @@
 // call draws nothing in the transcript unless tool output is expanded. The checklist goes away
 // when every step is finished and the agent has stopped; an unfinished plan stays until the agent
 // replaces or empties it. A plan longer than MAX_LISTED_STEPS draws a four-row window.
-import { existsSync, readFileSync } from "node:fs";
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { phaseLineShown, setPlanStepText } from "./phase-line.ts";
-import { settingsPath, SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
+import { pluginEnabled } from "./plugins.ts";
+import { settingsText } from "./themes.ts";
+import { SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, settleLevel } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import {
@@ -50,8 +51,9 @@ let planSettings: PlanSettings = DEFAULT_PLAN_SETTINGS;
 /** Read the plan settings from the shared settings file. Returns what is wrong with them. */
 export function loadPlanSettings(): string[] {
   planSettings = DEFAULT_PLAN_SETTINGS;
-  if (!existsSync(settingsPath())) return [];
-  const { plan, problems } = parsePlanSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { plan, problems } = parsePlanSettings(text);
   planSettings = plan;
   return problems;
 }
@@ -111,6 +113,7 @@ function atRightEdge(left: string, right: string, width: number): string {
 }
 
 export function registerPlanSteps(pi: ExtensionAPI): void {
+  if (!pluginEnabled("planSteps")) return;
   let steps: PlanStep[] = [];
   /** When each step was seen to change; kept in step with `steps`. */
   let marks: StepMark[] = [];

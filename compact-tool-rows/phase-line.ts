@@ -2,11 +2,12 @@
 // which pi-spark draws on the editor border: a 6-cell wave, the word and the timer, each state in its
 // own colour, in place of pi's spinner and "Working". Waiting for you (#11) and a stopped turn (#13)
 // keep a row above the editor, since pi shows no working status then.
-import { existsSync, readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
-import { settingsPath, blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
+import { pluginEnabled } from "./plugins.ts";
+import { settingsText } from "./themes.ts";
+import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
 import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { EKG, stateGlyphs } from "./state-waves.ts";
@@ -53,8 +54,9 @@ export function setPlanStepText(text: string | undefined): void {
 /** Read `{ "phase": ... }` from pi-tatui.json. Call at session_start from index.ts. */
 export function loadPhaseSettings(): string[] {
   phaseSettings = { ...DEFAULT_PHASE_SETTINGS };
-  if (!existsSync(settingsPath())) return [];
-  const { phase, problems } = parsePhaseSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { phase, problems } = parsePhaseSettings(text);
   phaseSettings = phase;
   return problems;
 }
@@ -64,6 +66,7 @@ export function applyPhaseSettings(settings: PhaseSettings): void {
 }
 
 export function registerPhaseLine(pi: ExtensionAPI): void {
+  if (!pluginEnabled("phaseLine")) return;
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   let requestRender: (() => void) | undefined;

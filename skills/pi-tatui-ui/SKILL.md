@@ -114,6 +114,8 @@ What these mean when you write code:
 | `/tatui-session` dashboard, row selection by click and ↑ ↓ | `chat-animation/session.ts`, `dashboard.ts` (`tableRowAt`, `selectTableRow`), `entry.ts` | `check_session_dashboard.ts`, `check_dashboard_select.ts` |
 | Widgets (`tuiWidget`, `pi-tatui/draw`) | `chat-animation/tui-widget.ts`, `tui-bridge/widget.ts`, `draw.ts` | `check_tui_widget.ts`, `check_draw_sdk.ts`, `check_external_import.ts`, `check_debug_marks.ts`, `tui-bridge/tests/widget.test.ts` |
 | `/tatui` settings picker | `settings-picker.ts`, `settings-picker-format.ts` | `check_settings_picker.ts` |
+| `/tatui-setup` wizard and its sample transcript, first-run hint | `setup-wizard.ts`, `setup-wizard-format.ts` | `check_setup_wizard.ts` (`print` shows each step at 100 and 44), `check_first_run_hint.ts` |
+| Themes (`themes/`, `/tatui theme`) and plugins (`"plugins"`) | `themes.ts`, `theme-format.ts`, `plugins.ts`, `plugin-format.ts` | `check_themes.ts`, `check_plugins.ts`, `check_subagent_board.ts plugin-off`, `check_finish_lines.ts plugin-off` |
 | Patches of pi internals, `/tatui-status` | `pi-patches.ts` | `check_patch_guards.ts`, `check_status_registry.ts` |
 
 `rare-states.ts`, `user-message-bar.ts` and `draw.ts` are at the repository root; `tui-bridge/`
@@ -163,6 +165,9 @@ for any view in the transcript:
 - **Clicks and keys in a check.** Feed SGR pairs to the screen (`\x1b[<0;X;YM` then `...m`, 1-based)
   through `handleTerminalInput` so pi's own routing runs; `check_dashboard_select.ts` does this. A
   view that returns `{ focus: true }` gets every key until it calls `setFocus` back: hand the key on.
+- **A `ctx.ui.custom` view shares the rows with pi's footer.** Budget its height from
+  `tui.terminal.rows` minus what pi keeps below it, or pi cuts the last lines: at 24 rows a
+  23-line /tatui-setup lost its hint line (2026-12-20). `check_setup_wizard.ts` asserts the 24-row case.
 - **Raw tabs.** pi-tui measures a tab as 3 cells; a terminal moves to the next tab stop. Expand
   tabs before drawing (`check_row_widths.ts` counts them).
 - **Workers run no git.** Subagents on the Claude Code bridge hang on `git add`, which waits on a

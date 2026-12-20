@@ -1,8 +1,6 @@
 // Drawing shared by the tool rows and the subagent tree: the detail box, the shimmer of a
 // running line, and the highlight of the line under the pointer.
 import type { ExtensionContext, Theme, ThemeBg, ThemeColor, ThemeToken } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync } from "node:fs";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, colorToOklch, colorToRgb, foregroundAnsi, mixColors, oklchColor, parseColor, rgbColor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Rgb, ownHueRamp, waveLevel } from "./wave-colour.ts";
 import type { TerminalColorMode } from "@earendil-works/pi-tui";
@@ -12,7 +10,7 @@ import { tuiSweep } from "../tui-bridge/sweep-line.ts";
 import { loopMs, setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
-import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
+import { settingsText } from "./themes.ts";
 import { guardedCall, mayPatch } from "./pi-patches.ts";
 import type { Role, Span } from "./command-format.ts";
 import {
@@ -130,13 +128,7 @@ export function roleSegments(text: string, spans: Span[], theme: Theme): Segment
 
 const emphasisColors = new WeakMap<Theme, Color>();
 
-/**
- * pi-tatui's settings file to read: pi-tatui.json, or compact-tool-rows.json while only that exists.
- * Looked up at each read, so a file written during the session counts from the next read.
- */
-export function settingsPath(): string {
-  return readPath(getAgentDir(), SETTINGS_FILE, LEGACY_SETTINGS_FILE, existsSync);
-}
+export { settingsPath } from "./themes.ts";
 
 let colorSettings: ColorSettings = {};
 let scopedColors: ScopedColorSettings = {};
@@ -148,8 +140,9 @@ let timerSettings: TimerSettings = DEFAULT_TIMER_SETTINGS;
 /** Read the timer settings from the same file. Returns what is wrong with them. */
 export function loadTimerSettings(): string[] {
   timerSettings = DEFAULT_TIMER_SETTINGS;
-  if (!existsSync(settingsPath())) return [];
-  const { timer, problems } = parseTimerSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { timer, problems } = parseTimerSettings(text);
   timerSettings = timer;
   return problems;
 }
@@ -186,7 +179,7 @@ export function applyRowSettings(settings: RowSettings): void {
 
 /** Read `"motion"` from the same file and set it on the shared clock. Returns what is wrong with it. */
 export function loadMotionSettings(): string[] {
-  const { motion, problems } = parseMotionSettings(existsSync(settingsPath()) ? readFileSync(settingsPath(), "utf8") : "{}");
+  const { motion, problems } = parseMotionSettings(settingsText() ?? "{}");
   setMotion(motion);
   return problems;
 }
@@ -194,8 +187,9 @@ export function loadMotionSettings(): string[] {
 /** Read the row settings from the same file. Returns what is wrong with them. */
 export function loadRowSettings(): string[] {
   applyRowSettings(DEFAULT_ROW_SETTINGS);
-  if (!existsSync(settingsPath())) return [];
-  const { rows, problems } = parseRowSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { rows, problems } = parseRowSettings(text);
   applyRowSettings(rows);
   return problems;
 }
@@ -346,8 +340,13 @@ export function loadColorSettings(tokens: readonly string[]): string[] {
   overlays = new WeakMap();
   colorSettings = {};
   scopedColors = {};
-  if (!existsSync(settingsPath())) return [];
-  const text = readFileSync(settingsPath(), "utf8");
+  const text = settingsText();
+  return text === undefined ? [] : applyColorSettings(text, tokens);
+}
+
+/** Draw with the colours the settings `text` sets. Returns what is wrong with them. */
+export function applyColorSettings(text: string, tokens: Parameters<typeof parseColorSettings>[1]): string[] {
+  overlays = new WeakMap();
   const { colors, problems } = parseColorSettings(text, tokens);
   const scoped = parseScopedColorSettings(text, tokens);
   colorSettings = colors;

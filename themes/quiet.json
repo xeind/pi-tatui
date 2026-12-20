@@ -1,0 +1,9 @@
+{
+  "name": "quiet",
+  "description": "Less movement: rows breathe instead of sweep, a spinner for each agent, no gauges.",
+  "motion": "reduced",
+  "rows": { "running": "breathe" },
+  "timer": { "timeoutGauge": "none" },
+  "plan": { "progress": "none" },
+  "tree": { "glyph": "spinner", "foldFinished": true }
+}

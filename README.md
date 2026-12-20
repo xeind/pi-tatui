@@ -39,6 +39,41 @@ pi install .
 These are the npm flags pi uses for a git install: they skip development packages and ignore
 peer-dependency conflicts.
 
+## Setup and themes
+
+Run `/tatui-setup`. It asks in four steps: a theme, how much may move, which plugins stay on,
+then a summary. Each step redraws a small sample (a tool row, a subagent tree, the board line, a
+code panel) as the cursor moves. Enter on the summary saves `~/.pi/agent/pi-tatui.json`; Escape
+changes nothing. The first session after install names the command once, in a dim line.
+
+`/tatui theme` lists the themes, and `/tatui theme <name>` switches at once. Six ship with the
+package: `default`, `quiet`, `dense`, `high-contrast`, `mono` and `neon`. A theme is a JSON file
+with a `name`, a `description` and any of the [settings](#settings):
+
+```json
+{
+  "name": "calm",
+  "description": "Breathing rows and no confetti.",
+  "motion": "reduced",
+  "colors": { "accent": "mdLink" },
+  "rows": { "running": "breathe" },
+  "plugins": { "confetti": false }
+}
+```
+
+Put your own in `~/.pi/agent/tatui/themes/<name>.json`; `name` must match the file name. One
+with a built-in theme's name replaces it. `"theme": "calm"` in `pi-tatui.json` picks it, and a
+setting written in `pi-tatui.json` wins over the theme's. `/tatui-status` names the theme in
+use, a theme it cannot find (and ignores), and any key a theme file gets wrong.
+
+Each part of pi-tatui is a plugin you can turn off with `"plugins": { "<name>": false }`; it
+goes at the next `/reload`. The plugins are `compactRows`, `subagentTree`, `board`,
+`finishLine`, `planSteps`, `phaseLine`, `codePanel`, `promptBar`, `userBashRows`,
+`thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `confetti` and
+`sessionDashboard`. The ones that patch pi's internals also follow `"patches": false`. An
+extension adds its own entry with `registerPlugin({ name, description })` from `pi-tatui/draw`
+and reads it with `pluginEnabled(name)`.
+
 ## Requirements
 
 - pi. pi-tatui was tested on pi 1.10.0. If a later pi changes a part pi-tatui patches, pi-tatui
@@ -94,7 +129,8 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
 | `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions |
-| `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter |
+| `/tatui-setup` | Pick a theme, motion and plugins in four steps, on a live sample; saved on Enter |
+| `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter. `/tatui theme [name]` lists or switches themes |
 | `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
 | `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |
 
