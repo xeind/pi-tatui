@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 
@@ -137,6 +137,11 @@ component!.handleInput(DOWN);
 if (currentMotion() !== "off") failures.push(`moving to motion off did not apply it at once: ${currentMotion()}`);
 component!.handleInput(ENTER);
 checkWidths("plugins");
+// In a 24-row pane pi keeps its footer under the wizard: seen live, a 23-line wizard lost its hint line.
+tui.terminal.rows = 24;
+const short = component!.render(80);
+if (short.length > 20 || !plain(short[short.length - 1]).includes("esc cancels")) failures.push(`at 24 rows the plugin step draws ${short.length} lines, ending "${plain(short[short.length - 1])}"`);
+tui.terminal.rows = 60;
 const names = PLUGINS.map((plugin: { name: string }) => plugin.name);
 for (const name of ["board", "confetti"]) {
   while (!screen().split("\n").some((line) => line.startsWith("›") && line.includes(` ${name} `))) component!.handleInput(DOWN);
@@ -152,7 +157,7 @@ component!.handleInput(ENTER);
 await closed;
 const written = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : undefined;
 const schema = written?.$schema;
-if (typeof schema !== "string" || !existsSync(join(agentDir, schema))) failures.push(`$schema ${schema} does not lead to the schema file`);
+if (typeof schema !== "string" || !existsSync(resolve(agentDir, schema))) failures.push(`$schema ${schema} does not lead to the schema file`);
 const wanted = { $schema: schema, theme: "neon", ...start, motion: "off", plugins: { board: false, confetti: false } };
 try {
   assert.deepStrictEqual(written, wanted);

@@ -26,6 +26,8 @@ const SAMPLE_CODE = 'const theme = "neon";\nrender(theme);';
 const PANEL_MIN_WIDTH = 12;
 /** Lines the wizard draws around the sample and the list: header, gaps, hint. */
 const CHROME_LINES = 5;
+/** Rows pi keeps below the wizard (its footer), and one spare: seen live, 2 cut the hint line at 24 rows. */
+const PI_ROWS = 4;
 
 /** The workflow the sample tree and board show: one agent working, one done. */
 function sampleWorkflow(now: number): Workflow {
@@ -41,10 +43,15 @@ function sampleWorkflow(now: number): Workflow {
   };
 }
 
-/** The $schema path pi-tatui.json names: the package's schema file, relative to the agent folder. */
+/**
+ * The $schema path pi-tatui.json names: the package's schema file, relative to the agent folder
+ * when the package sits inside it (as `pi install` puts it), else absolute: a path that climbs
+ * out of the folder breaks where it holds a symlink, as /tmp does on macOS.
+ */
 function schemaPath(): string {
-  const path = relative(getAgentDir(), fileURLToPath(new URL("../pi-tatui.schema.json", import.meta.url)));
-  return path.startsWith(".") || path.startsWith("/") ? path : `./${path}`;
+  const file = fileURLToPath(new URL("../pi-tatui.schema.json", import.meta.url));
+  const path = relative(getAgentDir(), file);
+  return path.startsWith("..") || path.startsWith("/") ? file : `./${path}`;
 }
 
 /**
@@ -177,7 +184,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
               const header = visibleWidth(wide) <= width ? wide : `${rows.bold(rows.fg("accent", WIZARD_STEPS[step]))} ${rows.fg("dim", `${step + 1}/${WIZARD_STEPS.length}`)}`;
               const sample = sampleTranscript(width, theme, Date.now(), choices.off, tree.view);
               const list = listLines();
-              const room = Math.max(3, tui.terminal.rows - sample.length - CHROME_LINES - 2);
+              const room = Math.max(3, tui.terminal.rows - sample.length - CHROME_LINES - PI_ROWS);
               const top = Math.max(0, Math.min(cursor - Math.floor(room / 2), list.length - room));
               const hint =
                 step === WIZARD_STEPS.length - 1
