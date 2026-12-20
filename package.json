@@ -20,13 +20,15 @@
   },
   "exports": {
     "./draw": "./draw.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./pi-tatui.schema.json": "./pi-tatui.schema.json"
   },
   "files": [
     "CHANGELOG.md",
     "compact-tool-rows/",
     "docs/demo.gif",
     "draw.ts",
+    "pi-tatui.schema.json",
     "rare-states.ts",
     "subagent-status.ts",
     "user-message-bar.ts",

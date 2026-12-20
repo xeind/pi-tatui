@@ -6,7 +6,8 @@
 //     values; a single change after it is kept and the preset line then lights none; Escape gives back
 //     the motion in force;
 //   - with the cursor on any line, every picker line fits at 8-160 columns;
-//   - /tatui-status names the colour depth, TERM, TERM_PROGRAM, braille, motion and preset, and each
+//   - /tatui-status names the colour depth, TERM, TERM_PROGRAM, braille, motion, preset and the
+//     settings file's unknown key, and each
 //     of its lines, wrapped as pi wraps a notice, fits at 8-160 columns.
 // Usage, from this folder: node --import ./register.mjs check_presets_status.ts
 import assert from "node:assert/strict";
@@ -160,7 +161,7 @@ if (presetOf(changed) !== undefined) failures.push(`after a single change the fi
 notices.length = 0;
 await command("tatui-status").handler("", ctx);
 const status = notices.at(-1) ?? "";
-for (const wanted of [/colour depth\s+truecolor/, /TERM\s+xterm-256color/, /TERM_PROGRAM\s+ExampleTerminalWithAVeryLongProgramName/, /braille\s+assumed/, /motion\s+reduced/, /preset\s+none/]) {
+for (const wanted of [/colour depth\s+truecolor/, /TERM\s+xterm-256color/, /TERM_PROGRAM\s+ExampleTerminalWithAVeryLongProgramName/, /braille\s+assumed/, /motion\s+reduced/, /preset\s+none/, /^settings: unknown "rows\.unknownKey"$/m]) {
   if (!wanted.test(status)) failures.push(`/tatui-status lacks ${wanted}`);
 }
 for (let width = 8; width <= 160; width++) {

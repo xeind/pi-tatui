@@ -195,10 +195,17 @@ preset leaves `patches` alone.
 pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
 edit. Every key is optional. A wrong value keeps its default, and pi shows a warning naming it.
 `pi-tatui-durations.json` in the same folder holds how long each command took before; pi-tatui
-writes it, and you can leave it alone. These are the defaults:
+writes it, and you can leave it alone.
+
+The package ships `pi-tatui.schema.json`. Name it in `$schema`, as below, and an editor that
+reads JSON schemas completes the keys and flags a wrong value. The path is relative to
+`~/.pi/agent`, where `pi install npm:pi-tatui` puts the package. `/tatui-status` ends with a
+`settings:` line that names each unknown key and wrong value in the file. These are the
+defaults:
 
 ```json
 {
+  "$schema": "./npm/node_modules/pi-tatui/pi-tatui.schema.json",
   "patches": true,
   "chatAnimations": true,
   "motion": "full",

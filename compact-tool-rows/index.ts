@@ -63,6 +63,7 @@ import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
+import { settingsProblems } from "./settings-schema.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
@@ -578,6 +579,13 @@ function terminalStatusLines(theme: Theme | undefined): string[] {
     `  motion        ${currentMotion()}`,
     `  preset        ${preset}`,
   ];
+}
+
+/** One line for /tatui-status: what pi-tatui.json holds that its schema does not allow, or that it is fine. */
+function settingsStatusLine(): string {
+  const file = settingsPath();
+  const problems = existsSync(file) ? settingsProblems(readFileSync(file, "utf8")) : [];
+  return `settings: ${problems.length ? problems.join("; ") : "ok"}`;
 }
 
 /** Redraw the step that holds the transcript call a nested call belongs to. */
@@ -1363,7 +1371,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme)].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
