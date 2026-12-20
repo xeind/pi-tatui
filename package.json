@@ -28,6 +28,7 @@
     "docs/demo.gif",
     "draw.ts",
     "rare-states.ts",
+    "skills/",
     "subagent-status.ts",
     "user-message-bar.ts",
     "tui-bridge/debug-marks.ts",
@@ -44,6 +45,9 @@
       "./user-message-bar.ts",
       "./subagent-status.ts",
       "./rare-states.ts"
+    ],
+    "skills": [
+      "./skills"
     ]
   },
   "optionalDependencies": {

@@ -234,6 +234,9 @@ For contributors. The checks live in the source repository; the npm package leav
 They need pi installed, and run against the newest release under `~/.pi/agent/install/releases`.
 From a clone:
 
+Agents changing how pi-tatui draws: read `skills/pi-tatui-ui/SKILL.md` first. It ships with the
+package, so pi offers it as a skill, and it ties each rule to the check that enforces it.
+
 ```sh
 npm install
 npm test                              # unit tests, typecheck and the view harnesses
