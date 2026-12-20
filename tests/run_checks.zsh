@@ -61,6 +61,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_themes.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_plugins.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_setup_wizard.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_first_run_hint.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_subagent_board.ts plugin-off | tail -1)
 (cd $harness && node --import ./register.mjs check_finish_lines.ts plugin-off | tail -1)
 (cd $harness && node --import ./register.mjs check_settings_schema.ts | tail -1)

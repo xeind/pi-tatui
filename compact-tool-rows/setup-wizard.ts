@@ -2,8 +2,8 @@
 // asks. Each step draws a small sample transcript (a tool row, a subagent tree, the board, a code
 // panel) with the choices applied, live as the cursor moves. Enter on the last step saves
 // pi-tatui.json with $schema; Escape at any step leaves the file and the session as they were.
-import { existsSync, readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAgentDir, highlightCode, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
@@ -72,7 +72,28 @@ function listLine(theme: Theme, at: boolean, mark: string, name: string, column:
   return `${at ? theme.fg("accent", "›") : " "} ${mark} ${at ? theme.bold(padded) : padded}  ${theme.fg("dim", note)}`;
 }
 
+export const FIRST_RUN_HINT = "pi-tatui: run /tatui-setup to pick a theme and plugins";
+
+/**
+ * Where pi-tatui notes that it gave the first-run hint: a file of its own, so the hint never
+ * creates pi-tatui.json (whose absence is what asks for the hint).
+ */
+function hintMarker(): string {
+  return join(getAgentDir(), "tatui", "first-run-hint");
+}
+
 export function registerSetupWizard(pi: ExtensionAPI): void {
+  pi.on("session_start", (_event, ctx) => {
+    if (!ctx.hasUI || existsSync(settingsPath()) || existsSync(hintMarker())) return;
+    try {
+      mkdirSync(dirname(hintMarker()), { recursive: true });
+      writeFileSync(hintMarker(), `${new Date().toISOString()}\n`);
+    } catch {
+      return; // Without the note the hint would show at every start: better never.
+    }
+    // pi draws an info notice as one dim line.
+    ctx.ui.notify(FIRST_RUN_HINT, "info");
+  });
   pi.registerCommand("tatui-setup", {
     description: "Set up pi-tatui: pick a theme, motion and plugins on a live sample; Enter on the last step saves pi-tatui.json, Escape changes nothing",
     handler: async (_args, ctx) => {
