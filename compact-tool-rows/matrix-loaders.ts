@@ -1,22 +1,26 @@
 // Dot-matrix loaders in theme colours: what marks a working agent in the tree and on the board,
-// and a running tool row, while `"loaders"` is "matrix". The loaders themselves, and which one an
-// action or a state takes, are in matrix-loader-format.ts. This module is the public surface:
+// and a running tool row, while `"loaders"` is "matrix"; `"loaderPack"` says which of them. The
+// loaders themselves, and which one an action, a state or a pack takes, are in matrix-loader-format.ts. This module is the public surface:
 // /tatui-setup's preview draws with `loaderText` too.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Color, foregroundAnsi } from "@earendil-works/pi-tui";
-import { existsSync, readFileSync } from "node:fs";
-import { blend, settingsPath } from "./drawing.ts";
+import { blend } from "./drawing.ts";
 import { loopMs } from "./frame-clock.ts";
+import { settingsText } from "./themes.ts";
 import {
+  DEFAULT_LOADER_PACK,
   DEFAULT_LOADER_STYLE,
+  PACK_PACE,
   QUIET_RAMP,
   type LoaderName,
+  type LoaderPack,
   type LoaderSize,
   type LoaderStyle,
   type RampToken,
   keyOffset,
   loaderCells,
   loaderNamed,
+  packLoader,
   parseLoaderSettings,
   rampLevel,
 } from "./matrix-loader-format.ts";
@@ -25,7 +29,9 @@ export {
   GENERATIVE_LOADERS,
   LOADER_CELLS,
   LOADER_NAMES,
+  LOADER_PACKS,
   LOADER_STYLES,
+  PACK_LOADERS,
   SEMANTIC_LOADERS,
   actionLoader,
   agentLoader,
@@ -36,6 +42,7 @@ export {
   type Loader,
   type LoaderCell,
   type LoaderName,
+  type LoaderPack,
   type LoaderSize,
   type LoaderState,
   type LoaderStyle,
@@ -43,21 +50,33 @@ export {
 } from "./matrix-loader-format.ts";
 
 let style: LoaderStyle = DEFAULT_LOADER_STYLE;
+let pack: LoaderPack = DEFAULT_LOADER_PACK;
 
 /** "matrix" draws the loaders; "wave" keeps the braille waves pi-tatui drew before them. */
 export function loaderStyle(): LoaderStyle {
   return style;
 }
 
-export function applyLoaderSettings(next: LoaderStyle): void {
-  style = next;
+/** Which loaders "matrix" draws: each by its job (semantic), seeded fields only (generative), or the slowest fields, slower (calm). */
+export function loaderPack(): LoaderPack {
+  return pack;
 }
 
-/** Read `"loaders"` from the settings file. Returns what is wrong with it. */
+export function applyLoaderSettings(next: LoaderStyle, nextPack: LoaderPack = DEFAULT_LOADER_PACK): void {
+  style = next;
+  pack = nextPack;
+}
+
+/** Read `"loaders"` and `"loaderPack"` from the settings file, over the theme it names. Returns what is wrong with them. */
 export function loadLoaderSettings(): string[] {
-  const { loaders, problems } = parseLoaderSettings(existsSync(settingsPath()) ? readFileSync(settingsPath(), "utf8") : "{}");
-  applyLoaderSettings(loaders);
+  const { loaders, pack: nextPack, problems } = parseLoaderSettings(settingsText() ?? "{}");
+  applyLoaderSettings(loaders, nextPack);
   return problems;
+}
+
+/** The loader the pack in force draws where the semantic pack draws `semantic`, for the agent or call `key`. */
+export function packedLoader(semantic: LoaderName, key: string): LoaderName {
+  return packLoader(pack, semantic, key);
 }
 
 /** Steps between a ramp's first colour and its last. */
@@ -121,7 +140,7 @@ export type LoaderDraw = {
  */
 export function loaderText(name: LoaderName, theme: Theme, { now, key = "", size = "inline", quiet = false, slow = 1 }: LoaderDraw): string[] {
   const inks = inksFor(theme, quiet ? QUIET_RAMP : loaderNamed(name).ramp);
-  const t = loopMs(now) / 1000 / slow + keyOffset(key);
+  const t = loopMs(now) / 1000 / (slow * PACK_PACE[pack]) + keyOffset(key);
   return loaderCells(name, t, size).map((row) =>
     row.map(({ glyph, energy }) => (energy > 0 ? inks.lit[Math.round(rampLevel(energy) * LEVELS)](glyph) : inks.unlit(glyph))).join(""),
   );

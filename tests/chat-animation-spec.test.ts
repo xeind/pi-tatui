@@ -137,6 +137,11 @@ test("dashboard: the sample, and only title and kpis required", () => {
   assert.deepEqual(errors({ kind: "dashboard", title: "x".repeat(25), kpis: [] }), ["title has 25 characters; at most 24", "kpis must list 2 to 4 columns"]);
 });
 
+test("dashboard: badge is subagents or left out", () => {
+  assert.deepEqual(errors({ ...DASHBOARD, badge: "subagents" }), []);
+  assert.deepEqual(errors({ ...DASHBOARD, badge: "spinner" }), ['badge must be "subagents"']);
+});
+
 test("dashboard: each section's limits, named by their path", () => {
   const bad = (extra: object) => errors({ ...DASHBOARD, ...extra });
   assert.deepEqual(bad({ status: { label: "VERY HIGH NOW", token: "pink" } }), ["status.label must be 1 to 10 characters", "status.token must be one of accent, mdLink, success, warning, error, muted, dim, text"]);

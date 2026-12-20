@@ -71,7 +71,7 @@ import { settingsText, themeStatusLine } from "./themes.ts";
 import { listPlugins, pluginEnabled } from "./plugins.ts";
 import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
-import { loadLoaderSettings, loaderStyle, loaderText, toolLoader } from "./matrix-loaders.ts";
+import { loadLoaderSettings, loaderStyle, loaderText, packedLoader, toolLoader } from "./matrix-loaders.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
 import { printedFile } from "./shell-format.ts";
@@ -1035,7 +1035,7 @@ class CallView implements Component {
         ? " ".repeat(WIDE_GLYPH_COLUMNS - 1) + theme.style("▲", { fg: blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * ((Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2), "srgb") })
         : state === "running" && loaderStyle() === "matrix"
           ? // A call that prints nothing moves at a quarter of the speed, as the wave does: slow motion reads as waiting.
-            loaderText(toolLoader(group.kind, view?.verb, gitSpec?.op), wavesTheme(theme), { now, key: group.ids[0], slow: live?.silent ? 4 : 1 })[0]
+            loaderText(packedLoader(toolLoader(group.kind, view?.verb, gitSpec?.op), group.ids[0]), wavesTheme(theme), { now, key: group.ids[0], slow: live?.silent ? 4 : 1 })[0]
           : wideStatusGlyph(state, theme, live?.silent, level, recede, rowWave(group.kind, view?.verb, gitSpec?.op));
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.

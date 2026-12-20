@@ -9,8 +9,8 @@ import { parseRowSettings } from "./color-settings-format.ts";
 import { setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
 import { parseLoaderSettings } from "./matrix-loader-format.ts";
-import { applyLoaderSettings, loadLoaderSettings } from "./matrix-loaders.ts";
-import { applyColorSettings, applyRowSettings, applyTimerSettings, loadColorSettings, loadMotionSettings, loadRowSettings, loadTimerSettings, rowTheme, runningText, runningTimer, settingsPath, wideStatusGlyph } from "./drawing.ts";
+import { applyLoaderSettings, loadLoaderSettings, loaderStyle, loaderText, packedLoader, toolLoader } from "./matrix-loaders.ts";
+import { applyColorSettings, applyRowSettings, applyTimerSettings, loadColorSettings, loadMotionSettings, loadRowSettings, loadTimerSettings, rowTheme, runningText, runningTimer, settingsPath, wavesTheme, wideStatusGlyph } from "./drawing.ts";
 import { VERB_COLUMN, formatRunningDuration } from "./format.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import { parsePhaseSettings } from "./phase-format.ts";
@@ -57,7 +57,8 @@ export function preview(object: SettingsObject, tokens: readonly string[]): void
   applyPlanSettings(parsePlanSettings(text).plan);
   applyTreeSettings(parseTreeSettings(text).tree);
   setMotion(parseMotionSettings(text).motion);
-  applyLoaderSettings(parseLoaderSettings(text).loaders);
+  const { loaders, pack } = parseLoaderSettings(text);
+  applyLoaderSettings(loaders, pack);
 }
 
 /** Read the settings file again, as a session start does: the values in force after Escape or Enter. */
@@ -85,7 +86,9 @@ export function save(object: SettingsObject): string {
 export function sampleRow(width: number, now: number, theme: Theme): string {
   const ms = now % SAMPLE_LOOP_MS;
   const timer = runningTimer(formatRunningDuration(ms), ms, theme);
-  const head = `${wideStatusGlyph("running", theme, false, 0, 0, rowWave("command", "test"))} ${runningText(`${"test".padEnd(VERB_COLUMN)} npm test`, now, theme, false)}`;
+  // The glyph a running `npm test` row draws: its loader under matrix (index.ts), else its wave.
+  const glyph = loaderStyle() === "matrix" ? loaderText(packedLoader(toolLoader("command", "test"), "sample"), wavesTheme(theme), { now, key: "sample" })[0] : wideStatusGlyph("running", theme, false, 0, 0, rowWave("command", "test"));
+  const head = `${glyph} ${runningText(`${"test".padEnd(VERB_COLUMN)} npm test`, now, theme, false)}`;
   const gap = Math.max(1, width - visibleWidth(head) - visibleWidth(timer));
   return truncateToWidth(`${head}${" ".repeat(gap)}${timer}`, width, "");
 }

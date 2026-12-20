@@ -11,7 +11,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { statusGlyph, truncatePlain } from "./drawing.ts";
 import { formatDuration } from "./format.ts";
 import { callCount, isExplicitKey, narrowAction } from "./subagent-format.ts";
-import { agentLoader, loaderStyle, loaderText } from "./matrix-loaders.ts";
+import { agentLoader, loaderStyle, loaderText, packedLoader } from "./matrix-loaders.ts";
 
 /** One live workflow, as the board draws it. */
 export type BoardItem = {
@@ -52,7 +52,7 @@ function glyphOf(item: BoardItem, place: number, theme: Theme): string {
   if (item.state === "asking") return statusGlyph("asking", theme);
   if (item.state === "queued") return statusGlyph("waiting", theme);
   // The busiest call's loader: what it does now, or its own by its key.
-  if (loaderStyle() === "matrix") return loaderText(agentLoader("working", item.action, item.key), theme, { now: Date.now(), key: item.key })[0];
+  if (loaderStyle() === "matrix") return loaderText(packedLoader(agentLoader("working", item.action, item.key), item.key), theme, { now: Date.now(), key: item.key })[0];
   return statusGlyph("running", theme, place);
 }
 

@@ -338,6 +338,15 @@
       ],
       "default": "matrix"
     },
+    "loaderPack": {
+      "description": "Which loaders \"loaders\": \"matrix\" draws: one for each job (semantic), seeded fields only, one per agent (generative), or the slowest fields at half speed (calm).",
+      "enum": [
+        "semantic",
+        "generative",
+        "calm"
+      ],
+      "default": "semantic"
+    },
     "rows": {
       "type": "object",
       "additionalProperties": false,

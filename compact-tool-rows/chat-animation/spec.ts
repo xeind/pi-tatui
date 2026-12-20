@@ -72,6 +72,8 @@ export type DashboardSpec = {
   table?: { title: string; rows: { label: string; value: number; trend?: number[]; token?: ColorToken }[]; column?: string; unit?: string; highlight?: number; inspect?: string };
   chart?: { title: string; values: number[]; threshold?: number; unit?: string; from?: string; to?: string };
   events?: { time: string; text: string; token?: ColorToken }[];
+  /** A 4x2 loader beside the header, moving while this session's subagents work (/tatui-session). */
+  badge?: "subagents";
   celebrate?: boolean;
   color?: ColorToken;
 };
@@ -311,6 +313,7 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
             token(event.token, `events[${i}].token`);
           });
       }
+      if (o.badge !== undefined && o.badge !== "subagents") errors.push('badge must be "subagents"');
       break;
     }
     default:

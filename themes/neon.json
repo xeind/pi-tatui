@@ -1,6 +1,8 @@
 {
   "name": "neon",
-  "description": "Bright magenta, cyan and green; smooth timer heat and a tide beside each working agent.",
+  "description": "Bright magenta, cyan and green; smooth timer heat and a tide beside each working agent, and a seeded field for its loader.",
+  "loaders": "matrix",
+  "loaderPack": "generative",
   "colors": { "accent": "#ff2bd6", "mdLink": "#00e5ff", "success": "#39ff14", "warning": "#ffe600" },
   "rows": { "output": "both" },
   "timer": { "heat": "smooth", "timeoutGauge": "braille" },

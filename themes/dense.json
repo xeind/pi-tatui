@@ -1,6 +1,7 @@
 {
   "name": "dense",
   "description": "More on fewer rows: grouped commands, output counts, duration strips, folded trees.",
+  "loaders": "matrix",
   "rows": { "groupCommands": true, "output": "count", "strip": true },
   "timer": { "usualDuration": true },
   "plan": { "window": true },

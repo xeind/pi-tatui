@@ -394,6 +394,30 @@ export function actionLoader(action: string | undefined): LoaderName | undefined
 
 export type LoaderState = "working" | "asking" | "failed" | "queued";
 
+// `"loaderPack"` in pi-tatui.json: which loaders `"loaders": "matrix"` draws.
+export const LOADER_PACKS = ["semantic", "generative", "calm"] as const;
+export type LoaderPack = (typeof LOADER_PACKS)[number];
+export const DEFAULT_LOADER_PACK: LoaderPack = "semantic";
+/**
+ * The calm pack: the generative fields that change the fewest cells a frame (measured over 80 s
+ * of badge frames: tide 5.8%, galaxy 7.0%, aurora 11.6%; plasma 12.8% is left out).
+ */
+export const CALM_LOADERS = ["tide", "galaxy", "aurora"] as const satisfies readonly LoaderName[];
+/** The loaders each pack draws. */
+export const PACK_LOADERS: Record<LoaderPack, readonly LoaderName[]> = { semantic: LOADER_NAMES, generative: GENERATIVE_LOADERS, calm: CALM_LOADERS };
+/** How many times slower each pack plays its loaders. */
+export const PACK_PACE: Record<LoaderPack, number> = { semantic: 1, generative: 1, calm: 2 };
+
+/**
+ * The loader `pack` draws where the semantic pack draws `semantic`: that loader itself, or one of
+ * the pack's own chosen by `key`, kept for as long as the key lives.
+ */
+export function packLoader(pack: LoaderPack, semantic: LoaderName, key: string): LoaderName {
+  if (pack === "semantic") return semantic;
+  const own = PACK_LOADERS[pack];
+  return own[keyHash(key || "default") % own.length];
+}
+
 /** The loader an agent in `state` draws: asking beats, failed flashes, queued and plain work take the agent's own. */
 export function agentLoader(state: LoaderState, action: string | undefined, key: string): LoaderName {
   if (state === "asking") return "heartbeat";
@@ -473,15 +497,22 @@ export const LOADER_STYLES = ["matrix", "wave"] as const;
 export type LoaderStyle = (typeof LOADER_STYLES)[number];
 export const DEFAULT_LOADER_STYLE: LoaderStyle = "matrix";
 
-/** The loader style the settings text asks for, and what is wrong with it; a bad value keeps matrix. */
-export function parseLoaderSettings(source: string): { loaders: LoaderStyle; problems: string[] } {
-  let value: unknown;
+/** The loader style and pack the settings text asks for, and what is wrong with them; a bad value keeps the default. */
+export function parseLoaderSettings(source: string): { loaders: LoaderStyle; pack: LoaderPack; problems: string[] } {
+  let object: { loaders?: unknown; loaderPack?: unknown } | null;
   try {
-    value = (JSON.parse(source) as { loaders?: unknown } | null)?.loaders;
+    object = JSON.parse(source) as typeof object;
   } catch {
-    return { loaders: DEFAULT_LOADER_STYLE, problems: [] };
+    return { loaders: DEFAULT_LOADER_STYLE, pack: DEFAULT_LOADER_PACK, problems: [] };
   }
-  if (value === undefined) return { loaders: DEFAULT_LOADER_STYLE, problems: [] };
-  if (!LOADER_STYLES.includes(value as LoaderStyle)) return { loaders: DEFAULT_LOADER_STYLE, problems: [`"loaders" must be one of ${LOADER_STYLES.map((s) => JSON.stringify(s)).join(", ")}`] };
-  return { loaders: value as LoaderStyle, problems: [] };
+  const problems: string[] = [];
+  const pick = <T extends string>(key: string, value: unknown, choices: readonly T[], fallback: T): T => {
+    if (value === undefined) return fallback;
+    if (choices.includes(value as T)) return value as T;
+    problems.push(`"${key}" must be one of ${choices.map((s) => JSON.stringify(s)).join(", ")}`);
+    return fallback;
+  };
+  const loaders = pick("loaders", object?.loaders, LOADER_STYLES, DEFAULT_LOADER_STYLE);
+  const pack = pick("loaderPack", object?.loaderPack, LOADER_PACKS, DEFAULT_LOADER_PACK);
+  return { loaders, pack, problems };
 }
