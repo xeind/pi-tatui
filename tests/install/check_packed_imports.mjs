@@ -6,7 +6,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const root = resolve(process.argv[2]);
-const HOST = new Set(["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox"]);
+// pi's extension loader maps these specifiers, typebox's two subpaths included (core/extensions/loader.js).
+const HOST = new Set(["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox", "typebox/compile", "typebox/value"]);
 const FORBIDDEN = [/^tests\//, /^tui-comparisons\//, /^tui-bridge\/(widget|meters|samples|index)\.ts$/, /\/sprites\//, /^tui-bridge\/tests\//, /node_modules\//];
 const faults = [];
 
