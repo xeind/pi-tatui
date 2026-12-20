@@ -75,6 +75,10 @@ const SCOPE_DESCRIPTIONS: Record<ColorScope, string> = {
 function buildSchema(): Schema {
   const properties: Record<string, Schema> = {
     $schema: { type: "string" },
+    theme: {
+      description: "The theme drawn under these settings: a built-in one, or <name>.json in the agent folder's tatui/themes. A setting written here wins over the theme's.",
+      type: "string",
+    },
     chatAnimations: { description: "false removes the show_animation tool.", type: "boolean", default: true },
     colors: {
       description: 'A theme token mapped to another token or to "#rrggbb" wherever pi-tatui draws; under a part\'s name, in that part alone.',

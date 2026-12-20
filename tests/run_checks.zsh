@@ -58,6 +58,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_patch_guards.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_settings_picker.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_presets_status.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_themes.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_settings_schema.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_color_overrides.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_tool_row_override.ts | tail -1)

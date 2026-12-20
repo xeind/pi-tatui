@@ -8,6 +8,10 @@
     "$schema": {
       "type": "string"
     },
+    "theme": {
+      "description": "The theme drawn under these settings: a built-in one, or <name>.json in the agent folder's tatui/themes. A setting written here wins over the theme's.",
+      "type": "string"
+    },
     "chatAnimations": {
       "description": "false removes the show_animation tool.",
       "type": "boolean",

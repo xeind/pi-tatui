@@ -64,6 +64,7 @@ import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
+import { settingsText, themeStatusLine } from "./themes.ts";
 import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
@@ -589,8 +590,7 @@ function recedeAmount(records: CallRecord[], now: number): number {
 function terminalStatusLines(theme: Theme | undefined): string[] {
   const accent = theme ? theme.fg("accent", "\0").split("\0")[0] : "";
   const depth = /\x1b\[38;2;/.test(accent) ? "truecolor" : /\x1b\[38;5;/.test(accent) ? "256" : /\x1b\[(?:3|9)[0-7]m/.test(accent) ? "16" : "unknown";
-  const file = settingsPath();
-  const settings = settingsObject(existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  const settings = settingsObject(settingsText());
   const preset = settings ? (presetOf(settings) ?? "none (settings changed one by one)") : "unknown (the settings file is not a JSON object)";
   return [
     "terminal:",
@@ -1396,7 +1396,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine()].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {

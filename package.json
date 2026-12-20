@@ -32,6 +32,7 @@
     "rare-states.ts",
     "skills/",
     "subagent-status.ts",
+    "themes/",
     "user-message-bar.ts",
     "tui-bridge/debug-marks.ts",
     "tui-bridge/frame-clock.ts",

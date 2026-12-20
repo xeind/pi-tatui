@@ -11,7 +11,8 @@ import { CompactionSummaryMessageComponent } from "@earendil-works/pi-coding-age
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
-import { settingsPath, blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
+import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
+import { settingsText } from "./compact-tool-rows/themes.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { SETTLE_STEPS, formatDuration, runningGlyph, settleLevel } from "./compact-tool-rows/format.ts";
 import { FRAME_MS, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
@@ -59,8 +60,9 @@ let rareSettings: RareSettings = { ...DEFAULT_RARE_SETTINGS };
 /** Read `{ "rare": ... }` from pi-tatui.json. */
 export function loadRareSettings(): string[] {
   rareSettings = { ...DEFAULT_RARE_SETTINGS };
-  if (!existsSync(settingsPath())) return [];
-  const { rare, problems } = parseRareSettings(readFileSync(settingsPath(), "utf8"));
+  const text = settingsText();
+  if (text === undefined) return [];
+  const { rare, problems } = parseRareSettings(text);
   rareSettings = rare;
   return problems;
 }

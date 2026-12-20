@@ -9,9 +9,9 @@
 // through the patch layer (pi-patches.ts): with the layer off, replies draw as pi draws them.
 import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { readFileSync } from "node:fs";
 import { indexedColor } from "@earendil-works/pi-tui";
-import { settingsPath, rowTheme } from "./drawing.ts";
+import { rowTheme } from "./drawing.ts";
+import { settingsText } from "./themes.ts";
 import { colorBold, parseReplyBold } from "./emphasis-format.ts";
 import { patchMethod } from "./pi-patches.ts";
 import { stripClosedThoughtLines } from "./thought-format.ts";
@@ -79,11 +79,9 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
     ui = ctx.hasUI ? ctx.ui : undefined;
     boldFor = undefined;
-    try {
-      chosenBold = parseReplyBold(readFileSync(settingsPath(), "utf8"), ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
-    } catch {
-      chosenBold = undefined; // No settings file: the theme mix is used.
-    }
+    const text = settingsText();
+    // No settings file: the theme mix is used.
+    chosenBold = text === undefined ? undefined : parseReplyBold(text, ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
   });
   pi.on("session_shutdown", () => {
     ui = undefined;
