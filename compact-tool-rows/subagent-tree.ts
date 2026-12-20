@@ -824,6 +824,26 @@ class TreeView implements Component {
 
 const EMPTY: Component = { render: () => [], invalidate() {} };
 
+/**
+ * `workflow`'s tree as the transcript draws a subagents call, for a sample outside the transcript
+ * (/tatui-setup). It is never polled. `redraw` draws its next frame; `close` forgets it.
+ */
+export function sampleTree(workflow: Workflow, theme: Theme): { view: Component; redraw(): void; close(): void } {
+  const id = `sample:${workflow.wid}`;
+  const call: Component = { render: () => ["subagents run"], invalidate() {} };
+  const record: TreeRecord = { args: { action: "run" }, wid: workflow.wid, status: "running", expanded: false, outputPad: 0, invalidate() {}, drawn: 0, callText: call, result: undefined, open: undefined, panelFull: false, folded: false, finishedOpen: false };
+  records.set(id, record);
+  workflows.set(workflow.wid, { workflow, failed: true, fetching: false });
+  return {
+    view: new TreeView(id, rowTheme(theme, "tree")),
+    redraw: () => void record.drawn++,
+    close: () => {
+      records.delete(id);
+      workflows.delete(workflow.wid);
+    },
+  };
+}
+
 /** The workflow a result started: `{wid}` alone is a run's reply; other replies carry more fields. */
 function startedWorkflow(args: Record<string, unknown>, details: unknown): string | undefined {
   const reply = (details ?? {}) as Record<string, unknown>;

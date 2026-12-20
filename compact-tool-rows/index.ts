@@ -62,6 +62,7 @@ import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
+import { registerSetupWizard } from "./setup-wizard.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
 import { settingsText, themeStatusLine } from "./themes.ts";
@@ -1263,6 +1264,7 @@ export default function (pi: ExtensionAPI) {
   registerCodePanel(pi);
   registerPhaseLine(pi);
   registerSettingsPicker(pi);
+  registerSetupWizard(pi);
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
   registerChatAnimationTool(pi);
