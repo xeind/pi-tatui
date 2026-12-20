@@ -41,8 +41,8 @@ peer-dependency conflicts.
 
 ## Setup and themes
 
-Run `/tatui-setup`. It asks in four steps: a theme, how much may move, which plugins stay on,
-then a summary. Each step redraws a small sample (a tool row, a subagent tree, the board line, a
+Run `/tatui-setup`. It asks in five steps: a theme, how much may move, the working-agent loader
+(dot-matrix `matrix` or the older `wave`), which plugins stay on, then a summary. Each step redraws a small sample (a tool row, a subagent tree, the board line, a
 code panel) as the cursor moves. Enter on the summary saves `~/.pi/agent/pi-tatui.json`; Escape
 changes nothing. The first session after install names the command once, in a dim line.
 
@@ -129,7 +129,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
 | `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions |
-| `/tatui-setup` | Pick a theme, motion and plugins in four steps, on a live sample; saved on Enter |
+| `/tatui-setup` | Pick a theme, motion, loaders and plugins in five steps, on a live sample; saved on Enter |
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter. `/tatui theme [name]` lists or switches themes |
 | `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
 | `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |

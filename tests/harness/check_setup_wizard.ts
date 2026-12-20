@@ -1,9 +1,10 @@
 // /tatui-setup, the setup wizard, on a fake pi with pi's real theme:
-//   - at every step (theme, motion, plugins, save) and every width from 8 to 160, each line leaves
+//   - at every step (theme, motion, loaders, plugins, save) and every width from 8 to 160, each line leaves
 //     the last cell blank for pi's scrollbar, and no style code is cut into visible text;
 //   - the sample transcript shows a tool row, a subagent tree with its 2 agents, the board line and
 //     a code panel, and a plugin turned off leaves its part out;
-//   - moving the cursor over a theme or a motion applies it at once;
+//   - moving the cursor over a theme, a motion or a loader style applies it at once, and the
+//     sample's working agent row draws differently under matrix and wave (both fit 8-160);
 //   - Escape writes nothing and gives back the settings in force; Enter on the last step writes
 //     exactly the chosen values (with $schema, and every other key kept) and, as the plugins
 //     changed, asks pi to reload;
@@ -31,6 +32,7 @@ const { rowOptions } = await import("../../compact-tool-rows/drawing.ts");
 const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
 const { listThemes } = await import("../../compact-tool-rows/themes.ts");
 const { PLUGINS } = await import("../../compact-tool-rows/plugin-format.ts");
+const { loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
 
 const CLOCK = Symbol.for("pi-animations.frame-clock");
 const frameOwners = () => ((globalThis as Record<symbol, { frames: Map<object, unknown> } | undefined>)[CLOCK]?.frames.size ?? 0);
@@ -103,7 +105,7 @@ function checkWidths(step: string): void {
 
 if (process.argv[2] === "print") {
   const { closed } = await open();
-  for (const step of ["theme", "motion", "plugins", "save"]) {
+  for (const step of ["theme", "motion", "loaders", "plugins", "save"]) {
     for (const width of [100, 44]) console.log(`── ${step} at ${width}\n${screen(width)}`);
     component!.handleInput(step === "plugins" ? ENTER : step === "save" ? KEYS["tui.select.cancel"] : ENTER);
   }
@@ -126,7 +128,41 @@ if (readFileSync(settingsFile, "utf8") !== startText) failures.push("Escape chan
 if (currentMotion() !== "full" || rowOptions().running !== "sweep") failures.push(`Escape did not give back the settings in force: motion ${currentMotion()}, running ${rowOptions().running}`);
 if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Escape`);
 
-// 2. Every step fits; choose neon, motion off, confetti and board off; Enter saves exactly that.
+// 1b. The loaders step: both styles fit, the working agent's row changes with the style, Escape writes nothing.
+({ closed } = await open());
+assert.ok(component, "the wizard opened");
+const loadersStep = component;
+loadersStep.handleInput(ENTER);
+loadersStep.handleInput(ENTER);
+if (!screen().includes("matrix") || !screen().includes("wave")) failures.push("the loaders step does not list matrix and wave");
+/** The sample tree's working agent row (the reviewer), drawn at a fixed clock. */
+const fixedNow = Date.now();
+const agentRow = (): string | undefined => {
+  const now = Date.now;
+  Date.now = () => fixedNow;
+  try {
+    return screen().split("\n").find((line) => line.includes("reviewer"));
+  } finally {
+    Date.now = now;
+  }
+};
+if (loaderStyle() !== "matrix") failures.push(`the loaders step opened on ${loaderStyle()}, not matrix`);
+checkWidths("loaders matrix");
+const matrixRow = agentRow();
+if (matrixRow === undefined) failures.push("the loaders step's sample shows no working agent row");
+if (agentRow() !== matrixRow) failures.push("the agent row is not stable at a fixed clock, so matrix and wave cannot be told apart");
+loadersStep.handleInput(DOWN);
+if (loaderStyle() !== "wave") failures.push(`moving to wave did not apply it at once: ${loaderStyle()}`);
+checkWidths("loaders wave");
+const waveRow = agentRow();
+if (waveRow === undefined || waveRow === matrixRow) failures.push(`the agent row does not change between matrix and wave: ${JSON.stringify(waveRow)}`);
+loadersStep.handleInput(KEYS["tui.select.cancel"]);
+await closed;
+if (readFileSync(settingsFile, "utf8") !== startText) failures.push("Escape at the loaders step changed pi-tatui.json");
+if (loaderStyle() !== "matrix") failures.push(`Escape at the loaders step did not give back matrix: ${loaderStyle()}`);
+if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Escape at the loaders step`);
+
+// 2. Every step fits; choose neon, motion off, wave loaders, confetti and board off; Enter saves exactly that.
 ({ closed } = await open());
 checkWidths("theme");
 for (let i = 0; i < themes.indexOf("neon"); i++) component!.handleInput(DOWN);
@@ -136,6 +172,11 @@ component!.handleInput(DOWN);
 component!.handleInput(DOWN);
 if (currentMotion() !== "off") failures.push(`moving to motion off did not apply it at once: ${currentMotion()}`);
 component!.handleInput(ENTER);
+checkWidths("loaders");
+assert.ok(component, "the wizard opened");
+const saveRun = component;
+saveRun.handleInput(DOWN);
+saveRun.handleInput(ENTER);
 checkWidths("plugins");
 // In a 24-row pane pi keeps its footer under the wizard: seen live, a 23-line wizard lost its hint line.
 tui.terminal.rows = 24;
@@ -151,14 +192,14 @@ if (screen().includes("sample  ")) failures.push("the board line still shows wit
 component!.handleInput(ENTER);
 checkWidths("save");
 const summary = screen();
-if (!summary.includes("neon") || !summary.includes("off: board, confetti")) failures.push(`the summary does not name the choices: ${summary.split("\n").slice(-6).join(" | ")}`);
+if (!summary.includes("neon") || !summary.includes("loaders  wave") || !summary.includes("off: board, confetti")) failures.push(`the summary does not name the choices: ${summary.split("\n").slice(-6).join(" | ")}`);
 if (!summary.includes("2 settings of its own")) failures.push("the summary does not say the file's own settings win over the theme");
 component!.handleInput(ENTER);
 await closed;
 const written = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : undefined;
 const schema = written?.$schema;
 if (typeof schema !== "string" || !existsSync(resolve(agentDir, schema))) failures.push(`$schema ${schema} does not lead to the schema file`);
-const wanted = { $schema: schema, theme: "neon", ...start, motion: "off", plugins: { board: false, confetti: false } };
+const wanted = { $schema: schema, theme: "neon", ...start, motion: "off", loaders: "wave", plugins: { board: false, confetti: false } };
 try {
   assert.deepStrictEqual(written, wanted);
 } catch {
@@ -174,5 +215,5 @@ if (failures.length) {
   console.log(failures.slice(0, 20).map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`ok · /tatui-setup: 4 steps fit 8-160 with the scrollbar cell blank and no cut code; the sample shows a row, a 2-agent tree, the board and a code panel; a theme or motion applies as the cursor moves; Escape writes nothing; Enter writes exactly the choices with $schema and reloads for plugins; 0 frame owners after`);
+console.log(`ok · /tatui-setup: 5 steps fit 8-160 with the scrollbar cell blank and no cut code; the sample shows a row, a 2-agent tree, the board and a code panel; a theme, motion or loader style applies as the cursor moves; the agent row differs between matrix and wave; Escape writes nothing; Enter writes exactly the choices with $schema and reloads for plugins; 0 frame owners after`);
 process.exit(0);

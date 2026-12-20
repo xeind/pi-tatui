@@ -1,5 +1,5 @@
-// /tatui-setup: pick a theme, a motion and the plugins in four steps, the way an oh-my-zsh install
-// asks. Each step draws a small sample transcript (a tool row, a subagent tree, the board, a code
+// /tatui-setup: pick a theme, a motion, the loaders and the plugins in five steps, the way an
+// oh-my-zsh install asks. Each step draws a small sample transcript (a tool row, a subagent tree, the board, a code
 // panel) with the choices applied, live as the cursor moves. Enter on the last step saves
 // pi-tatui.json with $schema; Escape at any step leaves the file and the session as they were.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,13 +9,14 @@ import { getAgentDir, highlightCode, type ExtensionAPI, type Theme } from "@eare
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { MOTIONS } from "../tui-bridge/frame-clock.ts";
 import { panelRows } from "./code-panel.ts";
+import { LOADER_STYLES } from "./matrix-loader-format.ts";
 import { rowTheme } from "./drawing.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import { listPlugins } from "./plugins.ts";
 import { SETTINGS_FILE } from "./settings-path.ts";
 import { preview, reload, sampleRow, save } from "./settings-picker.ts";
 import { settingsObject, type SettingsObject } from "./settings-picker-format.ts";
-import { MOTION_NOTES, WIZARD_STEPS, type WizardChoices, initialChoices, themeChoices, wizardSettings } from "./setup-wizard-format.ts";
+import { LOADER_NOTES, MOTION_NOTES, WIZARD_STEPS, type WizardChoices, initialChoices, themeChoices, wizardSettings } from "./setup-wizard-format.ts";
 import { boardLines } from "./subagent-board.ts";
 import type { Workflow } from "./subagent-format.ts";
 import { sampleTree } from "./subagent-tree.ts";
@@ -102,7 +103,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
     ctx.ui.notify(FIRST_RUN_HINT, "info");
   });
   pi.registerCommand("tatui-setup", {
-    description: "Set up pi-tatui: pick a theme, motion and plugins on a live sample; Enter on the last step saves pi-tatui.json, Escape changes nothing",
+    description: "Set up pi-tatui: pick a theme, motion, loaders and plugins on a live sample; Enter on the last step saves pi-tatui.json, Escape changes nothing",
     handler: async (_args, ctx) => {
       if (!ctx.hasUI) return;
       const tokens = Object.keys(ctx.ui.theme.colors);
@@ -120,7 +121,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
       let choices: WizardChoices = first;
       const settingsFor = (picked: WizardChoices): SettingsObject => wizardSettings(file, picked, themeSettings.get(picked.theme) ?? {}, names, schemaPath());
       /** Settings in pi-tatui.json, other than those the wizard writes, that win over any theme. */
-      const own = Object.keys(file).filter((key) => !["$schema", "theme", "motion", "plugins", "chatAnimations"].includes(key));
+      const own = Object.keys(file).filter((key) => !["$schema", "theme", "motion", "loaders", "plugins", "chatAnimations"].includes(key));
 
       const saved = await ctx.ui.custom<boolean>(
         (tui, theme, keybindings, done) => {
@@ -138,11 +139,11 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
             tree.close();
             done(keep);
           };
-          const length = () => [themes.length, MOTIONS.length, plugins.length, 0][step];
+          const length = () => [themes.length, MOTIONS.length, LOADER_STYLES.length, plugins.length, 0][step];
           const startStep = (next: number) => {
             step = next;
             const name = WIZARD_STEPS[step];
-            cursor = name === "theme" ? Math.max(0, themes.findIndex((entry) => entry.name === choices.theme)) : name === "motion" ? MOTIONS.indexOf(choices.motion) : 0;
+            cursor = name === "theme" ? Math.max(0, themes.findIndex((entry) => entry.name === choices.theme)) : name === "motion" ? MOTIONS.indexOf(choices.motion) : name === "loaders" ? LOADER_STYLES.indexOf(choices.loaders) : 0;
           };
           const pick = (next: WizardChoices) => {
             choices = next;
@@ -160,6 +161,9 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
             if (name === "motion") {
               return MOTIONS.map((motion, index) => listLine(rows, index === cursor, motion === choices.motion ? rows.fg("accent", "●") : "○", motion, 7, MOTION_NOTES[motion]));
             }
+            if (name === "loaders") {
+              return LOADER_STYLES.map((style, index) => listLine(rows, index === cursor, style === choices.loaders ? rows.fg("accent", "●") : "○", style, 6, LOADER_NOTES[style]));
+            }
             if (name === "plugins") {
               const column = Math.max(...names.map((plugin) => plugin.length));
               return plugins.map((plugin, index) => listLine(rows, index === cursor, choices.off.includes(plugin.name) ? rows.fg("dim", "[ ]") : rows.fg("success", "[x]"), plugin.name, column, plugin.description));
@@ -169,6 +173,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
             return [
               `theme    ${rows.bold(choices.theme)}`,
               `motion   ${rows.bold(choices.motion)}`,
+              `loaders  ${rows.bold(choices.loaders)}`,
               `plugins  off: ${off}${changedPlugins ? rows.fg("dim", " (pi reloads to apply)") : ""}`,
               ...(own.length ? [rows.fg("dim", `${SETTINGS_FILE} keeps ${own.length} setting${own.length === 1 ? "" : "s"} of its own (${own.join(", ")}); they win over the theme`)] : []),
             ];
@@ -205,6 +210,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
                 cursor = (cursor + move + length()) % length();
                 if (name === "theme") pick(themeChoices(file, themes[cursor].name, themes[cursor].settings, names));
                 if (name === "motion") pick({ ...choices, motion: MOTIONS[cursor] });
+                if (name === "loaders") pick({ ...choices, loaders: LOADER_STYLES[cursor] });
               } else if (data === " " && name === "plugins") {
                 const plugin = names[cursor];
                 pick({ ...choices, off: choices.off.includes(plugin) ? choices.off.filter((other) => other !== plugin) : [...choices.off, plugin] });
