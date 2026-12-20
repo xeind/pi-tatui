@@ -21,6 +21,7 @@ import {
   heatText,
   hoverLine,
   hoveredLine,
+  withRowBackground,
   panelNote,
   statusGlyph,
   sweepText,
@@ -789,7 +790,7 @@ class TreeView implements Component {
     }
     const hoverTarget = hover === undefined ? undefined : targets[hover];
     if (hover !== undefined && workflow && (hoverTarget?.kind === "header" || hoverTarget?.kind === "row" || hoverTarget?.kind === "finished")) {
-      lines[hover] = theme.bg("selectedBg", lines[hover]);
+      lines[hover] = withRowBackground(lines[hover], "selectedBg", theme);
     }
     this.cacheKey = key;
     this.cache = expandTabs(lines);

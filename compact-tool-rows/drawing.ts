@@ -759,6 +759,32 @@ function clearHoverAfter(ms: number): void {
   }, ms);
 }
 
+/** Whether the SGR parameters `params` ("0", "", "49", "38;5;0") clear the background: a 0 or 49 that is not part of a 38/48/58 colour. */
+function resetsBackground(params: string): boolean {
+  if (params === "") return true;
+  const codes = params.split(/[;:]/).map(Number);
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i];
+    if (code === 0 || code === 49) return true;
+    if (code === 38 || code === 48 || code === 58) i += codes[i + 1] === 2 ? 4 : 2;
+  }
+  return false;
+}
+
+/**
+ * `line` on the background `bg` from its first cell to its last. theme.bg sets it once at the start, so
+ * an animated cell that closes its colours with a full reset (or a 49) ended the tint there; here the
+ * background is set again after every code that clears it. A cell that sets its own background keeps
+ * it up to its own reset.
+ */
+export function withRowBackground(line: string, bg: ThemeBg, theme: Theme): string {
+  const wrapped = theme.bg(bg, "\0");
+  const open = wrapped.slice(0, wrapped.indexOf("\0"));
+  const close = wrapped.slice(wrapped.indexOf("\0") + 1);
+  if (!open) return theme.bg(bg, line);
+  return open + line.replace(/\x1b\[([0-9;:]*)m/g, (code, params: string) => (resetsBackground(params) ? code + open : code)) + close;
+}
+
 export function hoveredLine(view: object): number | undefined {
   return hovered?.view === view ? hovered.line : undefined;
 }

@@ -28,6 +28,7 @@ import {
   heatText,
   hoverLine,
   hoveredLine,
+  withRowBackground,
   panelNote,
   runningText,
   recededColor,
@@ -1092,7 +1093,7 @@ class CallView implements Component {
       }
     }
     if (hover !== undefined && targets[hover] && targets[hover].kind !== "panel") {
-      lines[hover] = theme.bg("selectedBg", lines[hover]);
+      lines[hover] = withRowBackground(lines[hover], "selectedBg", theme);
     }
     this.cacheKey = key;
     this.cache = expandTabs(lines);
