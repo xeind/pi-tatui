@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseColorSettings, parseRowSettings } from "../compact-tool-rows/color-settings-format.ts";
+import { parseColorSettings, parseRowSettings, parseScopedColorSettings } from "../compact-tool-rows/color-settings-format.ts";
 
 test("commands share a row only when the settings ask for it, and a running row sweeps unless told to breathe", () => {
   const quiet = { groupCommands: false, running: "sweep", output: "none", finish: "quiet", tail: false, strip: false, tests: "counts" };
@@ -39,4 +39,14 @@ test("a file with no colours, or a broken file, changes nothing", () => {
   assert.deepEqual(parseColorSettings("null", TOKENS), { colors: {}, problems: [] });
   assert.deepEqual(parseColorSettings("{", TOKENS), { colors: {}, problems: ["the file is not valid JSON"] });
   assert.deepEqual(parseColorSettings('{"colors": []}', TOKENS), { colors: {}, problems: ['"colors" must be an object'] });
+});
+
+test("a part's colours apply in that part; the top-level reader leaves them to the scoped one", () => {
+  const text = '{"colors": {"error": "#C34043", "tree": {"accent": "#7E9CD8", "success": "warning"}, "waves": {"acent": "#000000", "error": "red"}, "board": 3}}';
+  assert.deepEqual(parseColorSettings(text, TOKENS), { colors: { error: "#C34043" }, problems: [] });
+  assert.deepEqual(parseScopedColorSettings(text, TOKENS), {
+    scopes: { tree: { accent: "#7E9CD8", success: "warning" }, waves: {} },
+    problems: ['"waves.acent" is not a theme token', '"waves.error" must be a theme token or "#rrggbb"', '"board" must be an object of theme tokens'],
+  });
+  assert.deepEqual(parseScopedColorSettings("{", TOKENS), { scopes: {}, problems: [] });
 });

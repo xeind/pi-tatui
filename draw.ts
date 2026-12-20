@@ -56,5 +56,6 @@ export { type TuiWidget, type TuiWidgetSpec, tuiWidget } from "./compact-tool-ro
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** The user's motion setting, "full", "reduced" or "off": draw a still frame under reduced or off. */
 export { type Motion, currentMotion } from "./tui-bridge/frame-clock.ts";
+export { type ToolRowCall, type ToolRowDrawer, registerToolRow } from "./compact-tool-rows/tool-rows.ts"; // A compact tool row an extension draws.
 /** Styled glyphs to one row in pi's colour mode, its styles reset at the end. */
 export { type Glyph, glyphsToLine } from "./tui-bridge/line.ts";

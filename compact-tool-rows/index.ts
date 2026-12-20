@@ -63,6 +63,8 @@ import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
+import { settingsProblems } from "./settings-schema.ts";
+import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
@@ -326,6 +328,27 @@ function elapsed(record: CallRecord, now: number): number | undefined {
   return record.durationMs;
 }
 
+/** Tools whose row drawer has thrown: the warning shows once for each. */
+const failedDrawers = new Set<string>();
+
+/** The line an extension's drawer draws for `record` (registerToolRow), or undefined to draw pi-tatui's own. */
+function drawnRow(record: CallRecord, width: number, theme: Theme, now: number): string | undefined {
+  const draw = toolRowDrawer(record.toolName);
+  if (!draw) return undefined;
+  try {
+    const call = { toolName: record.toolName, args: record.args, status: record.status, durationMs: elapsed(record, now), result: record.result };
+    const line = draw(call, width, theme);
+    // The row is one line, no wider than the width the drawer was given.
+    return line === undefined ? undefined : truncateToWidth(line.split(/\r?\n/)[0], width, "…");
+  } catch (error) {
+    if (!failedDrawers.has(record.toolName)) {
+      failedDrawers.add(record.toolName);
+      ui?.notify(`pi-tatui: the row drawer for ${record.toolName} failed (${error instanceof Error ? error.message : String(error)}); its rows use pi-tatui's own.`, "warning");
+    }
+    return undefined;
+  }
+}
+
 /** How long a group took: wall time when its calls ran in this process, else the sum of their durations. */
 function groupDuration(records: CallRecord[], now: number): number | undefined {
   const starts = records.flatMap((r) => (r.startedAt === undefined ? [] : [r.startedAt]));
@@ -578,6 +601,13 @@ function terminalStatusLines(theme: Theme | undefined): string[] {
     `  motion        ${currentMotion()}`,
     `  preset        ${preset}`,
   ];
+}
+
+/** One line for /tatui-status: what pi-tatui.json holds that its schema does not allow, or that it is fine. */
+function settingsStatusLine(): string {
+  const file = settingsPath();
+  const problems = existsSync(file) ? settingsProblems(readFileSync(file, "utf8")) : [];
+  return `settings: ${problems.length ? problems.join("; ") : "ok"}`;
 }
 
 /** Redraw the step that holds the transcript call a nested call belongs to. */
@@ -1007,12 +1037,15 @@ class CallView implements Component {
       const fits = (right ? leftWidth + gap + rightWidth : leftWidth) <= width;
       // The finish band: the theme's success band, held for the first FINISH_BAND_MS. Failures and stopped calls get no band.
       const justLanded = !quiet && failed === 0 && !stopped && landed.some((r) => r.settleUntil - now > SETTLE_MS - FINISH_BAND_MS);
+      // A call that shows alone takes the row its tool's extension draws, unless it waits for approval.
+      const drawn = only && !awaiting ? drawnRow(only, width, theme, now) : undefined;
       lines.push(
-        justLanded
-          ? theme.bg("toolSuccessBg", truncateToWidth(`${line} `, width, ""))
-          : fits
-            ? line
-            : truncateToWidth(line, width, "…"),
+        drawn ??
+          (justLanded
+            ? theme.bg("toolSuccessBg", truncateToWidth(`${line} `, width, ""))
+            : fits
+              ? line
+              : truncateToWidth(line, width, "…")),
       );
       targets.push({ kind: "group", group });
       if (gitSpec && only) {
@@ -1363,7 +1396,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme)].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {

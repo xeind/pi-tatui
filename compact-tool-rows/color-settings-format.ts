@@ -4,7 +4,49 @@
 /** A theme token name mapped to another token's name or to a "#rrggbb" value. */
 export type ColorSettings = Record<string, string>;
 
+/**
+ * The parts of pi-tatui that take colours of their own: every braille wave, the subagent tree, the
+ * board above the editor, the subagents' finish lines, and the phase line with its border status.
+ */
+export const COLOR_SCOPES = ["waves", "tree", "board", "finishLine", "phase"] as const;
+export type ColorScope = (typeof COLOR_SCOPES)[number];
+/** Each scope's colours, drawn over the top-level ones in that part alone. */
+export type ScopedColorSettings = Partial<Record<ColorScope, ColorSettings>>;
+
 const HEX = /^#[0-9a-f]{6}$/i;
+
+/**
+ * Read the scopes of the settings file's `colors`: `{ "colors": { "tree": { "accent": "#7E9CD8" } } }`
+ * maps a token in that part alone. parseColorSettings reads the top-level entries and leaves these
+ * out. A wrong entry is left out and reported, as there.
+ */
+export function parseScopedColorSettings(text: string, themeNames: readonly string[]): { scopes: ScopedColorSettings; problems: string[] } {
+  const scopes: ScopedColorSettings = {};
+  const problems: string[] = [];
+  let entries: unknown;
+  try {
+    entries = (JSON.parse(text) as { colors?: unknown } | null)?.colors;
+  } catch {
+    return { scopes, problems }; // parseColorSettings reports a file that is not JSON.
+  }
+  if (typeof entries !== "object" || entries === null || Array.isArray(entries)) return { scopes, problems };
+  for (const scope of COLOR_SCOPES) {
+    const value: unknown = (entries as Record<string, unknown>)[scope];
+    if (value === undefined) continue;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      problems.push(`"${scope}" must be an object of theme tokens`);
+      continue;
+    }
+    const colors: ColorSettings = {};
+    for (const [name, color] of Object.entries(value)) {
+      if (!themeNames.includes(name)) problems.push(`"${scope}.${name}" is not a theme token`);
+      else if (typeof color !== "string" || !(HEX.test(color) || themeNames.includes(color))) problems.push(`"${scope}.${name}" must be a theme token or "#rrggbb"`);
+      else colors[name] = color;
+    }
+    scopes[scope] = colors;
+  }
+  return { scopes, problems };
+}
 
 /**
  * Read the settings file's text: `{ "colors": { "error": "#C34043", "warning": "accent" } }`.
@@ -23,6 +65,7 @@ export function parseColorSettings(text: string, tokens: readonly string[]): { c
   if (entries === undefined) return { colors, problems };
   if (typeof entries !== "object" || entries === null || Array.isArray(entries)) return { colors, problems: ['"colors" must be an object'] };
   for (const [token, value] of Object.entries(entries)) {
+    if (COLOR_SCOPES.includes(token as ColorScope)) continue;
     if (!tokens.includes(token)) problems.push(`"${token}" is not a theme token`);
     else if (typeof value !== "string" || !(HEX.test(value) || tokens.includes(value))) problems.push(`"${token}" must be a theme token or "#rrggbb"`);
     else colors[token] = value;

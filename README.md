@@ -131,6 +131,22 @@ strip.update("building"); // redraw with new data
 strip.remove(); // take it away; no timer stays behind
 ```
 
+`registerToolRow` draws the compact row of your own tool. It applies to the tools pi-tatui
+draws as compact rows: bash, read, edit, write, grep, find, ls, the `lsp_` tools and
+`web_explore`. The drawer gets the call (`toolName`, `args`, `status`, `durationMs`, `result`),
+the width and the theme, and returns one line. pi-tatui keeps the scrollbar's cell out of the
+width and cuts a longer line. It draws its own row when the drawer returns `undefined` or
+throws, when the call waits for approval, and for a row of several calls:
+
+```ts
+import { registerToolRow } from "pi-tatui/draw";
+
+const remove = registerToolRow("web_explore", (call, width, theme) =>
+  ` ${theme.fg(call.status === "failed" ? "error" : "accent", "◆")} web ${String(call.args.query)}`,
+);
+remove(); // pi-tatui draws its own row again
+```
+
 Five examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
 npm package: a command that appends a card, a tool whose result row animates, an entry drawn by
 hand on a Stage, a session dashboard, and a context meter above the editor.
@@ -195,10 +211,17 @@ preset leaves `patches` alone.
 pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
 edit. Every key is optional. A wrong value keeps its default, and pi shows a warning naming it.
 `pi-tatui-durations.json` in the same folder holds how long each command took before; pi-tatui
-writes it, and you can leave it alone. These are the defaults:
+writes it, and you can leave it alone.
+
+The package ships `pi-tatui.schema.json`. Name it in `$schema`, as below, and an editor that
+reads JSON schemas completes the keys and flags a wrong value. The path is relative to
+`~/.pi/agent`, where `pi install npm:pi-tatui` puts the package. `/tatui-status` ends with a
+`settings:` line that names each unknown key and wrong value in the file. These are the
+defaults:
 
 ```json
 {
+  "$schema": "./npm/node_modules/pi-tatui/pi-tatui.schema.json",
   "patches": true,
   "chatAnimations": true,
   "motion": "full",
@@ -216,8 +239,13 @@ writes it, and you can leave it alone. These are the defaults:
 - `patches: false` switches the patches of pi's internals off, as `PI_TATUI_SAFE=1` does.
 - `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
   `"off"` (nothing moves). Under both, a finished row lands at once.
-- `colors` maps a theme token to another token or to `"#rrggbb"`, in these rows only. For
-  example, `{ "error": "#C34043" }`.
+- `colors` maps a theme token to another token or to `"#rrggbb"`, wherever pi-tatui draws.
+  For example, `{ "error": "#C34043" }`. Under the name of one part, a map applies in that part
+  alone, over the top-level one: `waves` (every braille wave; running rows draw in `accent`),
+  `tree` (the subagent tree), `board` (the live workflows above the editor), `finishLine` (the
+  line a subagent leaves when it ends) and `phase` (the phase line and the editor border's
+  status). For example, `{ "waves": { "accent": "#7E9CD8" }, "tree": { "success": "#98BB6C" } }`.
+  A token you leave out keeps pi's theme colour.
 - `reply.bold` colours bold text in replies: a theme token such as `"mdLink"`, or a terminal
   palette colour from 0 to 15.
 - `rows.running` is `"sweep"` (a bright band crosses the text) or `"breathe"` (the text rises

@@ -92,7 +92,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     if (!ui || !turnActive || phaseSettings.style === "off") return undefined;
     const state = borderState(currentPhase, planStepText);
     if (!state) return "";
-    const theme = rowTheme(ui.theme);
+    const theme = rowTheme(ui.theme, "phase");
     const level = pi.getThinkingLevel();
     const token = stateToken(state, level);
     const ink = (theme.colors as Record<string, Color | undefined>)[token];
@@ -141,7 +141,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
 
   const renderLine = (width: number, rawTheme: Theme): string[] => {
     if (!rowShown() || (currentPhase !== "waiting" && currentPhase !== "aborted")) return [];
-    const theme = rowTheme(rawTheme);
+    const theme = rowTheme(rawTheme, "phase");
     const now = Date.now();
     const since = Math.max(0, now - phaseAt);
     const style = phaseSettings.style;

@@ -349,7 +349,7 @@ function syncBoard(): void {
   if (live && !boardShown) {
     ui?.setWidget(BOARD_WIDGET, (tui, theme) => {
       boardRender = () => tui.requestRender();
-      const drawn = rowTheme(theme);
+      const drawn = rowTheme(theme, "board");
       return { render: (width: number) => boardLines(boardItems(), width, drawn), invalidate() {} };
     });
     boardShown = true;
@@ -830,7 +830,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
   appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
   // A finish line holds still: it never asks for a frame.
   pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => ({
-    render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme))] : []),
+    render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme, "finishLine"))] : []),
     invalidate() {},
   }));
   // Runs of another session or branch are not drawn here: drop them and stop polling their workflows.
@@ -914,8 +914,8 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
         record.callText = inner.renderCall?.(args, theme, { ...context, lastComponent: record.callText });
         version++;
         const last = context.lastComponent;
-        const view = last instanceof TreeView ? last : new TreeView(id, rowTheme(theme));
-        view.theme = rowTheme(theme);
+        const view = last instanceof TreeView ? last : new TreeView(id, rowTheme(theme, "tree"));
+        view.theme = rowTheme(theme, "tree");
         record.view = view;
         return view;
       },
