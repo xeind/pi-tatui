@@ -98,6 +98,7 @@ What these mean when you write code:
 | Git push/pull/merge wire | `git-diagram.ts`, `git-diagram-format.ts` | `check_git_dots.ts`, `check_git_tip_ink.ts` |
 | Subagent tree (tool row of a subagents call) | `subagent-tree.ts` (`render(fullWidth)`), `subagent-format.ts` | `simulate_tree_sessions.ts`, `check_call_key_names.ts`, `check_thinking_action.ts`, `check_finished_tree_cache.ts`, `check_scrollbar_tool_rows.ts` |
 | Board above the editor | `subagent-board.ts`, shown by `subagent-tree.ts` (`setWidget`) | `check_subagent_board.ts` |
+| Dot-matrix loaders (`"loaders": "matrix"`): an agent's marker column, the board's glyph, a running row's glyph | `matrix-loaders.ts` (`loaderText`), `matrix-loader-format.ts` (loaders, which one an action takes) | `check_matrix_loaders.ts`, `tests/matrix-loader-format.test.ts` |
 | Finish line (`✓ key  agent  done 4m 10s · …`) | `subagent-finish.ts` (`finishLine`), renderer registered in `subagent-tree.ts` | `check_finish_lines.ts` |
 | Plan steps (checklist above the editor, plan call row) | `plan-steps.ts`, `plan-format.ts` | `check_plan_rows.ts`, `check_scrollbar_tool_rows.ts` |
 | Phase line and editor-border status | `phase-line.ts`, `phase-format.ts`, `state-waves.ts` | `check_phase_text.ts`, `check_wave_colours.ts` |
