@@ -16,7 +16,7 @@ const ALERT_HEAD: Record<string, { icon: string; title: string; tone: "accent" |
 };
 
 function renderCompactCard(theme: Theme, tone: "accent" | "success" | "warning", heading: string, body: string[], width: number, expanded: boolean): string[] {
-  const w = Math.max(12, Math.floor(width));
+  const w = Math.floor(width);
   const inner = Math.max(1, w - 4);
   const border = (t: string) => theme.fg(tone, t);
   const head = truncateToWidth(` ${heading} `, w - 3);
@@ -45,11 +45,14 @@ export function registerWorkflowSummary(pi: ExtensionAPI): void {
     if (!items?.length) return undefined;
     const theme = rowTheme(rawTheme);
     const expanded = Boolean(options?.expanded);
+    // Like pi's own rows, the notice leaves the last cell of its width blank: pi's full screen draws its
+    // scrollbar there.
 
     if (isWorkflowFinishedOnly(items)) {
       return {
         invalidate() {},
-        render(width: number): string[] {
+        render(fullWidth: number): string[] {
+          const width = fullWidth - 1;
           const out: string[] = [];
           for (const item of items) {
             const s = parseWorkflowFinished(item);
@@ -68,7 +71,8 @@ export function registerWorkflowSummary(pi: ExtensionAPI): void {
 
     return {
       invalidate() {},
-      render(width: number): string[] {
+      render(fullWidth: number): string[] {
+        const width = fullWidth - 1;
         return items.flatMap((item) => {
           const h = ALERT_HEAD[item.kind ?? "unknown"] ?? ALERT_HEAD.unknown;
           const key = item.call ? item.call.split("/").at(-1)?.replace(/@1$/, "") ?? item.wid ?? "" : item.wid ?? "";

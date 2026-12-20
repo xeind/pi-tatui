@@ -76,7 +76,9 @@ function readMaxRetries(): number | undefined {
 }
 
 /** A marker rule; its label is revealed by a braille edge for WIPE_DURATION_MS after `sinceMs`, then still. */
-function markerLine(kind: "model" | "branch" | "failed", label: string, sinceMs: number, width: number, theme: Theme): string {
+// The last cell stays blank: pi's full screen draws its scrollbar there.
+function markerLine(kind: "model" | "branch" | "failed", label: string, sinceMs: number, fullWidth: number, theme: Theme): string {
+  const width = fullWidth - 1;
   if (kind === "failed") {
     const glow = settleLevel(sinceMs, NOTICE_SETTLE_MS) / SETTLE_STEPS;
     const markCol = glow > 0 ? blend(theme.colors.error, emphasisColor(theme), glow) : theme.colors.error;
@@ -84,7 +86,7 @@ function markerLine(kind: "model" | "branch" | "failed", label: string, sinceMs:
     return truncateToWidth(` ${head} ${theme.fg("dim", `· ${label} · history kept`)}`, width, "…");
   }
   const branch = kind === "branch";
-  const rule = dividerRule(label, Math.max(20, width - 2), branch ? "├───" : "────");
+  const rule = dividerRule(label, width - 1, branch ? "├───" : "────");
   const base = branch ? theme.colors.accent : theme.colors.dim;
   const leadStyled = branch ? theme.fg("accent", "├─") + theme.fg("border", "──") : theme.fg("border", rule.left);
   const wipe = brailleWipeCells(rule.label, sinceMs);

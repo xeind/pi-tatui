@@ -178,6 +178,13 @@ function confettiView(seed: unknown, landedAt: number, theme: Theme, redraw: () 
   };
 }
 
+/** `view`, drawn one cell narrower: pi's full screen draws its scrollbar over the last cell of an entry's width. */
+function clearOfScrollbar(view: Component): Component {
+  const render = view.render.bind(view);
+  view.render = (width) => render(width - 1);
+  return view;
+}
+
 /** Draw chat animation entries and add /confetti and /replay. pi-tatui calls this once. */
 export function registerChatAnimations(pi: ExtensionAPI): void {
   let requestRender: (() => void) | undefined;
@@ -192,10 +199,10 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
   };
 
   pi.registerEntryRenderer<{ spec?: unknown }>(CHAT_ANIMATION_ENTRY, (entry, options, theme) =>
-    animationView(entry.data?.spec, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, options.expanded, playbackOf(entry.id)),
+    clearOfScrollbar(animationView(entry.data?.spec, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, options.expanded, playbackOf(entry.id))),
   );
   pi.registerEntryRenderer<{ seed?: unknown }>(CONFETTI_ENTRY, (entry, _options, theme) =>
-    confettiView(entry.data?.seed, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, playbackOf(entry.id)),
+    clearOfScrollbar(confettiView(entry.data?.seed, Date.parse(entry.timestamp), theme, () => requestRender?.(), playing, playbackOf(entry.id))),
   );
   // Over the whole screen when the "screen fx" patch holds, leaving nothing in the transcript; else a chat entry.
   const screenFx = installScreenFx();

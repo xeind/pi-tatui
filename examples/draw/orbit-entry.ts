@@ -26,7 +26,8 @@ export default function (pi: ExtensionAPI): void {
         if (elapsed < TIMELINE.ms) runFrames(owner, (now) => (requestRender?.(), now - landed <= TIMELINE.ms + FRAME_MS));
         const at = TIMELINE.at(Math.min(elapsed, TIMELINE.ms));
         const span = Math.max(4, Math.min(40, width - 2));
-        const stage = new Stage(width, 2);
+        // pi's full screen draws its scrollbar over the last cell of an entry's width: leave it blank.
+        const stage = new Stage(width - 1, 2);
         const rule = stage.layer();
         const dots = stage.layer();
         rule.put(1, 1, "─".repeat(Math.round(span * at.rule)), { fg: theme.colors.border });
