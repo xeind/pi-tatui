@@ -24,7 +24,7 @@ export { describeAnimation, drawAnimation, playMs } from "./compact-tool-rows/ch
 export { type Ink, Layer, Stage } from "./compact-tool-rows/chat-animation/stage.ts";
 /** Named clips from 0 to 1, in sequence, in parallel or staggered; every clip is exactly 1 at the end. */
 export { type Progress, type Timeline, clip, easeOut, parallel, sequence, spring, springTo, stagger } from "./compact-tool-rows/chat-animation/timeline.ts";
-/** Seeded confetti on Stage layers (braille flakes and block chunks); none from CONFETTI_MS on. */
+/** Seeded confetti on Stage layers (quadrant paper and braille specks); none from CONFETTI_MS on. */
 export {
   CONFETTI_MS,
   type Dot,

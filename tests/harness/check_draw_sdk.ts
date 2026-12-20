@@ -1,5 +1,8 @@
 // The drawing kit for extension authors (chat-animation-tool-brief.md, Next e): `pi-tatui/draw`.
 //   - it resolves by package name, and exports what the brief and the roadmap name;
+//   - its confetti draws paper and specks inside a Stage of 8 to 160 columns, through confettiLayers
+//     and through confettiPixels and confettiDots on pixelLayer and fxLayer alike, and is gone before
+//     CONFETTI_MS;
 //   - each of the 4 examples in examples/draw/ loads with a fake pi and draws inside its width,
 //     8 to 160 columns, while it plays and at rest, and holds still at rest.
 // Usage, from this folder: node --import ./register.mjs check_draw_sdk.ts
@@ -50,6 +53,36 @@ for (const name of [
   "tuiWidget",
 ]) {
   if (draw[name] === undefined) failures.push(`pi-tatui/draw does not export ${name}`);
+}
+
+// The confetti, as an extension author would draw it with the kit alone.
+{
+  type Stage = { columns: number; rows: number; lines(mode: string): string[] };
+  const StageClass = draw.Stage as new (columns: number, rows: number) => Stage;
+  const layers = draw.confettiLayers as (stage: Stage, seed: number, t: number, theme: unknown) => void;
+  const pixels = draw.confettiPixels as (seed: number, t: number, columns: number, rows: number) => unknown[];
+  const dots = draw.confettiDots as (seed: number, t: number, columns: number, rows: number) => unknown[];
+  const pixelLayer = draw.pixelLayer as (stage: Stage, pixels: unknown[], theme: unknown) => void;
+  const fxLayer = draw.fxLayer as (stage: Stage, dots: unknown[], theme: unknown) => void;
+  const end = draw.CONFETTI_MS as number;
+  const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m/g, "");
+  const drawn = (columns: number, rows: number, t: number, split: boolean) => {
+    const stage = new StageClass(columns, rows);
+    if (split) {
+      pixelLayer(stage, pixels(3, t, columns, rows), theme);
+      fxLayer(stage, dots(3, t, columns, rows), theme);
+    } else layers(stage, 3, t, theme);
+    return stage.lines(theme.getColorMode()).map(plain);
+  };
+  for (const split of [false, true]) {
+    const how = split ? "pixelLayer and fxLayer" : "confettiLayers";
+    for (let columns = 8; columns <= 160; columns++) {
+      for (const t of [200, 800]) for (const line of drawn(columns, 6, t, split)) if (visibleWidth(line) > columns) failures.push(`${how} at ${t} ms, width ${columns}: ${visibleWidth(line)} columns`);
+      if (drawn(columns, 6, end - 1, split).some((line) => line.trim())) failures.push(`${how} at ${end - 1} ms, width ${columns}: flakes left`);
+    }
+    const at = drawn(80, 12, 600, split).join("");
+    if (!/[⠁-⣿]/.test(at) || !/[▘▝▀▖▌▞▛▗▚▐▜▄▙▟█]/.test(at)) failures.push(`${how} at 600 ms: no braille specks and quadrant paper both`);
+  }
 }
 
 type View = { render(width: number): string[] };
@@ -156,5 +189,5 @@ const load = async (file: string) => ((await import(`../../examples/draw/${file}
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its 4 examples draw inside widths 8-160 and hold still at rest`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its confetti fits 8-160 and is gone in time; its 4 examples draw inside widths 8-160 and hold still at rest`);
 process.exit(failures.length ? 1 : 0);
