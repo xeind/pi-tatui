@@ -8,12 +8,24 @@
 /** One frame every 40 ms: 25 a second. */
 export const FRAME_MS = 40;
 
+/** In reduced motion the clock ticks once a second: timers and spinners step, nothing glides. */
+export const REDUCED_FRAME_MS = 1_000;
+
+/**
+ * How much the screen may move. full: every animation. reduced: no waves, sweeps, breathing or
+ * transitions; the clock ticks once a second. off: the clock never ticks.
+ */
+export const MOTIONS = ["full", "reduced", "off"] as const;
+export type Motion = (typeof MOTIONS)[number];
+
 /** Draws one frame; returns whether it wants the next one. */
 export type Frame = (now: number) => boolean;
 
 type Clock = {
   frames: Map<object, Frame>;
   timer: ReturnType<typeof setInterval> | undefined;
+  /** Unset on a clock made by an older copy of this module: full. */
+  motion?: Motion;
   /** Reads pi's screen mode, "regular" or "fullscreen"; unset until an extension has the TUI. */
   readMode?: () => string | undefined;
   /** Reads what pi last wrote in regular mode: every line, and the index of the first one in the window. */
@@ -66,7 +78,44 @@ function tick(): void {
  */
 export function runFrames(owner: object, frame: Frame): void {
   clock.frames.set(owner, frame);
-  clock.timer ??= setInterval(tick, FRAME_MS);
+  startClock();
+}
+
+function startClock(): void {
+  const motion = currentMotion();
+  // Off keeps the frames, without a timer, so they run again if motion comes back.
+  if (clock.timer !== undefined || clock.frames.size === 0 || motion === "off") return;
+  clock.timer = setInterval(tick, motion === "reduced" ? REDUCED_FRAME_MS : FRAME_MS);
+}
+
+/** The motion every animation on this clock follows, in every extension. */
+export function currentMotion(): Motion {
+  return clock.motion ?? "full";
+}
+
+/** Set the motion; a running clock restarts at the new pace, or stops for off. */
+export function setMotion(motion: Motion): void {
+  if (currentMotion() === motion) return;
+  clock.motion = motion;
+  if (clock.timer !== undefined) clearInterval(clock.timer);
+  clock.timer = undefined;
+  startClock();
+}
+
+/** The time a looping animation (wave, sweep, breathing) is drawn at: still at 0 unless motion is full. */
+export function loopMs(ms: number): number {
+  return currentMotion() === "full" ? ms : 0;
+}
+
+/** The time a spinner is drawn at: it steps at most once a second in reduced motion, and holds in off. */
+export function spinnerMs(ms: number): number {
+  const motion = currentMotion();
+  return motion === "full" ? ms : motion === "reduced" ? Math.floor(ms / REDUCED_FRAME_MS) * REDUCED_FRAME_MS : 0;
+}
+
+/** Whether a transition (landing, fade, ease, chat animation) draws its last frame at once. */
+export function landsAtOnce(): boolean {
+  return currentMotion() !== "full";
 }
 
 /** Stop the owner's frames. The clock stops when no owner is left. */

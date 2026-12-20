@@ -9,6 +9,8 @@ import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { type Run, tuiRuns } from "../tui-bridge/settle-line.ts";
 export type { Run };
 import { tuiSweep } from "../tui-bridge/sweep-line.ts";
+import { loopMs, setMotion } from "../tui-bridge/frame-clock.ts";
+import { parseMotionSettings } from "./motion-format.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import { LEGACY_SETTINGS_FILE, SETTINGS_FILE, readPath } from "./settings-path.ts";
 import { guardedCall, mayPatch } from "./pi-patches.ts";
@@ -171,6 +173,13 @@ export function applyRowSettings(settings: RowSettings): void {
   rowSettings = settings;
 }
 
+/** Read `"motion"` from the same file and set it on the shared clock. Returns what is wrong with it. */
+export function loadMotionSettings(): string[] {
+  const { motion, problems } = parseMotionSettings(existsSync(settingsPath()) ? readFileSync(settingsPath(), "utf8") : "{}");
+  setMotion(motion);
+  return problems;
+}
+
 /** Read the row settings from the same file. Returns what is wrong with them. */
 export function loadRowSettings(): string[] {
   applyRowSettings(DEFAULT_ROW_SETTINGS);
@@ -199,7 +208,8 @@ export type Lift = { changed: boolean[]; level: number };
  * A line swept by a bright band, painted through tui-bridge once tui has loaded; shimmer() draws the
  * same ink until then, and while characters that just changed are lifted.
  */
-export function sweepText(text: string, now: number, theme: Theme, lift?: Lift): string {
+export function sweepText(text: string, at: number, theme: Theme, lift?: Lift): string {
+  const now = loopMs(at);
   if (lift && lift.level > 0 && lift.changed.some(Boolean)) return shimmer(text, now, theme, lift);
   const mode = tuiInkMode(theme);
   return (mode && tuiSweep(text, now, shimmerPalette(theme), mode)) ?? shimmer(text, now, theme);
@@ -581,11 +591,12 @@ export function breathe(text: string, now: number, theme: Theme, silent: boolean
     colors = { working: toward(accent), silent: toward(warning) };
     breathColors.set(theme, colors);
   }
-  const level = (1 - Math.cos((now / BREATH_MS) * 2 * Math.PI)) / 2;
+  const level = (1 - Math.cos((loopMs(now) / BREATH_MS) * 2 * Math.PI)) / 2;
   return theme.style(text, { fg: (silent ? colors.silent : colors.working)[Math.round(level * BREATH_STEPS)] });
 }
 
-function waveText(ms: number, theme: Theme, wave?: { shape: number; reverse?: boolean }): string {
+function waveText(at: number, theme: Theme, wave?: { shape: number; reverse?: boolean }): string {
+  const ms = loopMs(at);
   const cells = wave ? waveGlyphs(wave.shape, WIDE_GLYPH_COLUMNS, ms, wave.reverse) : waveCells(ms, WIDE_GLYPH_COLUMNS);
   return waveCellsText(cells, theme, "accent");
 }
@@ -666,7 +677,8 @@ const shimmerColors = new WeakMap<Theme, Color[]>();
  * Plain text for a line that is still running: dim, with a bright band that sweeps across it.
  * The band's middle is bold accent; `now` (Date.now()) sets where the band is.
  */
-export function shimmer(text: string, now: number, theme: Theme, lift?: Lift): string {
+export function shimmer(text: string, at: number, theme: Theme, lift?: Lift): string {
+  const now = loopMs(at);
   const colors = shimmerPalette(theme);
   const chars = [...text];
   const lifted = (index: number) => (lift && lift.level > 0 && lift.changed[index] ? lift.level : 0);

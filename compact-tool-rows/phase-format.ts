@@ -1,5 +1,6 @@
 // Pure logic for the Foot activity line: phase styles (#12 glyphs / #15 rail),
 // waiting-for-you smooth white appear (#11), and aborted turn notice (#13). No pi imports.
+import { landsAtOnce } from "../tui-bridge/frame-clock.ts";
 import { changedCharacters, runningGlyph } from "./format.ts";
 import { type BreathingWave, THINKING_WAVES, thinkingWave } from "./breathing-waves.ts";
 import { COMET_WAKE, shapeWave } from "./state-waves.ts";
@@ -82,6 +83,7 @@ export const ABORT_SETTLE_MS = 300;
  * - "rest": amount is 0 (resting)
  */
 export function waitingAppearProgress(sinceMs: number): { stage: "rise" | "settle" | "rest"; amount: number } {
+  if (landsAtOnce()) return { stage: "rest", amount: 0 };
   if (sinceMs <= 0) return { stage: "rise", amount: 0 };
   if (sinceMs < WAITING_RISE_MS) {
     const t = sinceMs / WAITING_RISE_MS;

@@ -1,4 +1,5 @@
 // Pure text and grouping logic for compact-tool-rows. No pi runtime imports, so node:test can load it.
+import { landsAtOnce, spinnerMs } from "../tui-bridge/frame-clock.ts";
 import { loadedTui } from "../tui-bridge/paint-frame.ts";
 import { brailleGlyphs } from "./braille-dots.ts";
 import { COMMAND_VERBS, withoutLeadingCd } from "./command-format.ts";
@@ -197,7 +198,8 @@ const ORBIT = [0x01, 0x08, 0x10, 0x20, 0x80, 0x40, 0x04, 0x02];
  * and drain, a bar that bounces, two dots that cross, and dots that fall. Every variant repeats
  * once in WAVE_PERIOD_MS and is always a single braille cell.
  */
-export function runningGlyph(ms: number, variant = 0): string {
+export function runningGlyph(at: number, variant = 0): string {
+  const ms = spinnerMs(at);
   const turn = (((ms % WAVE_PERIOD_MS) + WAVE_PERIOD_MS) % WAVE_PERIOD_MS) / WAVE_PERIOD_MS;
   const swing = (lag: number) => Math.round(((Math.sin(turn * 2 * Math.PI - lag) + 1) / 2) * 3);
   let bits: number;
@@ -265,6 +267,8 @@ export const SETTLE_STEPS = 8;
  * so the text is readable in its own colour early.
  */
 export function settleLevel(sinceMs: number, spanMs: number): number {
+  // Reduced or no motion: every landing, ease and fade is already over.
+  if (landsAtOnce()) return 0;
   if (sinceMs <= 0) return SETTLE_STEPS;
   if (sinceMs >= spanMs) return 0;
   const easeOut = loadedTui()?.easeOut ?? ((t: number) => 1 - (1 - t) ** 3);

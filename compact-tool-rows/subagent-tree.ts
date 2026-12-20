@@ -31,7 +31,7 @@ import {
   waveCellsText,
 } from "./drawing.ts";
 import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./format.ts";
-import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, loopMs, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import { breathingGlyphs, roleWave, waveOffset } from "./breathing-waves.ts";
 import { flatWave, waveGlyphs, waveIsQuiet } from "./wave-format.ts";
 import {
@@ -466,7 +466,8 @@ const marker = (glyph: string, wave = treeSettings.glyph === "wave"): string => 
 function agentWave(agent: string | undefined, place: number, wavePlace: number, seen: Watched | undefined, theme: Theme, now: number): string {
   if (waveIsQuiet(seen?.pulse.beats.at(-1), now)) return theme.style(flatWave(WAVE_CELLS), { fg: blend(theme.colors.dim, theme.colors.warning, 0.75, "srgb") });
   const role = roleWave(agent);
-  const cells = role ? breathingGlyphs(role, now / 1000 + waveOffset(role, wavePlace), WAVE_CELLS) : waveGlyphs(place, WAVE_CELLS, now);
+  const at = loopMs(now);
+  const cells = role ? breathingGlyphs(role, at / 1000 + waveOffset(role, wavePlace), WAVE_CELLS) : waveGlyphs(place, WAVE_CELLS, at);
   return waveCellsText(cells, theme, "accent");
 }
 

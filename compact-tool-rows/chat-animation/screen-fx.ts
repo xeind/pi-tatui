@@ -7,7 +7,7 @@
 // appends its in-chat entry instead.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
-import { FRAME_MS, runFrames, stopFrames } from "../frame-clock.ts";
+import { FRAME_MS, landsAtOnce, runFrames, stopFrames } from "../frame-clock.ts";
 import { type Patched, patchMethod, patchStates } from "../pi-patches.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import { Stage } from "./stage.ts";
@@ -159,7 +159,8 @@ export function installScreenFx(): Patched<ApplyLineResets> | undefined {
  * when the "screen fx" patch is not in place: the caller draws the in-chat entry then.
  */
 export function playScreenConfetti(seed: number, theme: Theme, requestRender: () => void): boolean {
-  if (patchStates().get("screen fx")?.state !== "held") return false;
+  // Reduced or no motion: the in-chat entry draws its still caption instead.
+  if (landsAtOnce() || patchStates().get("screen fx")?.state !== "held") return false;
   // A second /confetti before the first ends: the new burst replaces the old one on the frame clock.
   if (playing) stopFrames(playing);
   const run = { seed, start: Date.now(), theme };

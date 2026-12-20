@@ -74,7 +74,8 @@ async function open(): Promise<{ closed: Promise<void> }> {
   const closed = picker!.handler("", ctx);
   await sleep(0);
   if (!component) throw new Error("/tatui opened nothing");
-  for (let i = 0; i < running; i++) component.handleInput(KEYS["tui.select.down"]);
+  // The preset line comes first, then one line per setting.
+  for (let i = 0; i < running + 1; i++) component.handleInput(KEYS["tui.select.down"]);
   return { closed };
 }
 

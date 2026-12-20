@@ -14,7 +14,7 @@ import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { type Turn, turnSummary } from "./compact-tool-rows/turn-summary-format.ts";
 import { registerUserBashRows } from "./compact-tool-rows/user-bash-rows.ts";
-import { FRAME_MS, historyIsStill, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, historyIsStill, loopMs, runFrames, setScreenModeSource, setScreenSource, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   BAR_SETTLE_MS,
   PROMPT_CLAMP_LINES,
@@ -216,7 +216,7 @@ export default function (pi: ExtensionAPI) {
     queuedDrawnAt = now;
     // The bar of a waiting message breathes, one slow cycle every QUEUED_PULSE_MS, for as long as it is on screen.
     keepDrawing(4 * FRAME_MS);
-    const pulse = (Math.sin((now / QUEUED_PULSE_MS) * 2 * Math.PI) + 1) / 2;
+    const pulse = (Math.sin((loopMs(now) / QUEUED_PULSE_MS) * 2 * Math.PI) + 1) / 2;
     const { border, dim, text } = theme.colors;
     // The hint under the list is not drawn: the key it names still works.
     if (queued.kind === "hint") return [];

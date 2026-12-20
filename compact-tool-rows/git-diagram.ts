@@ -7,6 +7,7 @@
 // All colours come from rowTheme(theme) + blend(..., "srgb") + emphasisColor(theme); zero RGB literals.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { landsAtOnce, loopMs } from "../tui-bridge/frame-clock.ts";
 import { loadedTui, paintFrame } from "../tui-bridge/paint-frame.ts";
 import { blend, emphasisColor } from "./drawing.ts";
 import type { GitCommandSpec, GitOutcome } from "./git-diagram-format.ts";
@@ -356,11 +357,14 @@ export function renderGitDiagram(
   spec: GitCommandSpec,
   outcome: GitOutcome | undefined,
   running: boolean,
-  now: number,
-  settleMs: number,
+  at: number,
+  sinceEndMs: number,
   width: number,
   theme: Theme,
 ): string[] {
+  // Reduced or no motion: the wire holds still and a finished diagram is drawn landed.
+  const now = loopMs(at);
+  const settleMs = landsAtOnce() ? GIT_DIAGRAM_SETTLE_MS : sinceEndMs;
   const { border, accent, success, warning, error, dim, text, syntaxKeyword } = theme.colors;
   const refColor = syntaxKeyword ?? text;
   const narrow = width < NARROW_WIDTH;

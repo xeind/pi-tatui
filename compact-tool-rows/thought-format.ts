@@ -1,4 +1,5 @@
 // Pure logic for the collapsed Thought row (Foot cards #16, #18, #20). No pi runtime imports.
+import { landsAtOnce } from "../tui-bridge/frame-clock.ts";
 import { formatDuration } from "./format.ts";
 
 export type TuiMode = "regular" | "fullscreen";
@@ -101,6 +102,6 @@ export function stripClosedThoughtLines(lines: readonly string[], closedIndices:
 export function thoughtRecedeAmount(turn: number, promptCount: number, elapsedSincePromptMs: number): number {
   const behind = promptCount - turn;
   if (behind <= 0) return 0;
-  if (behind > 1) return 1;
+  if (behind > 1 || landsAtOnce()) return 1;
   return Math.min(1, Math.max(0, elapsedSincePromptMs / THOUGHT_RECEDE_MS));
 }

@@ -1,4 +1,5 @@
 // Pure logic for how a user message is laid out; user-message-bar.ts does the drawing.
+import { landsAtOnce } from "../tui-bridge/frame-clock.ts";
 
 /** Colour codes and shell-integration marks: they take no cell on screen. */
 const INVISIBLE = /\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]/g;
@@ -10,7 +11,7 @@ export const SEND_FADE_MS = 200;
 
 /** How far a message sent `sinceMs` ago has faded in: 0 at the send, easing out to 1 at SEND_FADE_MS. */
 export function sendFadeAmount(sinceMs: number): number {
-  const part = Math.min(1, Math.max(0, sinceMs / SEND_FADE_MS));
+  const part = landsAtOnce() ? 1 : Math.min(1, Math.max(0, sinceMs / SEND_FADE_MS));
   return 1 - (1 - part) ** 3;
 }
 
@@ -19,7 +20,7 @@ export const BAR_SETTLE_MS = 800;
 
 /** How far a completed prompt's bar has settled: 0 while active, easing out to 1 at BAR_SETTLE_MS. */
 export function barSettleAmount(sinceEndMs: number): number {
-  const part = Math.min(1, Math.max(0, sinceEndMs / BAR_SETTLE_MS));
+  const part = landsAtOnce() ? 1 : Math.min(1, Math.max(0, sinceEndMs / BAR_SETTLE_MS));
   return 1 - (1 - part) ** 3;
 }
 

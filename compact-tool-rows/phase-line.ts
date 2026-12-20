@@ -10,7 +10,7 @@ import { settingsPath, blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsTe
 import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { EKG, stateGlyphs } from "./state-waves.ts";
-import { FRAME_MS, runFrames, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, loopMs, runFrames, stopFrames } from "./frame-clock.ts";
 import {
   ABORT_SETTLE_MS,
   type AgentPhase,
@@ -97,7 +97,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const token = stateToken(state, level);
     const ink = (theme.colors as Record<string, Color | undefined>)[token];
     if (!ink) return undefined;
-    const cells = stateGlyphs(stateWave(state, level), now / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
+    const cells = stateGlyphs(stateWave(state, level), loopMs(now) / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
     const wave = waveCellsText(cells, theme, stateWaveToken(state, level) as ThemeColor);
     const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state, "swap", now).label;
     if (word !== borderWord) {
@@ -163,7 +163,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
       const prog = waitingAppearProgress(now - (easedReason === undefined ? reasonAt : phaseAt));
       // The ekg: a still trace in the warning colour's ramp, lit by a sweeping light; it rises and
       // settles with the title, then rests in the ramp (or in warning as the theme writes it).
-      const ekg = stateGlyphs(EKG, now / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
+      const ekg = stateGlyphs(EKG, loopMs(now) / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
       const inks = waveInks(theme, "warning");
       const markColor = (lit: number): Color => {
         const resting = inks?.[waveLevel(lit)] ?? theme.colors.warning;

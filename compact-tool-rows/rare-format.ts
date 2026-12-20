@@ -1,6 +1,7 @@
 // Pure logic for Group 9 Rare agent states (#3 retry slots, #15 unified retry/backoff,
 // #16 model/thinking divider, #17 branch fork marker, #4 honest compaction fold, #14 compaction failed).
 // No pi runtime imports, so node:test can load it directly.
+import { landsAtOnce } from "../tui-bridge/frame-clock.ts";
 
 export const RETRY_STYLES = ["row", "slots"] as const;
 export type RetryStyle = (typeof RETRY_STYLES)[number];
@@ -137,7 +138,7 @@ export function brailleWipeCells(
   elapsedMs: number,
   durationMs = WIPE_DURATION_MS,
 ): { revealed: string; edge: string; hidden: string; done: boolean } {
-  if (elapsedMs >= durationMs || label.length === 0) {
+  if (elapsedMs >= durationMs || label.length === 0 || landsAtOnce()) {
     return { revealed: label, edge: "", hidden: "", done: true };
   }
   const part = Math.min(1, Math.max(0, elapsedMs / durationMs));

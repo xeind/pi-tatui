@@ -1,5 +1,6 @@
 // Pure logic for what a running tool line shows about the call's live state: its output so far,
 // how long it has been silent, and what kind of command it is. index.ts draws the results.
+import { landsAtOnce, loopMs } from "../tui-bridge/frame-clock.ts";
 
 /** What is known about a running call's output. Pi sends the output so far as a snapshot, not as pieces. */
 export type LiveOutput = {
@@ -62,7 +63,9 @@ const easeOut = (t: number): number => 1 - (1 - Math.max(0, Math.min(1, t))) ** 
  * skips the fade-out and starts weaker, so fast output does not flash. `fadeOut: false` where the old
  * line stays in view (the opened box).
  */
-export function tailRuns(previous: string, latest: string, sinceMs: number, gapMs: number, fadeOut = true): TailRun[] {
+export function tailRuns(previous: string, latest: string, changedMs: number, gapMs: number, fadeOut = true): TailRun[] {
+  // Reduced or no motion: the new line shows at rest at once.
+  const sinceMs = landsAtOnce() ? Number.POSITIVE_INFINITY : changedMs;
   const before = [...previous];
   const after = [...latest];
   const changed = (chars: string[], other: string[], at: number) => chars[at] !== other[at];
@@ -205,7 +208,7 @@ export function gitTransfer(command: string): { action: string; remote: string }
 /** Where the pulse is on a wire of `cells` at `ms`: it crosses once every WIRE_PASS_MS. */
 const WIRE_PASS_MS = 1_200;
 export function wirePulse(ms: number, cells: number): number {
-  return Math.floor(((ms % WIRE_PASS_MS) / WIRE_PASS_MS) * cells);
+  return Math.floor(((loopMs(ms) % WIRE_PASS_MS) / WIRE_PASS_MS) * cells);
 }
 
 /** The line count and size in bytes of a file being written. */

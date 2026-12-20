@@ -8,13 +8,13 @@
 //
 // Pi puts a blank line above every tool row, so the first call of a run draws the whole list
 // and the other calls of the run draw nothing.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { FRAME_MS, historyIsStill, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, currentMotion, historyIsStill, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import {
   PANEL_ROWS,
   blend,
@@ -39,6 +39,7 @@ import {
   showsUsualDuration,
   loadTimerSettings,
   loadRowSettings,
+  loadMotionSettings,
   outputStyle,
   rowOptions,
   finishesQuietly,
@@ -61,6 +62,7 @@ import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
+import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
@@ -554,7 +556,28 @@ const RECEDE_MS = 800;
 function recedeAmount(records: CallRecord[], now: number): number {
   const behind = promptCount - Math.max(...records.map((r) => r.turn));
   if (behind <= 0 || historyIsStill()) return 0;
-  return behind > 1 ? 1 : Math.min(1, (now - promptAt) / RECEDE_MS);
+  return behind > 1 || landsAtOnce() ? 1 : Math.min(1, (now - promptAt) / RECEDE_MS);
+}
+
+/**
+ * What pi-tatui knows of the terminal, for /tatui-status: read from the environment and from the codes
+ * the theme writes, never asked of the terminal, so nothing waits for a reply.
+ */
+function terminalStatusLines(theme: Theme | undefined): string[] {
+  const accent = theme ? theme.fg("accent", "\0").split("\0")[0] : "";
+  const depth = /\x1b\[38;2;/.test(accent) ? "truecolor" : /\x1b\[38;5;/.test(accent) ? "256" : /\x1b\[(?:3|9)[0-7]m/.test(accent) ? "16" : "unknown";
+  const file = settingsPath();
+  const settings = settingsObject(existsSync(file) ? readFileSync(file, "utf8") : undefined);
+  const preset = settings ? (presetOf(settings) ?? "none (settings changed one by one)") : "unknown (the settings file is not a JSON object)";
+  return [
+    "terminal:",
+    `  colour depth  ${depth} (as the theme's accent is written)`,
+    `  TERM          ${process.env.TERM || "unset"}`,
+    `  TERM_PROGRAM  ${process.env.TERM_PROGRAM || "unset"}`,
+    "  braille       assumed: waves, gauges and spinners draw braille cells",
+    `  motion        ${currentMotion()}`,
+    `  preset        ${preset}`,
+  ];
 }
 
 /** Redraw the step that holds the transcript call a nested call belongs to. */
@@ -913,7 +936,7 @@ class CallView implements Component {
       // A line that has just appeared rises from near the background, so new rows do not pop in.
       if (!this.firstDrawn.has(group.ids[0])) this.firstDrawn.set(group.ids[0], now);
       const firstAt = this.firstDrawn.get(group.ids[0]) ?? now;
-      const appear = Math.min(1, (now - firstAt) / NEW_LINE_MS);
+      const appear = landsAtOnce() ? 1 : Math.min(1, (now - firstAt) / NEW_LINE_MS);
       // A group that has just finished: the characters that differ from its running line start
       // bright and settle. After a long call the rest of the line rises from dim as well.
       const landed = running ? [] : records.filter((r) => r.settleUntil > now);
@@ -1221,7 +1244,7 @@ export default function (pi: ExtensionAPI) {
     confirmChoice = undefined;
     // The colour settings are read at each session start, so `/reload` applies an edit to the file.
     if (ctx.hasUI && ctx.ui.theme) {
-      const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings()];
+      const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings(), ...loadMotionSettings()];
       loadDurationHistory();
       if (problems.length) ctx.ui.notify(`${settingsPath()}: ${problems.join("; ")}`, "warning");
     }
@@ -1262,7 +1285,7 @@ export default function (pi: ExtensionAPI) {
       record.status = "failed";
       record.interrupted = true;
       record.endedAt ??= now;
-      record.settleUntil = now + SETTLE_MS;
+      record.settleUntil = landsAtOnce() ? 0 : now + SETTLE_MS;
       animate();
       version++;
       calls.get(leaderOf(id))?.invalidate();
@@ -1337,10 +1360,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("tatui-status", {
-    description: "List pi-tatui's patches of pi's internals (held, fell back or off) and whether tui loaded",
+    description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify(patchStatusLines(`tui ${tuiVersion()}: ${tui}`).join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme)].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
@@ -1415,7 +1438,8 @@ export default function (pi: ExtensionAPI) {
           const status: CallStatus = options.isPartial ? "running" : context.isError ? "failed" : "done";
           if (record.status === "running" && status !== "running" && liveStarts.has(id) && record.endedAt === undefined) {
             record.endedAt = Date.now();
-            record.settleUntil = record.endedAt + SETTLE_MS;
+            // Reduced or no motion: no landing band or sweep; the row is drawn finished at once.
+            record.settleUntil = landsAtOnce() ? 0 : record.endedAt + SETTLE_MS;
             animate();
             // A command that ended well adds its duration to the history its usual duration comes from.
             if (toolName === "bash" && status === "done") {

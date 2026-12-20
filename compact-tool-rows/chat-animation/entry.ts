@@ -5,7 +5,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { FRAME_MS, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
+import { FRAME_MS, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
@@ -132,7 +132,8 @@ function track(landedAt: number, playback: Playback, redraw: () => void): void {
  * frame an entry is nowhere on screen yet.
  */
 function playedFor(landedAt: number, play: number, drawn: string[] | undefined): number {
-  const elapsed = Number.isFinite(landedAt) ? Date.now() - landedAt : Number.POSITIVE_INFINITY;
+  // Reduced or no motion: no playback; the last frame at once.
+  const elapsed = Number.isFinite(landedAt) && !landsAtOnce() ? Date.now() - landedAt : Number.POSITIVE_INFINITY;
   return elapsed >= play || (drawn !== undefined && scrolledAway(probeLine(drawn))) ? play : elapsed;
 }
 

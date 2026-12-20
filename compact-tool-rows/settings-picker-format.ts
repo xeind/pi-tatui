@@ -1,5 +1,7 @@
 // What /tatui offers: each setting in pi-tatui.json that takes one of a few values, its choices
 // and its default. Pure: no pi imports, so node:test can load it.
+import { MOTIONS } from "../tui-bridge/frame-clock.ts";
+import { DEFAULT_MOTION } from "./motion-format.ts";
 import { DEFAULT_ROW_SETTINGS, FINISH_KINDS, OUTPUT_KINDS, RUNNING_KINDS, TEST_KINDS } from "./color-settings-format.ts";
 import { DEFAULT_PHASE_SETTINGS, PHASE_STYLES } from "./phase-format.ts";
 import { DEFAULT_PLAN_SETTINGS, LIST_KINDS, PROGRESS_KINDS } from "./plan-format.ts";
@@ -22,6 +24,7 @@ const section = <T extends Record<string, SettingValue>>(name: string, defaults:
 
 export const PICKER_SETTINGS: readonly SettingSpec[] = [
   { key: "patches", choices: [true, false], fallback: true, afterReload: true },
+  { key: "motion", choices: MOTIONS, fallback: DEFAULT_MOTION },
   ...section("rows", DEFAULT_ROW_SETTINGS, {
     running: RUNNING_KINDS,
     finish: FINISH_KINDS,
@@ -69,6 +72,52 @@ export function valueOf(object: SettingsObject, spec: SettingSpec): SettingValue
 export function withValue(object: SettingsObject, spec: SettingSpec, value: SettingValue): SettingsObject {
   if (!spec.section) return { ...object, [spec.key]: value };
   return { ...object, [spec.section]: { ...(sectionOf(object, spec.section) ?? {}), [spec.key]: value } };
+}
+
+export const PRESET_NAMES = ["Default", "Quiet", "Dense"] as const;
+export type PresetName = (typeof PRESET_NAMES)[number];
+
+/**
+ * What each preset changes from the defaults, by setting name. A preset sets every setting but
+ * "patches" (a safety switch, not a look): these values, and the default for the rest.
+ */
+export const PRESET_CHANGES: Readonly<Record<PresetName, Readonly<Record<string, SettingValue>>>> = {
+  Default: {},
+  Quiet: {
+    motion: "reduced",
+    "rows.running": "breathe",
+    "timer.timeoutGauge": "none",
+    "plan.progress": "none",
+    "tree.glyph": "spinner",
+    "tree.foldFinished": true,
+  },
+  Dense: {
+    "rows.groupCommands": true,
+    "rows.output": "count",
+    "rows.strip": true,
+    "timer.usualDuration": true,
+    "plan.window": true,
+    "tree.foldedHeader": "counts",
+    "tree.foldFinished": true,
+  },
+};
+
+/** The settings a preset sets: every one but "patches". */
+export const PRESET_SETTINGS: readonly SettingSpec[] = PICKER_SETTINGS.filter((spec) => settingName(spec) !== "patches");
+
+/** The value `name` gives `spec`. */
+export function presetValue(name: PresetName, spec: SettingSpec): SettingValue {
+  return PRESET_CHANGES[name][settingName(spec)] ?? spec.fallback;
+}
+
+/** `object` with every preset setting set to `name`'s value; "patches" and every other key kept as it was. */
+export function withPreset(object: SettingsObject, name: PresetName): SettingsObject {
+  return PRESET_SETTINGS.reduce((next, spec) => withValue(next, spec, presetValue(name, spec)), object);
+}
+
+/** The preset whose values `object` holds, or undefined when the user has changed one since. */
+export function presetOf(object: SettingsObject): PresetName | undefined {
+  return PRESET_NAMES.find((name) => PRESET_SETTINGS.every((spec) => valueOf(object, spec) === presetValue(name, spec)));
 }
 
 /** The choice `step` places along from the current one, wrapping at either end. */

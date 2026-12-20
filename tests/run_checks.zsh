@@ -57,6 +57,8 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_plan_rows.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_patch_guards.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_settings_picker.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_presets_status.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_motion.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_pi_release.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_failure_arrival.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_stagger_settle.ts | tail -1)
