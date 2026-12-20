@@ -184,17 +184,23 @@ const table = (width: number, rows = TABLE.rows, at: (name: string) => number = 
   // The fastest of 5 neighbouring frames, 1 ms apart: under load a draw can wait for a core or be
   // preempted, and that wait is not the frame's cost. Each is a new frame, so none reuses the
   // trend cache a repeat of the same frame would hit.
-  const costs: number[] = [];
-  for (let t = 0; t < play; t += 10) {
-    let fastest = Number.POSITIVE_INFINITY;
-    for (let n = 0; n < 5; n++) {
-      const begin = performance.now();
-      drawAnimation(SAMPLE as never, t + n, 160, theme);
-      fastest = Math.min(fastest, performance.now() - begin);
+  const measure = (): number => {
+    const costs: number[] = [];
+    for (let t = 0; t < play; t += 10) {
+      let fastest = Number.POSITIVE_INFINITY;
+      for (let n = 0; n < 5; n++) {
+        const begin = performance.now();
+        drawAnimation(SAMPLE as never, t + n, 160, theme);
+        fastest = Math.min(fastest, performance.now() - begin);
+      }
+      costs.push(fastest);
     }
-    costs.push(fastest);
-  }
-  const p95 = [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
+    return [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
+  };
+  // A busy machine can slow every frame of one pass (6.2 ms once at load 15, about 1 ms otherwise);
+  // a real regression is slow on every pass, so up to 3 passes and the lowest counts.
+  let p95 = measure();
+  for (let pass = 1; pass < 3 && p95 >= 2; pass++) p95 = Math.min(p95, measure());
   console.log(`dashboard frame p95 ${p95.toFixed(2)} ms at 160 columns`);
   if (p95 >= 2) failures.push(`a dashboard frame costs ${p95.toFixed(2)} ms at p95`);
   // Cell by cell at rest (the 40-column screenshot of 2026-12-10): the highlight row is tinted from its
