@@ -15,9 +15,9 @@
 // --print shows each change, 20 ms after it: the border's working status, or the row at 80 and 40
 // columns, with ^ under the characters still easing.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { loadTui } from "../../tui-bridge/paint-frame.ts";
@@ -83,7 +83,14 @@ const print = process.argv.includes("--print");
 // Today's phase-line.ts, from git HEAD, with its other imports pointed at this working copy.
 // Its pure partner phase-format.ts and the drawing.ts it draws with come from HEAD too, so a
 // change to what drawing.ts exports cannot break HEAD's copy.
-const scratch = mkdtempSync(join(tmpdir(), "phase-line-head-"));
+/** Whether `dir` sits in a git checkout. A packed or copied tree has no HEAD to compare with. */
+function inCheckout(dir: string): boolean {
+  for (let at = dir; ; at = dirname(at)) {
+    if (existsSync(join(at, ".git"))) return true;
+    if (dirname(at) === at) return false;
+  }
+}
+const checkout = inCheckout(ROWS);
 const HEAD_FILES = ["phase-line.ts", "phase-format.ts", "drawing.ts"];
 /** The file's path at HEAD: here, or the one compact-tool-rows/<name> HEAD has while a move of the package is not yet committed. */
 function headPath(name: string): string {
@@ -95,17 +102,23 @@ function headPath(name: string): string {
   if (moved.length !== 1) throw new Error(`${name}: not at HEAD here, and ${moved.length} compact-tool-rows copies at HEAD`);
   return `HEAD:${moved[0]}`;
 }
-for (const name of HEAD_FILES) {
-  const source = execFileSync("git", ["show", headPath(name)], { cwd: ROWS, encoding: "utf8" });
-  writeFileSync(
-    join(scratch, name),
-    source.replace(/from "(\.\.?\/[^"]+)"/g, (whole, spec: string) =>
-      spec.startsWith("./") && HEAD_FILES.includes(spec.slice(2)) ? whole : `from "${pathToFileURL(join(ROWS, spec)).href}"`,
-    ),
-  );
+async function loadHead(): Promise<PhaseLine> {
+  const scratch = mkdtempSync(join(tmpdir(), "phase-line-head-"));
+  for (const name of HEAD_FILES) {
+    const source = execFileSync("git", ["show", headPath(name)], { cwd: ROWS, encoding: "utf8" });
+    writeFileSync(
+      join(scratch, name),
+      source.replace(/from "(\.\.?\/[^"]+)"/g, (whole, spec: string) =>
+        spec.startsWith("./") && HEAD_FILES.includes(spec.slice(2)) ? whole : `from "${pathToFileURL(join(ROWS, spec)).href}"`,
+      ),
+    );
+  }
+  const module = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;
+  rmSync(scratch, { recursive: true });
+  return module;
 }
-const today = (await import(pathToFileURL(join(scratch, "phase-line.ts")).href)) as PhaseLine;
-rmSync(scratch, { recursive: true });
+// Outside a checkout every other assertion still runs; only the comparison with HEAD is skipped.
+const today = checkout ? await loadHead() : undefined;
 
 /** pi's working status as the fake ui last set it: hidden spinner or not, and the message. */
 type Working = { hidden: boolean; message: string | undefined; calls: number };
@@ -179,13 +192,13 @@ let borders = 0;
 function run(style: Style, tuiReady: boolean): void {
   const base = clock;
   const mine = start(current, style);
-  const head = start(today, style);
+  const head = today && start(today, style);
   let next = 0;
   for (let ms = 0; ms <= END_MS; ms += STEP_MS) {
     clock = base + ms;
     while (next < SCRIPT.length && SCRIPT[next][0] <= ms) {
       SCRIPT[next][2](mine.send);
-      SCRIPT[next][2](head.send);
+      if (head) SCRIPT[next][2](head.send);
       next++;
     }
     frames++;
@@ -219,7 +232,7 @@ function run(style: Style, tuiReady: boolean): void {
     if (typeof want === "object") continue;
     for (let width = 8; width <= 160; width++) {
       const ours = mine.line()?.render(width) ?? [];
-      const theirs = head.line()?.render(width) ?? [];
+      const theirs = head?.line()?.render(width) ?? [];
       lines += ours.length;
       for (const l of ours) {
         if (visibleWidth(l) > width) failures.push(`${where} width ${width}: ${visibleWidth(l)} columns: ${plain(l)}`);
@@ -228,18 +241,18 @@ function run(style: Style, tuiReady: boolean): void {
       if (want === "waiting") {
         // The ekg is 6 cells where HEAD drew one ▲, so the words are cut sooner: they must start HEAD's full line.
         const shown = plain(ours[0] ?? "").replace(/^ [^\p{L}\s]+ ?/u, " ").replace(/ +/g, " ").replace(/…$/, "").trimEnd();
-        if (!words(head.line()?.render(160)[0] ?? "").startsWith(shown)) failures.push(`${where} width ${width}: waiting words ${JSON.stringify(shown)}`);
+        if (head && !words(head.line()?.render(160)[0] ?? "").startsWith(shown)) failures.push(`${where} width ${width}: waiting words ${JSON.stringify(shown)}`);
         const mark = plain(ours[0] ?? "").split(" ")[1] ?? "";
         const ekg = stateGlyphs(EKG, clock / 1000).map(({ glyph }) => glyph).join("");
         if (width >= 24 && mark !== ekg) failures.push(`${where} width ${width}: waiting mark ${mark}, want ${ekg}`);
-      } else {
+      } else if (head) {
         if (ours.map(words).join("\n") !== theirs.map(words).join("\n")) failures.push(`${where} width ${width}: other words than HEAD's`);
         if (!tuiReady && ours.join("\n") !== theirs.join("\n")) failures.push(`${where} width ${width}: other bytes than HEAD's without tui`);
       }
     }
   }
   mine.stop();
-  head.stop();
+  head?.stop();
 }
 
 /** With the "off" style: pi keeps its spinner, and a plan step reaches its message as plain text. */
@@ -296,6 +309,6 @@ if (print) for (const width of [80, 40]) console.log(`-- swap, rows at ${width} 
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(
-  `${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames in 3 styles, before and after tui loads: ${borders} border statuses with the state's wave and word, ${lines} row lines at widths 8-160 with HEAD's words; the off style leaves pi's spinner`,
+  `${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames in 3 styles, before and after tui loads: ${borders} border statuses with the state's wave and word, ${lines} row lines at widths 8-160 ${checkout ? "with HEAD's words" : "(no git checkout: the HEAD comparison was skipped)"}; the off style leaves pi's spinner`,
 );
 process.exit(failures.length ? 1 : 0);
