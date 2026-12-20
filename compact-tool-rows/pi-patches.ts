@@ -1,6 +1,6 @@
 // pi-tatui's patch layer: every change it makes to pi's private internals goes through here, apart
 // from its core, which uses pi's public extension API only. Pi has no hook for how a user message,
-// a queued message, a user's ! run, a reply's hidden thinking or a code block is drawn, nor for
+// a queued message, a user's ! run, bold text in a reply or a code block is drawn, nor for
 // fullscreen mouse input or what a copy puts on the clipboard, nor for drawing see-through over the
 // whole screen (/confetti), so those features wrap a method on pi's prototypes.
 //
@@ -9,6 +9,10 @@
 // Each patch also guards itself. It is not installed when pi lacks the method or a member it reads,
 // and a wrapper that throws hands that call and every later one to pi's own method. Either way the
 // user gets one notice. A throw inside pi's render would otherwise end pi.
+//
+// Where pi has gained a public API for part of a feature's job, the feature uses it, and its patch
+// does the rest, or all of it on an older pi (usePublicHook); /tatui-status adds "+ public hook" to
+// its row. docs/pi-hooks-audit.md names each API.
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { pluginOfPatch } from "./plugin-format.ts";
 import { pluginEnabled } from "./plugins.ts";
@@ -22,14 +26,37 @@ export type PatchFeature = (typeof FEATURES)[number];
 export type PatchState = { state: "held" | "fell back" | "off"; reason?: string };
 
 /** On globalThis: pi loads each pi-tatui extension with its own copy of this module, and all share one registry. */
-type Registry = { states: Map<PatchFeature, PatchState>; waiting: string[]; notify: ((message: string) => void) | undefined };
+type Registry = { states: Map<PatchFeature, PatchState>; hooks?: Set<PatchFeature>; waiting: string[]; notify: ((message: string) => void) | undefined };
 const REGISTRY = Symbol.for("pi-tatui.patch-registry");
 const registry: Registry = ((globalThis as Record<symbol, Registry | undefined>)[REGISTRY] ??= { states: new Map(), waiting: [], notify: undefined });
 const states = registry.states;
+// A registry made by an older copy of this module has no hooks map.
+const hooks = (registry.hooks ??= new Set());
 
 /** Each patch's state in this pi process. */
 export function patchStates(): ReadonlyMap<PatchFeature, PatchState> {
   return states;
+}
+
+/** Whether pi's version `version` is `min` or newer; both "major.minor.patch". */
+export function piAtLeast(version: string, min: string): boolean {
+  const parts = (text: string) => text.split(/[.-]/).slice(0, 3).map(Number);
+  const [have, want] = [parts(version), parts(min)];
+  for (let i = 0; i < 3; i++) if ((have[i] || 0) !== want[i]) return (have[i] || 0) > want[i];
+  return true;
+}
+
+/**
+ * Whether `feature` may use a public pi API for part of its job, which pi has when `available`: the
+ * feature's plugin is on. Records it for /tatui-status, or clears it. The patch layer's switch does
+ * not apply: a public API is not a patch.
+ */
+export function usePublicHook(feature: PatchFeature, available: boolean): boolean {
+  const plugin = pluginOfPatch(feature);
+  const use = available && !(plugin && !pluginEnabled(plugin.name));
+  if (use) hooks.add(feature);
+  else hooks.delete(feature);
+  return use;
 }
 
 /** /tatui-status's lines: each patch's state and reason, then `tui`, a line on Vercel's tui library. */
@@ -37,7 +64,9 @@ export function patchStatusLines(tui: string): string[] {
   const width = Math.max(...FEATURES.map((feature) => feature.length));
   const line = (feature: PatchFeature) => {
     const { state, reason } = states.get(feature) ?? { state: "not loaded" };
-    return `  ${feature.padEnd(width)}  ${state}${reason ? ` (${reason})` : ""}`;
+    const patch = `${state}${reason ? ` (${reason})` : ""}`;
+    // Short enough for one row at 44 columns: a longer row pushed the heading off a 30-row screen.
+    return `  ${feature.padEnd(width)}  ${patch}${hooks.has(feature) ? " + public hook" : ""}`;
   };
   return [`pi-tatui patches of pi ${VERSION}:`, ...FEATURES.map(line), tui];
 }

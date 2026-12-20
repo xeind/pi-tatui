@@ -19,7 +19,8 @@ pi install npm:pi-tatui
 
 Then start pi, or run `/reload` in a running session. Ask pi to run a command: it draws as one
 row with a braille wave and a timer, and ends in ✓ or ✗. Run `/tatui-status`: it should list
-nine patches as `held` and say `tui 0.2.0: loaded`.
+nine patches as `held` (the thinking line as `held + public hook`) and say
+`tui 0.2.0: loaded`.
 
 To try it for one session without adding it to your settings, run `pi -e npm:pi-tatui`.
 
@@ -190,12 +191,12 @@ hand on a Stage, a session dashboard, and a context meter above the editor.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
-Most of pi-tatui uses pi's public extension API. pi has no extension hook for nine of the
-things above. For those, pi-tatui wraps one of pi's drawing methods while pi runs; it does not
-edit pi's files. The nine are:
+Most of pi-tatui uses pi's public extension API. For nine of the things above, pi has no
+extension hook, or covers only part of the job. For those, pi-tatui wraps one of pi's drawing
+methods while pi runs; it does not edit pi's files. The nine are:
 
 - the prompt bar, queued messages and your `!` rows;
-- the compaction line and the hidden-thinking rows;
+- the compaction line, and the colour of bold text in replies (the thinking line);
 - the fullscreen hover (the highlight under the mouse);
 - code panels, and code copy (a copied panel row holds only the code);
 - the screen fx (the `/confetti` overlay over the whole screen).
@@ -211,7 +212,7 @@ pi-tatui patches of pi 1.10.0:
   queued messages   held
   user bash rows    held
   compaction line   held
-  thinking line     held
+  thinking line     held + public hook
   fullscreen hover  held
   code panel        held
   code copy         held
@@ -221,7 +222,11 @@ tui 0.2.0: loaded
 
 `held` means the patch is in place. `fell back` means pi draws that part itself, and the
 reason follows. `off` means you switched the patches off. `not loaded` means that part of
-pi-tatui has not started in this session.
+pi-tatui has not started in this session. `+ public hook` means pi now has an extension API
+for part of that job, and pi-tatui uses it; the patch does the rest. On pi 1.5.0 and newer,
+pi-tatui hides hidden-thinking rows through `ctx.ui.setHiddenThinkingLabel("")`, and the patch
+only colours bold text. `docs/pi-hooks-audit.md` lists each patch and the API that could
+replace it.
 
 To switch every patch off and keep the rest, start pi with `PI_TATUI_SAFE=1`:
 

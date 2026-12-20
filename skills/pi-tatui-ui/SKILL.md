@@ -108,7 +108,7 @@ What these mean when you write code:
 | Workflow summary message and question card | `workflow-summary.ts`, `workflow-summary-format.ts` | `check_scrollbar_cell.ts` |
 | Prompt bar, turn summary, user `!` runs | `user-message-bar.ts`, `turn-summary-format.ts`, `user-bash-rows.ts` | `check_turn_summary.ts`, `check_user_bash_rows.ts`, `check_scrollbar_tool_rows.ts`, `check_render_wrapping.ts` |
 | Code panel and quote edge | `code-panel.ts`, `code-panel-format.ts` (patch of pi's `Markdown.renderToken`) | `simulate_code_panel.ts`, `check_code_panel_system.ts`, `check_quote_edge.ts`, `check_scrollbar_tool_rows.ts` |
-| Hidden thinking, bold text in replies | `thinking-line.ts`, `emphasis-format.ts` | `check_scrollbar_tool_rows.ts`, `simulate_palette_theme.ts` |
+| Hidden thinking (pi's `ui.setHiddenThinkingLabel("")`, the patch on older pi), bold text in replies | `thinking-line.ts`, `emphasis-format.ts` | `check_thinking_hook.ts`, `check_scrollbar_tool_rows.ts`, `simulate_palette_theme.ts` |
 | Chat animations (entries, `show_animation` row, fold, replay) | `chat-animation/entry.ts`, `tool.ts`, `spec.ts`, `cards.ts`, `dashboard.ts`, `stage.ts`, `timeline.ts` | `check_chat_animations.ts`, `check_chat_animation_tool.ts`, `check_compact_replay.ts`, `check_dashboard.ts`, `check_dashboard_select.ts`, `check_stage_compositor.ts`, `check_scrollbar_cell.ts` |
 | Confetti | `chat-animation/particles.ts`, `screen-fx.ts`, `entry.ts` | `check_confetti.ts`, `check_screen_fx.ts` |
 | `/tatui-session` dashboard, row selection by click and ↑ ↓ | `chat-animation/session.ts`, `dashboard.ts` (`tableRowAt`, `selectTableRow`), `entry.ts` | `check_session_dashboard.ts`, `check_dashboard_select.ts` |
@@ -116,7 +116,7 @@ What these mean when you write code:
 | `/tatui` settings picker | `settings-picker.ts`, `settings-picker-format.ts` | `check_settings_picker.ts` |
 | `/tatui-setup` wizard and its sample transcript, first-run hint | `setup-wizard.ts`, `setup-wizard-format.ts` | `check_setup_wizard.ts` (`print` shows each step at 100 and 44), `check_first_run_hint.ts` |
 | Themes (`themes/`, `/tatui theme`) and plugins (`"plugins"`) | `themes.ts`, `theme-format.ts`, `plugins.ts`, `plugin-format.ts` | `check_themes.ts`, `check_plugins.ts`, `check_subagent_board.ts plugin-off`, `check_finish_lines.ts plugin-off` |
-| Patches of pi internals, `/tatui-status` | `pi-patches.ts` | `check_patch_guards.ts`, `check_status_registry.ts` |
+| Patches of pi internals, the public hooks that replace them (`docs/pi-hooks-audit.md`), `/tatui-status` | `pi-patches.ts` | `check_patch_guards.ts`, `check_status_registry.ts`, `check_thinking_hook.ts` |
 
 `rare-states.ts`, `user-message-bar.ts` and `draw.ts` are at the repository root; `tui-bridge/`
 paths are as written; every other file is in `compact-tool-rows/`. Pure layout decisions live in

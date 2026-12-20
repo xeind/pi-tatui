@@ -3,17 +3,20 @@
 // unhides full thinking blocks directly (pi stops emitting the placeholder label, so this wrapper
 // passes them through untouched).
 //
-// The same wrapper gives bold text in a reply a colour of its own (see emphasis-format.ts).
+// Pi 1.5.0 and newer do the hiding through a public API: an empty label from
+// ctx.ui.setHiddenThinkingLabel draws no rows at all (pi's changelog, #11402). Older pi drew blank
+// rows for it, so there the wrapper removes the placeholder rows itself.
 //
-// Pi has no hook for how an assistant message is drawn, so this wraps AssistantMessageComponent.render,
-// through the patch layer (pi-patches.ts): with the layer off, replies draw as pi draws them.
-import { AssistantMessageComponent } from "@earendil-works/pi-coding-agent";
+// The same wrapper gives bold text in a reply a colour of its own (see emphasis-format.ts). Pi has
+// no hook for that, so this wraps AssistantMessageComponent.render, through the patch layer
+// (pi-patches.ts): with the layer off, bold text draws as pi draws it.
+import { AssistantMessageComponent, VERSION } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionContext, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { indexedColor } from "@earendil-works/pi-tui";
 import { rowTheme } from "./drawing.ts";
 import { settingsText } from "./themes.ts";
 import { colorBold, parseReplyBold } from "./emphasis-format.ts";
-import { patchMethod } from "./pi-patches.ts";
+import { patchMethod, piAtLeast, usePublicHook } from "./pi-patches.ts";
 import { stripClosedThoughtLines } from "./thought-format.ts";
 
 /**
@@ -25,6 +28,8 @@ import { stripClosedThoughtLines } from "./thought-format.ts";
 const BOLD_TOKEN = "mdLink";
 
 const ORIGINAL = Symbol.for("thinking-line:original-render");
+/** The first pi whose empty hidden-thinking label leaves no blank rows. */
+const EMPTY_LABEL_SINCE = "1.5.0";
 /** Colour codes and shell-integration marks: they take no cell on screen. */
 const STYLE_CODES = /\x1b\][^\x07]*\x07|\x1b\[[0-9;:]*m/g;
 
@@ -74,17 +79,22 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
     return result;
   };
   const patched = patchMethod<Render>("thinking line", AssistantMessageComponent?.prototype, "render", ORIGINAL, wrapper);
-  if (!patched) return;
 
   pi.on("session_start", (_event, ctx) => {
+    const setLabel = ctx.hasUI ? ctx.ui.setHiddenThinkingLabel : undefined;
+    const available = typeof setLabel === "function" && piAtLeast(VERSION, EMPTY_LABEL_SINCE);
+    // Part of the job: the patch still colours bold text.
+    if (usePublicHook("thinking line", available)) ctx.ui.setHiddenThinkingLabel("");
+    if (!patched) return;
     ui = ctx.hasUI ? ctx.ui : undefined;
     boldFor = undefined;
     const text = settingsText();
     // No settings file: the theme mix is used.
     chosenBold = text === undefined ? undefined : parseReplyBold(text, ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
   });
+  // Pi puts its own label back when a session ends.
   pi.on("session_shutdown", () => {
     ui = undefined;
-    patched.restore();
+    patched?.restore();
   });
 }
