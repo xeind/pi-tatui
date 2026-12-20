@@ -7,7 +7,11 @@
 //     rest and folded, fits every width 8-160 and keeps the scrollbar cell blank; at 40, 80 and 120
 //     columns it shows its header, and its panels stacked at 80 and side by side at 120;
 //   - every frame while it plays fits its width, and a frame costs under 2 ms at p95 at 40, 80, 120;
-//   - an empty new session, with or without a model, gives a small valid dashboard.
+//   - an empty new session, with or without a model, gives a small valid dashboard;
+//   - under matrix loaders the header draws a 4 by 2 badge: one faint still frame while no subagent
+//     works (0 frame owners), a moving loader while some do (1 owner; still in reduced motion; every
+//     width 8-160 clear of the scrollbar cell), the still frame again once they stop, none under wave;
+//     a click finds the table rows under the taller header.
 // Usage, from this folder: node --import ./register.mjs check_session_dashboard.ts
 import { deepStrictEqual } from "node:assert";
 import { performance } from "node:perf_hooks";
@@ -27,6 +31,10 @@ const { CHAT_ANIMATION_ENTRY, registerChatAnimations } = await import("../../com
 const { registerSessionDashboard } = await import("../../compact-tool-rows/chat-animation/session.ts");
 const { validateSpec } = await import("../../compact-tool-rows/chat-animation/spec.ts");
 const { drawAnimation, playMs } = await import("../../compact-tool-rows/chat-animation/draw.ts");
+const { tableRowAt } = await import("../../compact-tool-rows/chat-animation/dashboard.ts");
+const { countWorkingAgents } = await import("../../compact-tool-rows/agent-activity.ts");
+const { applyLoaderSettings } = await import("../../compact-tool-rows/matrix-loaders.ts");
+const { drawFrames, setMotion } = await import("../../compact-tool-rows/frame-clock.ts");
 
 const failures: string[] = [];
 const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\]8;;[^\x07]*\x07/g, "");
@@ -82,6 +90,7 @@ const EXPECTED = {
   kind: "dashboard",
   title: "SESSION",
   subtitle: "test-model · 1h 12m",
+  badge: "subagents",
   kpis: [
     { label: "CONTEXT", value: "75.0%", sub: "150K of 200K tokens" },
     { label: "COST", value: "$0.150", sub: "this session" },
@@ -152,7 +161,8 @@ for (const [name, spec] of [["empty", bare], ["empty, no model", noModel]] as co
   }
   if (spec.kpis.length !== 3 || spec.table || spec.chart || spec.events || spec.bar || spec.status) failures.push(`the ${name} session's spec is not small: ${JSON.stringify(spec)}`);
   const rows = drawAnimation(spec, playMs(spec), 120, theme).map(plain);
-  if (rows.length > 4 || !rows[0].includes("SESSION")) failures.push(`the ${name} session draws ${JSON.stringify(rows)}`);
+  // Two header rows beside the subagents badge, then the 3 rows of figures.
+  if (rows.length > 5 || !rows[0].includes("SESSION")) failures.push(`the ${name} session draws ${JSON.stringify(rows)}`);
 }
 if (noModel?.kpis[0].sub !== "no model" || bare?.kpis[0].value !== "?" || bare?.kpis[1].value !== "$0.000" || bare?.kpis[2].sub !== "none failed")
   failures.push(`the empty session's figures: ${JSON.stringify([bare?.kpis, noModel?.kpis])}`);
@@ -244,6 +254,64 @@ for (const [name, spec, expanded] of [["full", full, true], ["full, folded", ful
 }
 fullScreen.stop();
 
+// The subagents badge beside the header (4 by 2 cells, under matrix loaders), on the shared frame clock
+// driven by hand: still and faint while no subagent works, moving while some do, still again after.
+{
+  let now = clock;
+  Date.now = () => now;
+  const frames = (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> } | undefined>)[Symbol.for("pi-animations.frame-clock")]?.frames ?? new Map();
+  const tick = (ms: number) => {
+    now += ms;
+    const errors = drawFrames(frames, now);
+    if (errors.length) throw errors[0];
+  };
+  let working = 0;
+  countWorkingAgents(() => working);
+  const renderer = entryRenderers.get(CHAT_ANIMATION_ENTRY);
+  const view = renderer?.({ type: "custom", customType: CHAT_ANIMATION_ENTRY, data: { spec: full }, id: "e-badge", parentId: null, timestamp: landed }, { expanded: true }, theme);
+  if (!view) throw new Error("no chat animation entry renderer");
+  const badgeOf = (lines: readonly string[]) => lines.slice(0, 2).map((line) => /^ ([⠀-⣿]{4}) /.exec(plain(line))?.[1] ?? "").join("/");
+  const header = () => view.render(120).slice(0, 2).map(plain);
+  const atRest = badgeOf(view.render(120));
+  if (atRest.length !== 9 || !header()[1].includes("no subagents working")) failures.push(`at rest the header draws ${JSON.stringify(header())}`);
+  tick(400);
+  if (badgeOf(view.render(120)) !== atRest) failures.push("with no subagent working the badge moves");
+  if (frames.size !== 0) failures.push(`with no subagent working the badge holds ${frames.size} frame owners`);
+  working = 2;
+  const seen = new Set<string>();
+  view.render(120);
+  for (let i = 0; i < 40; i++) {
+    tick(40);
+    seen.add(badgeOf(view.render(120)));
+  }
+  if (seen.size < 5) failures.push(`while 2 subagents work the badge draws ${seen.size} frames in 40`);
+  if (frames.size !== 1) failures.push(`while 2 subagents work the dashboard holds ${frames.size} frame owners, not 1`);
+  if (!header()[1].includes("2 subagents working")) failures.push(`while 2 subagents work the header draws ${JSON.stringify(header())}`);
+  for (let width = 8; width <= 160; width++) {
+    for (const line of view.render(width)) {
+      if (visibleWidth(line) > width - 1) failures.push(`working, at ${width}: a ${visibleWidth(line)}-cell line reaches the scrollbar cell`);
+      if (plain(line).includes("\x1b")) failures.push(`working, at ${width}: a style code cut into text`);
+    }
+  }
+  // A click on a table row still finds it under the taller header.
+  const shown = view.render(120);
+  const bashAt = shown.findIndex((line) => plain(line).includes("bash") && !plain(line).includes("INSPECT") && !plain(line).includes("failed"));
+  if (tableRowAt(full, 119, theme, 3, bashAt) !== 0) failures.push(`the bash row is drawn at ${bashAt} but tableRowAt finds ${tableRowAt(full, 119, theme, 3, bashAt)} there`);
+  setMotion("reduced");
+  const reduced = badgeOf(view.render(120));
+  tick(400);
+  if (badgeOf(view.render(120)) !== reduced) failures.push("in reduced motion the badge moves");
+  setMotion("full");
+  working = 0;
+  tick(40);
+  if (frames.size !== 0) failures.push(`once no subagent works the dashboard holds ${frames.size} frame owners`);
+  if (badgeOf(view.render(120)) !== atRest) failures.push("once no subagent works the badge does not draw its still frame");
+  applyLoaderSettings("wave");
+  if (badgeOf(view.render(120)) !== "/" || !plain(view.render(120)[0]).startsWith(" SESSION")) failures.push(`under wave loaders the header draws ${JSON.stringify(header())}`);
+  applyLoaderSettings("matrix");
+  countWorkingAgents(() => 0);
+}
+
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · /tatui-session: fixture figures, empty session, ${checked} rows at widths 8-160 clear of the scrollbar, frame p95 ${p95.toFixed(2)} ms`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · /tatui-session: fixture figures, empty session, ${checked} rows at widths 8-160 clear of the scrollbar; subagents badge still at rest, moving while they work, 0 frame owners after; frame p95 ${p95.toFixed(2)} ms`);
 process.exit(failures.length ? 1 : 0);

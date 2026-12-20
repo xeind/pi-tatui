@@ -6,7 +6,8 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
-import { selectTableRow, tableRowAt } from "./dashboard.ts";
+import { badgeMoves, selectTableRow, tableRowAt } from "./dashboard.ts";
+import { loaderPack, loaderStyle } from "../matrix-loaders.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
@@ -50,11 +51,13 @@ export function animationView(
   playback: Playback = {},
 ): Component {
   const owner = {};
+  const liveOwner = {};
   let plays = playback.plays;
   let folded = false;
   let foldTimer: ReturnType<typeof setTimeout> | undefined;
   let drawn: string[] | undefined;
-  let still: { width: number; selected?: number; lines: string[] } | undefined;
+  /** The final frame, drawn once for its width, selection and loaders (a dashboard's badge draws by them). */
+  let still: { width: number; selected?: number; loaders: string; lines: string[] } | undefined;
   /** The dashboard last drawn in full and its width, for a click to find its table rows. */
   let dashboard: { spec: DashboardSpec; width: number } | undefined;
   /** What had keyboard focus (pi's editor) before a row click took it; any key but ↑ ↓ gives it back. */
@@ -85,7 +88,13 @@ export function animationView(
           playFrames(owner, start, play, redraw, playing);
           return (drawn = drawAnimation(shown, elapsed, width, theme));
         }
-        if (still?.width !== width || still.selected !== selected) still = { width, selected, lines: drawAnimation(shown, play, width, theme) };
+        // A dashboard's subagents badge moves while they work: a fresh frame on each tick of the shared
+        // clock, until none work. Folded, or above the window in regular mode, it holds still.
+        const dashboardSpec = checked.spec.kind === "dashboard" ? checked.spec : undefined;
+        const live = dashboardSpec !== undefined && badgeMoves(dashboardSpec) && !folded && (drawn === undefined || !scrolledAway(probeLine(drawn)));
+        if (live) badgeFrames(liveOwner, dashboardSpec, () => (still = undefined), redraw, playing);
+        const loaders = `${loaderStyle()}:${loaderPack()}`;
+        if (live || still?.width !== width || still.selected !== selected || still.loaders !== loaders) still = { width, selected, loaders, lines: drawAnimation(shown, play, width, theme) };
         // Above the window in regular mode, history holds still: folded or not, it stays as it was.
         if (drawn === undefined || !scrolledAway(probeLine(drawn))) {
           const tall = !expanded && !playback.open && still.lines.length > FOLD_ROWS;
@@ -193,6 +202,23 @@ function playFrames(owner: object, landedAt: number, play: number, redraw: () =>
     if (now - landedAt <= play + FRAME_MS) return true;
     playing.delete(owner);
     return false;
+  });
+}
+
+/**
+ * Run the shared frame clock for `owner` while `spec`'s badge moves; it sits in `playing` meanwhile.
+ * On the tick it stops, `rest` drops the cached frame, so the badge's still frame draws.
+ */
+function badgeFrames(owner: object, spec: DashboardSpec, rest: () => void, redraw: () => void, playing: Set<object>): void {
+  playing.add(owner);
+  runFrames(owner, () => {
+    const moves = badgeMoves(spec);
+    if (!moves) {
+      playing.delete(owner);
+      rest();
+    }
+    redraw();
+    return moves;
   });
 }
 

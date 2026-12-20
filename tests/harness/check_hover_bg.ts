@@ -2,7 +2,8 @@
 // last, including the animated cells (matrix loader, wave, shimmer, sweep) that close their own
 // colours. A cell that sets its own background (the asking pill) keeps it.
 //   - the subagent tree: its header, a working agent (loader), an asking agent (pill), a queued
-//     agent and a done agent, with "loaders" matrix and wave;
+//     agent and a done agent, with "loaders" matrix and wave, and the working agent's panel open
+//     (its badge loader under matrix; the panel's own lines take no hover);
 //   - the compact tool rows: a running `npm test` and a running edit (loader or wave, shimmer);
 //   - at every width from 8 to 160, at several frames.
 // The board above the editor takes no hover, so it is not checked here.
@@ -201,6 +202,11 @@ const toolViews = Object.entries(tools).map(([id, tool]) => {
   return { id, view };
 });
 await advance(2_500);
+// The worker's panel is open, with its badge loader under matrix: the rows around it still tint whole.
+const workerAt = treeView.render(140).map(plain).findIndex((line: string) => /[├└]─/.test(line) && line.includes("worker · "));
+if (workerAt < 0) fail("no worker row to open");
+treeView.handleMouse({ type: "click", button: "left", x: 12, y: workerAt });
+if (!treeView.render(140).map(plain).some((line: string) => /│ [⠀-⣿]{4}  Task/.test(line))) fail("the worker's opened panel draws no badge");
 
 const treeRow = (line: string) => /[├└]─|subagents run/.test(line);
 let hovered = 0;

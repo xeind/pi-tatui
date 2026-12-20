@@ -129,7 +129,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/plan` | Switch the plan between one line and the full list of steps |
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
-| `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions |
+| `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions. Under matrix loaders a 4×2 loader beside its header moves while this session's subagents work |
 | `/tatui-setup` | Pick a theme, motion, loaders and plugins in five steps, on a live sample; saved on Enter |
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter. `/tatui theme [name]` lists or switches themes |
 | `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
@@ -279,7 +279,7 @@ defaults:
 - `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
   `"off"` (nothing moves). Under both, a finished row lands at once.
 - `loaders` is `"matrix"` (a working agent, the board and a running row draw a braille dot-matrix
-  loader picked by what the agent or the call does) or `"wave"` (the braille waves).
+  loader picked by what the agent or the call does, and an agent's opened panel draws it at 4×2) or `"wave"` (the braille waves).
 - `loaderPack` says which loaders `matrix` draws: `"semantic"` (one for each job: reading,
   editing, tests, git), `"generative"` (only the seeded fields, one per agent or call by its key,
   whatever it does) or `"calm"` (the three slowest fields, at half speed). The `neon` theme

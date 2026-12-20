@@ -81,6 +81,7 @@ export function sessionDashboard(reading: SessionReading): DashboardSpec {
     kind: "dashboard",
     title: "SESSION",
     subtitle: cut([reading.modelId ?? "no model", age(reading.startedAt, reading.now)].filter(Boolean).join(" · "), 40, "…"),
+    badge: "subagents",
     kpis: [
       context
         ? { label: "CONTEXT", value: context.percent === null ? "?" : `${context.percent.toFixed(1)}%`, sub: `${context.tokens === null ? "" : `${tokens(context.tokens)} `}of ${tokens(context.contextWindow)} tokens` }

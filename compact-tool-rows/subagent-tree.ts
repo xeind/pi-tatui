@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
+import { countWorkingAgents } from "./agent-activity.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import {
@@ -36,7 +37,7 @@ import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./
 import { FRAME_MS, loopMs, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import { breathingGlyphs, roleWave, waveOffset } from "./breathing-waves.ts";
 import { flatWave, waveGlyphs, waveIsQuiet } from "./wave-format.ts";
-import { LOADER_CELLS, agentLoader, loaderPack, loaderStyle, loaderText, packedLoader } from "./matrix-loaders.ts";
+import { LOADER_CELLS, type LoaderSize, agentLoader, loaderPack, loaderStyle, loaderText, packedLoader } from "./matrix-loaders.ts";
 import {
   BEAT_ENDS_MS,
   COUNTED_STATES,
@@ -346,6 +347,17 @@ function boardItems(): BoardItem[] {
   return items.sort((a, b) => LIVE_STATES.indexOf(a.state) - LIVE_STATES.indexOf(b.state));
 }
 
+/** The agents at work now in this session's workflows, from what the polls have seen (as boardItems reads them). */
+function workingAgentCount(): number {
+  let working = 0;
+  for (const tracked of workflows.values()) {
+    const workflow = tracked.workflow;
+    if (!workflow || tracked.failed) continue;
+    for (const call of latestCalls(workflow.calls)) if (agentState(call, workflow) === "working") working++;
+  }
+  return working;
+}
+
 /** Show the board while some workflow is live and remove it once none is; redraw it while shown. */
 /** The board plugin is on: read when pi-tatui loads. */
 let boardOn = true;
@@ -485,10 +497,20 @@ function agentWave(agent: string | undefined, place: number, wavePlace: number, 
  * runs at a quarter of the speed; a failed one holds still, since its workflow may be over.
  */
 function agentLoaderText(key: string, state: Exclude<AgentState, "done">, seen: Watched | undefined, theme: Theme, now: number): string {
-  const quiet = state === "working" && waveIsQuiet(seen?.pulse.beats.at(-1), now);
-  const [cells] = loaderText(packedLoader(agentLoader(state, seen?.action, key), key), theme, { now: state === "failed" ? 0 : now, key, quiet: state === "queued", slow: quiet ? 4 : 1 });
+  const [cells] = agentLoaderRows(key, state, seen, theme, now, "inline");
   return cells + " ".repeat(WAVE_CELLS - LOADER_CELLS.inline.columns);
 }
+
+/** An agent's loader at `size`, one string per cell row: the inline marker, or the badge of its opened panel. */
+function agentLoaderRows(key: string, state: Exclude<AgentState, "done">, seen: Watched | undefined, theme: Theme, now: number, size: LoaderSize): string[] {
+  const quiet = state === "working" && waveIsQuiet(seen?.pulse.beats.at(-1), now);
+  return loaderText(packedLoader(agentLoader(state, seen?.action, key), key), theme, { now: state === "failed" ? 0 : now, key, size, quiet: state === "queued", slow: quiet ? 4 : 1 });
+}
+
+/** The badge and the gap after it: the opened panel's text starts this many columns in. */
+const BADGE_COLUMNS = LOADER_CELLS.badge.columns + 2;
+/** A panel narrower than this inside its border draws no badge: its text keeps the room. */
+const BADGE_MIN_WIDTH = BADGE_COLUMNS + 16;
 
 /** More agents than this do not fit as one glyph each; the folded header counts them instead. */
 const GLYPH_MAP_AGENTS = 16;
@@ -660,7 +682,17 @@ function agentRow(
   return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
 }
 
-function agentDetail(call: AgentCall, state: AgentState, task: string, workflow: Workflow, width: number, theme: Theme): string[] {
+/**
+ * The opened panel's text. With `badge` (an agent still at work, under matrix loaders) its loader is
+ * drawn at full size beside the first two lines, and every line starts after it.
+ */
+function agentDetail(call: AgentCall, state: AgentState, task: string, workflow: Workflow, fullWidth: number, theme: Theme, badge?: string[]): string[] {
+  const text = agentDetailText(call, state, task, workflow, badge ? fullWidth - BADGE_COLUMNS : fullWidth, theme);
+  if (!badge) return text;
+  return text.map((line, index) => `${badge[index] ?? " ".repeat(LOADER_CELLS.badge.columns)}  ${line}`);
+}
+
+function agentDetailText(call: AgentCall, state: AgentState, task: string, workflow: Workflow, width: number, theme: Theme): string[] {
   const out: string[] = [];
   const add = (text: string, color?: Parameters<Theme["fg"]>[0]) => {
     for (const raw of text.split("\n")) {
@@ -777,7 +809,9 @@ class TreeView implements Component {
         if (record.open !== call.key) return;
         const indent = record.outputPad + 5;
         const boxWidth = Math.max(4, width - indent - record.outputPad);
-        const body = agentDetail(call, state, task, workflow, Math.max(1, boxWidth - 4), theme);
+        const inner = Math.max(1, boxWidth - 4);
+        const badge = state !== "done" && loaderStyle() === "matrix" && inner >= BADGE_MIN_WIDTH ? agentLoaderRows(call.key, state, seen?.get(call.key), theme, now, "badge") : undefined;
+        const body = agentDetail(call, state, task, workflow, inner, theme, badge);
         const visible = record.panelFull ? body : body.slice(0, PANEL_ROWS);
         const note =
           body.length > PANEL_ROWS ? panelNote(body.length, record.panelFull) : "";
@@ -868,6 +902,7 @@ function startedWorkflow(args: Record<string, unknown>, details: unknown): strin
 }
 
 export function registerSubagentTree(pi: ExtensionAPI): void {
+  countWorkingAgents(workingAgentCount);
   if (pluginEnabled("finishLine")) appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
   boardOn = pluginEnabled("board");
   const treeOn = pluginEnabled("subagentTree");

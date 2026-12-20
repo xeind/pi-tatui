@@ -6,7 +6,9 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { brailleGlyphs } from "../braille-dots.ts";
+import { workingAgents } from "../agent-activity.ts";
 import { blend } from "../drawing.ts";
+import { LOADER_CELLS, loaderStyle, loaderText, packedLoader } from "../matrix-loaders.ts";
 import { cardPlayMs, cut, drawCard, kpiValue } from "./cards.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import { stampRow } from "./screen-fx.ts";
@@ -204,6 +206,20 @@ const PANELS_AT = 500;
 /** Below this many columns the dashboard is one line; from SIDE_BY_SIDE on its panels sit side by side. */
 const ONE_LINE_BELOW = 40;
 const SIDE_BY_SIDE = 90;
+/** The header's badge, its gap and the space before it: the title starts after them. */
+const BADGE_COLUMNS = LOADER_CELLS.badge.columns + 1;
+/** Whose loader the header's badge is: one key, so every /tatui-session header draws the same. */
+const BADGE_KEY = "tatui-session";
+
+/** The header's rows at `width`: two beside the subagents badge (a 4 by 2 loader), else one. */
+export function headerRows(spec: DashboardSpec, width: number): number {
+  return spec.badge === "subagents" && width >= ONE_LINE_BELOW && loaderStyle() === "matrix" ? 2 : 1;
+}
+
+/** Whether the header's badge moves now: subagents of this session work, under matrix loaders. */
+export function badgeMoves(spec: DashboardSpec): boolean {
+  return spec.badge === "subagents" && loaderStyle() === "matrix" && workingAgents() > 0;
+}
 
 function barTimeline(parts: number): Timeline {
   return stagger(90, Array.from({ length: parts }, (_, i) => clip(`p${i}`, 450)));
@@ -251,13 +267,21 @@ export function drawDashboard(spec: DashboardSpec, elapsed: number, width: numbe
     }
     return stage.lines(mode);
   }
-  const head = new Stage(width, 1);
+  // With the badge, the header is two rows after it: the title, then how many subagents work.
+  const badged = headerRows(spec, width) === 2;
+  const headWidth = badged ? width - BADGE_COLUMNS : width;
+  const head = new Stage(headWidth, badged ? 2 : 1);
   const headLayer = head.layer();
-  const x = headLayer.put(1, 0, cut(spec.title, width - visibleWidth(status) - 4, "…"), ink("text", true));
-  const room = width - x - visibleWidth(status) - 3;
+  const x = headLayer.put(1, 0, cut(spec.title, headWidth - visibleWidth(status) - 4, "…"), ink("text", true));
+  const room = headWidth - x - visibleWidth(status) - 3;
   if (spec.subtitle && room > 4) headLayer.put(x, 0, cut(` / ${spec.subtitle}`, room, "…"), ink("dim"));
-  if (status) headLayer.put(width - visibleWidth(status) - 1, 0, status, statusInk);
-  const out = [...head.lines(mode), ...drawCard({ kind: "kpi", columns: spec.kpis }, elapsed - KPIS_AT, width, theme)];
+  if (status) headLayer.put(headWidth - visibleWidth(status) - 1, 0, status, statusInk);
+  const working = badged ? workingAgents() : 0;
+  if (badged) headLayer.put(1, 1, cut(working ? `${working} subagent${working === 1 ? "" : "s"} working` : "no subagents working", headWidth - 2, "…"), ink("dim"));
+  // While none work the badge holds one faint frame, whatever the clock.
+  const badge = badged ? loaderText(packedLoader("orbit", BADGE_KEY), theme, { now: working ? Date.now() : 0, key: BADGE_KEY, size: "badge", quiet: working === 0 }) : [];
+  const headLines = head.lines(mode).map((line, row) => (badged ? ` ${badge[row]}${line}` : line));
+  const out = [...headLines, ...drawCard({ kind: "kpi", columns: spec.kpis }, elapsed - KPIS_AT, width, theme)];
   if (spec.bar) out.push(...fullBar(spec.bar, elapsed - BAR_AT, width, theme));
   if (spec.table || spec.chart) out.push(...drawPanels(spec, elapsed - PANELS_AT, width, theme));
   if (!spec.celebrate || elapsed >= CONFETTI_MS || elapsed < 0) return out;
@@ -295,7 +319,7 @@ export function tableRowAt(spec: DashboardSpec, width: number, theme: Theme, x: 
   if (!spec.table || width < ONE_LINE_BELOW) return undefined;
   const kpis = { kind: "kpi" as const, columns: spec.kpis };
   // The header, the KPIs, the bar; then the table panel's top rule and its column names.
-  const first = 1 + drawCard(kpis, cardPlayMs(kpis), width, theme).length + (spec.bar ? 3 : 0) + 2;
+  const first = headerRows(spec, width) + drawCard(kpis, cardPlayMs(kpis), width, theme).length + (spec.bar ? 3 : 0) + 2;
   const [table] = splitGrid(width, width >= SIDE_BY_SIDE && Boolean(spec.chart), [0, 0]);
   const i = y - first;
   return x >= 0 && x < table.w && i >= 0 && i < spec.table.rows.length ? i : undefined;

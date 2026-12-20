@@ -8,6 +8,8 @@
 //   - under the generative and calm packs each agent draws only a loader of the pack, by its key,
 //     and calm plays at half speed;
 //   - in reduced and off motion a loader is a still frame, and drawing one adds no frame owner;
+//   - an opened agent's panel draws its loader as a badge (4 by 2) beside its first two lines, and
+//     none once the agent is done;
 //   - once the workflow ends the tree leaves the frame clock: 0 frame owners at rest;
 //   - a frame of the 8-agent tree costs under 2 ms at p95 (best of up to 3 passes, as check_dashboard does).
 // Time is fake (as in check_subagent_board.ts): Date.now moves 40 ms with each frame drawn by hand.
@@ -182,6 +184,14 @@ const context: any = { toolCallId: "t-eight", expanded: false, outputPad: 1, cwd
 const view = renderers.renderCall({ action: "run", tasks: keys.map((key) => ({ key, agent: "delegate", task: `Task of ${key}.` })) }, theme, context);
 renderers.renderResult({ content: [], details: { wid: "wf-eight" } }, { expanded: false, isPartial: false }, theme, context);
 await advance(3_000);
+// The reader's panel is open from here on: its badge is drawn in every width below.
+const readerAt = (view.render(140) as string[]).map(plain).findIndex((line) => line.includes("reader · "));
+view.handleMouse({ type: "click", button: "left", x: 12, y: readerAt });
+/** The opened panel's badge: the 4 cells before "  Task" and before the task's first line, or undefined. */
+const badgeOf = (lines: string[]): string[] | undefined => {
+  const at = lines.map(plain).findIndex((line) => /│ [⠀-⣿]{4}  Task/.test(line));
+  return at < 0 ? undefined : [0, 1].map((row) => /│ ([⠀-⣿]{4})  /.exec(plain(lines[at + row]))?.[1] ?? "");
+};
 
 // 2a. Widths 8 to 160: every line fits and leaves the last cell blank; no style code is cut.
 let linesChecked = 0;
@@ -204,6 +214,10 @@ for (const [key, name] of Object.entries(want)) {
   if (drawn !== expected) fail(`${key} draws ${drawn}, not ${name} (${expected}): ${rowOf(lines, key)}`);
 }
 if (actionLoader("running npm test") !== "equalizer") fail("running npm test does not map to equalizer");
+// 2b'. The opened panel draws the reader's loader at badge size (4 by 2) beside its first two lines.
+const badge = badgeOf(lines);
+const wantBadge = loaderText("radar-sweep", treeTheme, { now: clock, key: "reader", size: "badge" }).map(plain);
+if (!badge || badge.join("/") !== wantBadge.join("/")) fail(`the reader's panel draws ${badge?.join("/")}, not radar-sweep's badge ${wantBadge.join("/")}`);
 // 2c. Two agents on one loader (cascade, for sleep 20) never draw the same frames.
 let same = 0;
 let frames = 0;
@@ -266,6 +280,7 @@ setMotion("full");
 writeFileSync(stateFile, JSON.stringify(workflow("done")));
 await advance(6_000);
 if (frameClock.frames.size !== 0) fail(`${frameClock.frames.size} frame owners at rest`);
+if (badgeOf(view.render(140) as string[])) fail("a done agent's panel still draws a badge");
 
 rmSync(agentDir, { recursive: true, force: true });
 if (failures.length) {
