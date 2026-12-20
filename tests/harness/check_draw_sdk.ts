@@ -51,6 +51,7 @@ for (const name of [
   "currentMotion",
   "glyphsToLine",
   "tuiWidget",
+  "registerToolRow",
 ]) {
   if (draw[name] === undefined) failures.push(`pi-tatui/draw does not export ${name}`);
 }
