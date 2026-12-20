@@ -131,7 +131,7 @@ function run(mode: "tail" | "box", width: number): string[] {
   });
   // 3. Only the characters that differ change. auth -> cart, 600 ms apart: the shared characters keep
   // their resting codes through the change, and the changed ones do move.
-  // At a width where the timer takes the tail's room (40 columns, from 1 s on), the row has no tail to check.
+  // At a width where the timer takes the tail's room (41 columns, from 1 s on), the row has no tail to check.
   if (!tailAt(1_000)) {
     skipped.push(`${mode} ${width}`);
     return problems;
@@ -155,7 +155,8 @@ function run(mode: "tail" | "box", width: number): string[] {
 const skipped: string[] = [];
 const modes = (process.argv[2] ? [process.argv[2]] : ["tail", "box"]) as ("tail" | "box")[];
 const all: string[] = [];
-for (const mode of modes) for (const width of [40, 74, 120]) all.push(...run(mode, width).map((p) => `${mode} ${width}: ${p}`));
+// 41: the narrowest pane where the tail shows before the timer takes its room; the row leaves pi's scrollbar cell blank.
+for (const mode of modes) for (const width of [41, 74, 120]) all.push(...run(mode, width).map((p) => `${mode} ${width}: ${p}`));
 // The extension's frame clock and timers stop at session shutdown; the harnesses exit by hand, as pi does.
 emit("session_shutdown", {});
 if (all.length) {
@@ -163,5 +164,5 @@ if (all.length) {
   for (const p of all.slice(0, 12)) console.log(`  ${p}`);
   process.exit(1);
 }
-console.log(`ok · a new output line changes only its differing characters and is still ${TAIL_CHANGE_MS} ms after it arrives, in the row's tail and the opened box, at 40, 74 and 120 columns${skipped.length ? ` (no tail to change at ${skipped.join(", ")}: the timer takes its room)` : ""}`);
+console.log(`ok · a new output line changes only its differing characters and is still ${TAIL_CHANGE_MS} ms after it arrives, in the row's tail and the opened box, at 41, 74 and 120 columns${skipped.length ? ` (no tail to change at ${skipped.join(", ")}: the timer takes its room)` : ""}`);
 process.exit(0);

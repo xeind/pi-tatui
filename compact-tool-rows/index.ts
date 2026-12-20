@@ -791,7 +791,9 @@ class CallView implements Component {
     return { step: true, ids };
   }
 
-  render(width: number): string[] {
+  render(fullWidth: number): string[] {
+    // The last cell stays blank: pi's full screen draws its scrollbar there.
+    const width = fullWidth - 1;
     const hover = hoveredLine(this);
     const key = `${width}:${version}:${hover}`;
     if (key === this.cacheKey) return this.cache;

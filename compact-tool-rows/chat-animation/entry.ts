@@ -179,7 +179,7 @@ function confettiView(seed: unknown, landedAt: number, theme: Theme, redraw: () 
 }
 
 /** `view`, drawn one cell narrower: pi's full screen draws its scrollbar over the last cell of an entry's width. */
-function clearOfScrollbar(view: Component): Component {
+export function clearOfScrollbar(view: Component): Component {
   const render = view.render.bind(view);
   view.render = (width) => render(width - 1);
   return view;

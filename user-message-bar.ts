@@ -84,9 +84,11 @@ export default function (pi: ExtensionAPI) {
   };
 
   const promptWrapper = (original: Render): Render => function (this: { outputPad?: number }, width: number): readonly string[] {
-    const lines = original.call(this, width);
     const theme = ui?.theme && rowTheme(ui.theme);
-    if (!theme || lines.length === 0 || (this.outputPad ?? 0) < 1) return lines;
+    if (!theme || (this.outputPad ?? 0) < 1) return original.call(this, width);
+    // The bar adds a cell at the left; one cell narrower, the text stops short of pi's scrollbar.
+    const lines = original.call(this, width - 1);
+    if (lines.length === 0) return lines;
     const now = Date.now();
     // A message first drawn just after the user sent one is that message: it fades in and stays active.
     // Older ones, drawn from history (or rebuilt while a follow-up waits), start already settled.

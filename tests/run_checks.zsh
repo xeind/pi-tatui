@@ -40,6 +40,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_finished_tree_cache.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_finish_lines.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_scrollbar_cell.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_scrollbar_tool_rows.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_subagent_board.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_thinking_action.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_call_key_names.ts | tail -1)

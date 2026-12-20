@@ -120,11 +120,13 @@ export default function (pi: ExtensionAPI) {
   // (compact-tool-rows/pi-patches.ts) as one feature: when either cannot hold, pi draws its own box.
   type CompactionView = { expanded?: boolean; message?: { tokensBefore?: number } };
   type Render = (this: CompactionView, width: number) => string[];
-  const compactionWrapper = (compactionOriginal: Render): Render => function (width) {
+  const compactionWrapper = (compactionOriginal: Render): Render => function (fullWidth) {
     // The one line hides the summary: without pi's expanded field it could hide an open one.
     if (typeof this.expanded !== "boolean") throw new Error("pi has no CompactionSummaryMessageComponent.expanded");
     const rawTheme = ui?.theme;
-    if (!rawTheme || this.expanded) return compactionOriginal.call(this, width);
+    if (!rawTheme || this.expanded) return compactionOriginal.call(this, fullWidth);
+    // The last cell stays blank: pi's full screen draws its scrollbar there.
+    const width = fullWidth - 1;
     const theme = rowTheme(rawTheme);
     const before = this.message?.tokensBefore;
     const seen = before !== undefined ? compactions.get(before) : undefined;

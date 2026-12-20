@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { settingsPath } from "../drawing.ts";
 import { stopFrames } from "../frame-clock.ts";
 import { describeAnimation, playMs } from "./draw.ts";
-import { type Playback, animationView } from "./entry.ts";
+import { type Playback, animationView, clearOfScrollbar } from "./entry.ts";
 import { AGENT_ROLES, AGENT_STATES, type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_TOOL = "show_animation";
@@ -180,10 +180,10 @@ export function registerChatAnimationTool(pi: ExtensionAPI): void {
       if (isPartial) return { render: () => [], invalidate: () => {} };
       if (!details?.spec || details.landedAt === undefined) {
         const reason = result.content.map((part) => ("text" in part ? part.text : "")).join("").replace(/^show_animation: /, "");
-        return { render: (width: number) => [truncateToWidth(theme.fg("dim", ` animation not shown: ${reason}`), width, "…")], invalidate: () => {} };
+        return clearOfScrollbar({ render: (width: number) => [truncateToWidth(theme.fg("dim", ` animation not shown: ${reason}`), width, "…")], invalidate: () => {} });
       }
       // context.state lives as long as the row, across the views pi rebuilds: a click or /replay stays.
-      return animationView(details.spec, details.landedAt, theme, () => context.invalidate(), playing, expanded, context.state as Playback);
+      return clearOfScrollbar(animationView(details.spec, details.landedAt, theme, () => context.invalidate(), playing, expanded, context.state as Playback));
     },
   });
 

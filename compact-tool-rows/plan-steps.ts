@@ -322,7 +322,8 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
       const pad = " ".repeat(context.outputPad);
       theme = rowTheme(theme);
       const lines = [`${pad}${theme.fg("muted", `Plan · ${progressText(planProgress(listed))}`)}`, ...listed.map((step) => `${pad}  ${stepLine(step, theme)}`)];
-      return { render: (width: number) => lines.map((line) => truncateToWidth(line, width, "…")), invalidate() {} };
+      // The last cell stays blank: pi's full screen draws its scrollbar there.
+      return { render: (width: number) => lines.map((line) => truncateToWidth(line, width - 1, "…")), invalidate() {} };
     },
     renderResult: () => EMPTY,
   });

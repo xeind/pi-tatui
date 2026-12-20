@@ -25,8 +25,10 @@ export function registerUserBashRows(pi: ExtensionAPI): void {
   /** When each run was first seen running, and first seen done; a run first seen done came from history. */
   const seen = new WeakMap<object, { startedAt?: number; endedAt?: number }>();
 
-  const wrapper = (original: Render): Render => function (width) {
-    if (this.expanded === true || !ui?.theme) return original.call(this, width);
+  const wrapper = (original: Render): Render => function (fullWidth) {
+    if (this.expanded === true || !ui?.theme) return original.call(this, fullWidth);
+    // The last cell stays blank: pi's full screen draws its scrollbar there.
+    const width = fullWidth - 1;
     const { command, status, exitCode, colorKey, expanded, outputPad } = this;
     // Fields pi may rename: a wrong guess would draw the run wrong, so the guard gives it back to pi.
     if (typeof command !== "string" || typeof status !== "string" || !STATUSES.has(status) || typeof expanded !== "boolean" || (colorKey !== "dim" && colorKey !== "bashMode")) {

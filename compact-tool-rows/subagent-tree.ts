@@ -525,10 +525,10 @@ function heartbeat(state: AgentState, seen: Watched | undefined, width: number, 
   return ` ${tide.map((cell) => theme.style(cell.glyph, { fg: blend(theme.colors.dim, theme.colors.accent, cell.level, "srgb") })).join("")}`;
 }
 
-/** A pane narrower than this has no room for a heartbeat beside the summary. */
-const HEARTBEAT_MIN_WIDTH = 70;
-/** Below this many columns an agent's row drops its call count and its column padding. */
-const NARROW_WIDTH = 64;
+/** A pane narrower than 70 columns has no room for a heartbeat beside the summary. */
+const HEARTBEAT_MIN_WIDTH = 69;
+/** In a pane narrower than 64 columns an agent's row drops its call count and its column padding. */
+const NARROW_WIDTH = 63;
 
 const questionOf = (call: AgentCall, workflow: Workflow): string =>
   (workflow.attention?.find((item) => item.kind === "question" && item.call === call.callId)?.text ?? "").split("\n")[0].trim();
@@ -682,7 +682,9 @@ class TreeView implements Component {
     this.theme = theme;
   }
 
-  render(width: number): string[] {
+  render(fullWidth: number): string[] {
+    // The last cell stays blank: pi's full screen draws its scrollbar there.
+    const width = fullWidth - 1;
     const hover = hoveredLine(this);
     const key = `${width}:${version}:${records.get(this.id)?.drawn ?? 0}:${hover}`;
     if (key === this.cacheKey) return this.cache;

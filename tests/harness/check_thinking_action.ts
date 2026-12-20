@@ -186,7 +186,8 @@ console.log(`2 ok · open call: ${flat(row(120)).trim()}`);
 appendFileSync(session, result("x1"));
 await until(120, "worker panel-note · thinking · last edited drawing.ts");
 assert.ok(flat(row(63)).includes("worker thinking · edited drawing.ts"), `a narrow row drops "last" and the key: ${flat(row(63))}`);
-assert.ok(flat(row(64)).includes("worker panel-note · thinking ·"), `at 64 the row leads with the key: ${flat(row(64))}`);
+// At 64 the row keeps 63 cells, clear of pi's scrollbar: the key leads, the text after "thinking" is cut.
+assert.ok(flat(row(64)).includes("worker panel-note · thinking"), `at 64 the row leads with the key: ${flat(row(64))}`);
 assert.ok(flat(row(100)).includes("worker panel-note · thinking · last edited"), `a wide row keeps "last": ${flat(row(100))}`);
 assert.ok(boardLine(80).includes("panel-note thinking · last edited drawing.ts"), `the board at 80: ${boardLine(80)}`);
 assert.ok(boardLine(44).includes("bugs 0/1 thinking · edited drawin"), `the board at 44: ${boardLine(44)}`);
