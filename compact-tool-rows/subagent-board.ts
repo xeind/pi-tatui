@@ -10,7 +10,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { statusGlyph, truncatePlain } from "./drawing.ts";
 import { formatDuration } from "./format.ts";
-import { callCount, narrowAction } from "./subagent-format.ts";
+import { callCount, isExplicitKey, narrowAction } from "./subagent-format.ts";
 
 /** One live workflow, as the board draws it. */
 export type BoardItem = {
@@ -31,7 +31,7 @@ export type BoardItem = {
 export const BOARD_LINES = 3;
 /** From this width a line names the agent, the call count and "done". */
 const WIDE_WIDTH = 100;
-/** From this width a line names the busiest call's key and the asking question. */
+/** From this width a line names the busiest call's own key (not tasks:N, nor the workflow's name) and the asking question. */
 const MEDIUM_WIDTH = 64;
 const WIDE_NAME = 30;
 const MEDIUM_NAME = 27;
@@ -60,19 +60,21 @@ export function boardLine(given: BoardItem, place: number, width: number, theme:
   const glyph = glyphOf(item, place, theme);
   const time = theme.fg("dim", formatDuration(item.ranMs));
   const asking = item.state === "asking";
+  // A key the CLI made up ("tasks:0") or the name again says nothing: the action takes its room.
+  const key = isExplicitKey(item.key) && item.key !== item.name ? item.key : "";
   let left: string;
   let right = time;
   if (width >= WIDE_WIDTH) {
     const name = truncatePlain(item.name, WIDE_NAME, true);
     left = asking
       ? ` ${glyph} ${name}  ${theme.fg("warning", `asking: "${item.action}"`)}${theme.fg("dim", "  (↓ to answer)")}`
-      : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total} done`)}   ${item.key}${theme.fg("dim", ` · ${item.agent}`)} ${item.action}`;
+      : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total} done`)}   ${key}${theme.fg("dim", key ? ` · ${item.agent}` : item.agent)} ${item.action}`;
     if (!asking && item.tools > 0) right = `${theme.fg("dim", callCount(item.tools))}   ${time}`;
   } else if (width >= MEDIUM_WIDTH) {
     const name = truncatePlain(item.name, MEDIUM_NAME);
     left = asking
       ? ` ${glyph} ${name}  ${theme.fg("warning", `asking: "${item.action}"`)}`
-      : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total}`)}  ${item.key} ${theme.fg("dim", item.action)}`;
+      : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total}`)}  ${key ? `${key} ` : ""}${theme.fg("dim", item.action)}`;
   } else {
     // A narrow pane keeps the name up to its first colon: "bugs: panel note" is "bugs".
     const name = truncatePlain(item.name.split(":")[0].trim() || item.name, NARROW_NAME);

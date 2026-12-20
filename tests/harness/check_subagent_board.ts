@@ -6,6 +6,8 @@
 //   - Once nothing is live it is removed, the tree leaves the frame clock, the status CLI is not
 //     called again and nothing asks pi for a render.
 //   - At every width from 8 to 160 a line is no wider than the width, with no style code cut in half.
+//   - The busiest call's key shows only when the call was given it and it is not the workflow's
+//     name; a made-up key ("tasks:0") is hidden and the action takes its room.
 // Time is fake (as in check_finish_lines.ts): Date.now moves 40 ms with each frame drawn by hand.
 // The status CLI is a real child process reading a state file.
 // Usage, from this folder: node --import ./register.mjs check_subagent_board.ts
@@ -254,6 +256,44 @@ for (const items of cases) {
   }
 }
 console.log(`6 ok · ${checked} lines at widths 8-160 fit`);
+
+// 7. The busiest call's key shows only when the call was given it and the line does not already
+// name the workflow by it; a made-up key ("tasks:0") leaves its room to the action.
+const ranText = formatDuration(192_000);
+const explicitKey = item({});
+const defaultKey = item({ key: "tasks:0", agent: "delegate" });
+const keyAsName = item({ name: "short-sleep", key: "short-sleep", agent: "delegate", done: 0, total: 1, action: "running sleep 30" });
+const keyLines: Record<number, string[]> = {
+  120: [
+    edge(" ⠿ bugs: panel note, bash colour   1/2 done   panel-note · implementer editing drawing.ts", `14 calls   ${ranText}`, 120),
+    edge(" ⠿ bugs: panel note, bash colour   1/2 done   delegate editing drawing.ts", `14 calls   ${ranText}`, 120),
+    edge(" ⠿ short-sleep                     0/1 done   delegate running sleep 30", `14 calls   ${ranText}`, 120),
+  ],
+  80: [
+    edge(" ⠿ bugs: panel note, bash col…  1/2  panel-note editing drawing.ts", ranText, 80),
+    edge(" ⠿ bugs: panel note, bash col…  1/2  editing drawing.ts", ranText, 80),
+    edge(" ⠿ short-sleep  0/1  running sleep 30", ranText, 80),
+  ],
+  44: [
+    edge(" ⠿ bugs 1/2 editing drawing.ts", ranText, 44),
+    edge(" ⠿ bugs 1/2 editing drawing.ts", ranText, 44),
+    edge(" ⠿ short-sleep 0/1 running sleep 30", ranText, 44),
+  ],
+};
+for (const [width, lines] of Object.entries(keyLines)) {
+  assert.deepEqual(boardLines([explicitKey, defaultKey, keyAsName] as never, Number(width), drawn).map(steady), lines, `the keys at ${width}`);
+}
+let keyChecked = 0;
+for (let width = 8; width <= 160; width++) {
+  const [explicitLine, defaultLine, nameLine] = boardLines([explicitKey, defaultKey, keyAsName] as never, width, drawn).map(plain);
+  if (width >= 64) assert.ok(explicitLine.includes("panel-note"), `an explicit key shows at ${width}: ${explicitLine}`);
+  assert.ok(!defaultLine.includes("tasks:"), `a default key is hidden at ${width}: ${defaultLine}`);
+  assert.ok(!nameLine.includes("short-sleep") || nameLine.indexOf("short-sleep") === nameLine.lastIndexOf("short-sleep"), `a key equal to the name shows once at ${width}: ${nameLine}`);
+  // The freed room goes to the action: a default-key line never cuts its action sooner than the explicit one.
+  if (width >= 64) assert.ok(defaultLine.includes("editing drawing.ts") || !explicitLine.includes("editing drawing.ts"), `the action keeps the key's room at ${width}: ${defaultLine}`);
+  keyChecked += 3;
+}
+console.log(`7 ok · keys at 44, 80 and 120; ${keyChecked} lines at widths 8-160: explicit key shown, default key and key equal to the name hidden`);
 
 handlers.get("session_shutdown")?.();
 await settle();
