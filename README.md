@@ -112,9 +112,26 @@ It exports `chatAnimation` and `animationView` (an animation as a transcript ent
 result row), `validateSpec` and the 14 kinds, `Stage` (see-through layers), the timeline (`clip`,
 `sequence`, `parallel`, `stagger`, `springTo`), confetti (`confettiLayers`, `fxLayer`), the
 dashboard's parts (`panelFrame`, `tableSpark`, `areaChart`, `fullBar`) and the shared frame clock
-(`runFrames`, `stopFrames`). Four examples live in [`examples/draw/`](examples/draw/) in the
-source repository, not in the npm package: a command that appends a card, a tool whose result
-row animates, an entry drawn by hand on a Stage, and a session dashboard.
+(`runFrames`, `stopFrames`).
+
+`tuiWidget` keeps a widget above the editor. It draws on a `Stage` as wide as the terminal, and
+runs on the frame clock only while its `draw` returns `true`:
+
+```ts
+import { tuiWidget } from "pi-tatui/draw";
+
+const strip = tuiWidget(ctx, "my-strip", {
+  rows: 1,
+  data: "idle",
+  draw: (stage, data, now, theme) => (stage.layer().put(1, 0, data, { fg: theme.colors.accent }), false),
+});
+strip.update("building"); // redraw with new data
+strip.remove(); // take it away; no timer stays behind
+```
+
+Five examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
+npm package: a command that appends a card, a tool whose result row animates, an entry drawn by
+hand on a Stage, a session dashboard, and a context meter above the editor.
 
 ## When pi updates: patches, safe mode and /tatui-status
 

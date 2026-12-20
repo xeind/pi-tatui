@@ -46,6 +46,7 @@ for (const name of [
   "stopFrames",
   "FRAME_MS",
   "glyphsToLine",
+  "tuiWidget",
 ]) {
   if (draw[name] === undefined) failures.push(`pi-tatui/draw does not export ${name}`);
 }

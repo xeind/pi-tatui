@@ -73,6 +73,8 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_dashboard.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_compact_replay.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_draw_sdk.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_tui_widget.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_external_import.ts | tail -1)
 
 print "== tui-bridge"
 npx tsc -p tui-bridge/tsconfig.json

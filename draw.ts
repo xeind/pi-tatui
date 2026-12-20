@@ -50,6 +50,8 @@ export {
   splitGrid,
   tableSpark,
 } from "./compact-tool-rows/chat-animation/dashboard.ts";
+/** A persistent widget above the editor, drawn on a Stage, on the frame clock only while it moves. */
+export { type TuiWidget, type TuiWidgetSpec, tuiWidget } from "./compact-tool-rows/chat-animation/tui-widget.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** Styled glyphs to one row in pi's colour mode, its styles reset at the end. */
