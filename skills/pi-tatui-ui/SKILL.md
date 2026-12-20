@@ -28,6 +28,7 @@ Each rule is quoted from the check that enforces it. No rule here lacks a check.
 | Rule (as the check states it) | Check |
 | --- | --- |
 | "every line a row draws fits its width, also where the layout skips truncateToWidth, and no style code is broken into visible text" (widths 8-160, settings `default` and `sweep`) | `check_row_widths.ts`, `check_row_widths.ts sweep` |
+| /tui-meters over a 40 s loop (24,480 renders): "Exits 1 if a line is wider than its width, leaves part of a style code, or shows one as text" | `tui-bridge/tests/print_meters.ts` (run from `tui-bridge/`) |
 | "every transcript entry and message this repository draws keeps the last cell of its width blank. Pi's full screen draws the transcript scrollbar over that cell" | `check_scrollbar_cell.ts` |
 | "the transcript rows check_scrollbar_cell.ts does not reach keep the last cell of their width blank": tool rows with their own frame and pi components pi-tatui wraps | `check_scrollbar_tool_rows.ts` |
 | "On pi's full screen, with the transcript scrollbar showing, no finish line reaches the scrollbar column at any width from 8 to 160" | `check_finish_lines.ts` (step 8b) |
