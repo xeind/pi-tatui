@@ -538,8 +538,8 @@ const GLYPH_FILL_ABOVE = 0.51;
 /** Columns wideStatusGlyph() takes. */
 export const WIDE_GLYPH_COLUMNS = 3;
 
-/** `theme` with the "waves" colours drawn over it: every wave's ink comes through here. */
-const wavesTheme = (theme: Theme): Theme => overlay(theme, scopedColors.waves ?? {});
+/** `theme` with the "waves" colours drawn over it: every wave's ink, and a running row's loader, comes through here. */
+export const wavesTheme = (theme: Theme): Theme => overlay(theme, scopedColors.waves ?? {});
 
 const waveInkCache = new WeakMap<object, Map<string, Color[] | undefined>>();
 

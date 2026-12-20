@@ -225,6 +225,7 @@ defaults:
   "patches": true,
   "chatAnimations": true,
   "motion": "full",
+  "loaders": "matrix",
   "colors": {},
   "reply": {},
   "rows": { "groupCommands": false, "running": "sweep", "output": "none", "finish": "quiet", "tail": false, "strip": false, "tests": "counts" },
@@ -239,6 +240,8 @@ defaults:
 - `patches: false` switches the patches of pi's internals off, as `PI_TATUI_SAFE=1` does.
 - `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
   `"off"` (nothing moves). Under both, a finished row lands at once.
+- `loaders` is `"matrix"` (a working agent, the board and a running row draw a braille dot-matrix
+  loader picked by what the agent or the call does) or `"wave"` (the braille waves).
 - `colors` maps a theme token to another token or to `"#rrggbb"`, wherever pi-tatui draws.
   For example, `{ "error": "#C34043" }`. Under the name of one part, a map applies in that part
   alone, over the top-level one: `waves` (every braille wave; running rows draw in `accent`),

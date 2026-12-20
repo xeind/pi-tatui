@@ -46,6 +46,7 @@ syncBuiltinESMExports();
 const { FRAME_MS, drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
 const { DEFAULT_TREE_SETTINGS } = await import("../../compact-tool-rows/subagent-format.ts");
 const { applyTreeSettings, registerSubagentTree } = await import("../../compact-tool-rows/subagent-tree.ts");
+const { applyLoaderSettings } = await import("../../compact-tool-rows/matrix-loaders.ts");
 
 // The tree finds the CLI through PI_CODING_AGENT_DIR/npm/node_modules/pi-durable-subagents/package.json.
 const agentDir = mkdtempSync(join(tmpdir(), "simulate-tree-sessions-"));
@@ -193,7 +194,7 @@ const gaps = live.slice(2).map((at, index) => at - live[index + 1]);
 for (const gap of gaps) assert.equal(gap, 2000, `polls come exactly one poll gap of 2000 ms apart (got ${gap}ms)`);
 const idle = liveFrom + 5000 - live[live.length - 1];
 assert.ok(idle < 2000, `no poll is missed at the end of the 5 s (last one ${idle}ms before it)`);
-assert.match(showLive().join("\n"), /└─ [⠀-⣿]{4} delegate  List the files\./, "the live workflow draws as a tree, its working agent with a four-cell wave");
+assert.match(showLive().join("\n"), /└─ [⠀-⣿]{3}  delegate  List the files\./, "the live workflow draws as a tree, its working agent with a three-cell loader in the four-cell marker column");
 // A task longer than the row is cut with "…"; the shimmer colours it a character at a time, so the cut must leave no style code to split.
 // This theme adds no codes of its own, so any code in the line came from the cut.
 const showLong = startRun("t2-long", "wf-long", `cd /home/dev/projects/storefront-admin-ui && sleep 30 && gh pr checks 412 --watch ${"x".repeat(80)}`, true);
@@ -227,8 +228,14 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   let lines = show();
   assert.equal(lines.length, 7, "by default every finished agent keeps its own row");
   assert.match(lines[2], /^ ├─ ✓    delegate  Task 1\./, "a finished agent's mark sits in a column as wide as a wave");
+  assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{3}  delegate  Task 2\. +3 calls +${time}$`), "a working agent has a three-cell loader and no heartbeat cell");
+  assert.match(lines[6], /^ └─ [⠀-⣿]{3}  delegate  queued · after writer/, "a queued agent has a loader too");
+  // "loaders": "wave" gives the four-cell wave and the queued circle back.
+  applyLoaderSettings("wave");
+  lines = show();
   assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\. +3 calls +${time}$`), "a working agent has a wave and no heartbeat cell");
   assert.match(lines[6], /^ └─ ○    delegate  queued · after writer/);
+  applyLoaderSettings("matrix");
   // A phone: the header keeps its count and time, and each agent's time is whole at the right edge.
   const phone = view.render(45).map(strip);
   assert.match(phone[0], new RegExp(String.raw`… +1 asking · 2\/5 done · ${time}$`), "the header's call text gives way to the count and the time");
@@ -237,7 +244,7 @@ console.log(`2 ok · wf-live called ${live.length} times in 5s, gaps ${gaps.join
   // The heartbeat tide: six cells of recent beats beside a working agent's text, and none beside the others.
   applyTreeSettings({ ...DEFAULT_TREE_SETTINGS, heartbeat: "tide" });
   lines = show();
-  assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{4} delegate  Task 2\. +[⣀⣤⣶⣿]{6} +3 calls +${time}$`), "a working agent has a six-cell tide");
+  assert.match(lines[3], new RegExp(String.raw`^ ├─ [⠀-⣿]{3}  delegate  Task 2\. +[⣀⣤⣶⣿]{6} +3 calls +${time}$`), "a working agent has a six-cell tide");
   assert.doesNotMatch(lines[2], /[⣀⣤⣶⣿]{6}/, "a finished agent has none");
   for (let width = 20; width <= 160; width++) for (const line of view.render(width)) assert.ok(strip(line).length <= width, `the tide fits ${width} columns`);
   // The rest of this case covers the drawings that settings switch on: the spinner, the heartbeat cell, the shared row.

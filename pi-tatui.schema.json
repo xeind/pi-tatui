@@ -242,6 +242,14 @@
       ],
       "default": "full"
     },
+    "loaders": {
+      "description": "What marks a working agent and a running row: a braille dot-matrix loader by what it does (matrix), or a wave.",
+      "enum": [
+        "matrix",
+        "wave"
+      ],
+      "default": "matrix"
+    },
     "rows": {
       "type": "object",
       "additionalProperties": false,

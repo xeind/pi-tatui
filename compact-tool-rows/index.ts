@@ -50,6 +50,7 @@ import {
   statusGlyph,
   WIDE_GLYPH_COLUMNS,
   wideStatusGlyph,
+  wavesTheme,
   watchPointer,
   truncatePlain,
   roleSegments,
@@ -66,6 +67,7 @@ import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
 import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
+import { loadLoaderSettings, loaderStyle, loaderText, toolLoader } from "./matrix-loaders.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
 import { registerCodePanel } from "./code-panel.ts";
 import { printedFile } from "./shell-format.ts";
@@ -1022,7 +1024,10 @@ class CallView implements Component {
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
       const glyph = awaiting
         ? " ".repeat(WIDE_GLYPH_COLUMNS - 1) + theme.style("▲", { fg: blend(theme.colors.border, theme.colors.warning, 0.45 + 0.55 * ((Math.sin((now / 1_800) * 2 * Math.PI) + 1) / 2), "srgb") })
-        : wideStatusGlyph(state, theme, live?.silent, level, recede, rowWave(group.kind, view?.verb, gitSpec?.op));
+        : state === "running" && loaderStyle() === "matrix"
+          ? // A call that prints nothing moves at a quarter of the speed, as the wave does: slow motion reads as waiting.
+            loaderText(toolLoader(group.kind, view?.verb, gitSpec?.op), wavesTheme(theme), { now, key: group.ids[0], slow: live?.silent ? 4 : 1 })[0]
+          : wideStatusGlyph(state, theme, live?.silent, level, recede, rowWave(group.kind, view?.verb, gitSpec?.op));
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
@@ -1277,7 +1282,7 @@ export default function (pi: ExtensionAPI) {
     confirmChoice = undefined;
     // The colour settings are read at each session start, so `/reload` applies an edit to the file.
     if (ctx.hasUI && ctx.ui.theme) {
-      const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings(), ...loadMotionSettings()];
+      const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings(), ...loadMotionSettings(), ...loadLoaderSettings()];
       loadDurationHistory();
       if (problems.length) ctx.ui.notify(`${settingsPath()}: ${problems.join("; ")}`, "warning");
     }

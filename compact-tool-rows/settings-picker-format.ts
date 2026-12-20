@@ -2,6 +2,7 @@
 // and its default. Pure: no pi imports, so node:test can load it.
 import { MOTIONS } from "../tui-bridge/frame-clock.ts";
 import { DEFAULT_MOTION } from "./motion-format.ts";
+import { DEFAULT_LOADER_STYLE, LOADER_STYLES } from "./matrix-loader-format.ts";
 import { DEFAULT_ROW_SETTINGS, FINISH_KINDS, OUTPUT_KINDS, RUNNING_KINDS, TEST_KINDS } from "./color-settings-format.ts";
 import { DEFAULT_PHASE_SETTINGS, PHASE_STYLES } from "./phase-format.ts";
 import { DEFAULT_PLAN_SETTINGS, LIST_KINDS, PROGRESS_KINDS } from "./plan-format.ts";
@@ -25,6 +26,7 @@ const section = <T extends Record<string, SettingValue>>(name: string, defaults:
 export const PICKER_SETTINGS: readonly SettingSpec[] = [
   { key: "patches", choices: [true, false], fallback: true, afterReload: true },
   { key: "motion", choices: MOTIONS, fallback: DEFAULT_MOTION },
+  { key: "loaders", choices: LOADER_STYLES, fallback: DEFAULT_LOADER_STYLE },
   ...section("rows", DEFAULT_ROW_SETTINGS, {
     running: RUNNING_KINDS,
     finish: FINISH_KINDS,
