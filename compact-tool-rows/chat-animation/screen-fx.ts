@@ -1,26 +1,39 @@
-// Full-screen confetti: /confetti over the whole visible screen, with the chat, the tool rows and the
-// editor showing through, while the user keeps typing. pi-tui draws overlays as opaque boxes, so this
-// wraps the last step both of its screens take on every frame, applyLineResets, on their shared base
-// class: while confetti plays it stamps only the covered cells onto the visible rows. A patch of pi's
-// internals, through pi-patches.ts ("screen fx"): off with PI_TATUI_SAFE=1 or "patches": false, and a
-// throw hands that frame and every later one to pi. playScreenConfetti says false then, and /confetti
-// appends its in-chat entry instead.
+// The screen layers' patch (screen-layer.ts): cells over the whole visible screen, with the chat, the
+// tool rows and the editor showing through, while the user keeps typing. pi-tui draws overlays as
+// opaque boxes, so this wraps the last step both of its screens take on every frame, applyLineResets,
+// on their shared base class: while a layer is up it stamps only the covered cells onto the visible
+// rows. On the full screen, pi's own input listener runs before any extension's and takes every mouse
+// report, so a second wrapper, on TuiAltScreen's handleViewportInput, hands a click on a clickable
+// layer's cells to that layer first. A patch of pi's internals, through pi-patches.ts ("screen fx"):
+// off with PI_TATUI_SAFE=1 or "patches": false, and a throw hands that frame and every later one to
+// pi and stops every layer. /confetti is one layer; with the patch off it appends its in-chat entry.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
-import { FRAME_MS, landsAtOnce, runFrames, stopFrames } from "../frame-clock.ts";
-import { type Patched, patchMethod, patchStates } from "../pi-patches.ts";
+import { FRAME_MS, landsAtOnce } from "../frame-clock.ts";
+import { patchMethod } from "../pi-patches.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
+import { type LayerEntry, type ScreenBox, type ScreenLayerHandle, anchorBox, drawTime, layerRegistry, screenLayer, screenLayerAvailable, stopScreenLayers } from "./screen-layer.ts";
 import { Stage } from "./stage.ts";
 
 /** A stretch of covered cells: the column it starts at, the columns it spans, and its styled text. */
 export type Run = { x: number; width: number; text: string };
 type ApplyLineResets = (this: unknown, lines: string[]) => string[];
-/** What the wrapper reads of pi-tui's screen: its terminal's size, and on the alt screen whether it is up. */
-type Screen = { terminal: { columns: number; rows: number }; altScreenActive?: boolean };
+type ViewportInput = (this: unknown, data: string) => unknown;
+/**
+ * What the wrapper reads of pi-tui's screen: its terminal's size, on the alt screen whether it is up,
+ * and its overlays with the box each took in the frame being drawn (private to pi-tui; absent reads
+ * as none).
+ */
+type Screen = {
+  terminal: { columns: number; rows: number };
+  altScreenActive?: boolean;
+  overlayStack?: { bounds?: { row: number; col: number; width: number; height: number } }[];
+};
 
 const ORIGINAL = Symbol.for("pi-tatui.screen-fx");
+const ORIGINAL_INPUT = Symbol.for("pi-tatui.screen-fx.input");
 /** The confetti playing now, if any. */
-let playing: { seed: number; start: number; theme: Theme } | undefined;
+let confetti: ScreenLayerHandle | undefined;
 
 /** One escape sequence at the sticky index: CSI, OSC or APC (to BEL or ST), or ESC and one character. */
 const ESCAPE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|_[^\x07\x1b]*(?:\x07|\x1b\\)|[\s\S])/y;
@@ -124,59 +137,175 @@ export function stampRow(line: string, runs: readonly Run[], width: number): str
   return `${out}${RESET}`;
 }
 
-/** pi-tui's applyLineResets, wrapped: confetti over the visible rows while it plays, pi's own result otherwise. */
+/** The boxes pi's visible overlays took in this frame. */
+function overlayBoxes(screen: Screen): ScreenBox[] {
+  const stack = Array.isArray(screen.overlayStack) ? screen.overlayStack : [];
+  return stack.flatMap(({ bounds: b }) => (b ? [{ x: b.col, y: b.row, columns: b.width, rows: b.height }] : []));
+}
+
+const inside = (box: ScreenBox, x: number, y: number) => x >= box.x && x < box.x + box.columns && y >= box.y && y < box.y + box.rows;
+
+/** The layer's cells for this frame: drawn again unless it is still and nothing about it changed. */
+function drawLayer(entry: LayerEntry, box: ScreenBox, now: number, theme: Theme): Stage {
+  const at = drawTime(entry, now);
+  const still = (entry.spec.movesUntil ?? 0) <= at || at !== now;
+  const key = `${box.x},${box.y},${box.columns},${box.rows},${entry.version},${still ? "still" : at}`;
+  if (entry.drawn?.key === key) return entry.drawn.stage;
+  const stage = new Stage(box.columns, box.rows);
+  try {
+    entry.spec.draw(stage, at, theme);
+  } catch {
+    // A broken draw is that layer's own fault: it shows nothing this frame, and the others draw.
+    entry.drawn = undefined;
+    return new Stage(box.columns, box.rows);
+  }
+  entry.drawn = { key, box, stage, hidden: [] };
+  return stage;
+}
+
+/** Every layer flattened onto one screen-sized stage, bottom first; undefined when none drew a cell. */
+function composeLayers(screen: Screen, theme: Theme): Stage | undefined {
+  const { columns, rows } = screen.terminal;
+  const layers = [...layerRegistry().layers].sort((a, b) => (a.spec.z ?? 0) - (b.spec.z ?? 0) || a.seq - b.seq);
+  if (!layers.length) return undefined;
+  const overlays = overlayBoxes(screen);
+  const now = Date.now();
+  const stage = new Stage(columns, rows);
+  for (const entry of layers) {
+    const box = anchorBox(entry.spec.anchor, columns, rows);
+    if (!box) {
+      entry.drawn = undefined;
+      continue;
+    }
+    const placed = stage.place(drawLayer(entry, box, now, theme), box.x, box.y);
+    const hidden = entry.spec.overOverlays ? [] : overlays;
+    if (entry.drawn) entry.drawn.hidden = hidden;
+    // pi's overlays stay readable: the layer's cells under them go.
+    for (const overlay of hidden) {
+      for (const layer of placed) {
+        for (let y = Math.max(0, overlay.y); y < Math.min(rows, overlay.y + overlay.rows); y++) {
+          for (let x = Math.max(0, overlay.x); x < Math.min(columns, overlay.x + overlay.columns); x++) layer.cells[y * columns + x] = undefined;
+        }
+      }
+    }
+  }
+  return stage;
+}
+
+/** pi-tui's applyLineResets, wrapped: the screen layers over the visible rows while any is up, pi's own result otherwise. */
 const wrap = (original: ApplyLineResets): ApplyLineResets =>
   function (this: unknown, lines: string[]): string[] {
-    const run = playing;
     const screen = this as Screen;
-    // Leaving the alt screen, pi-tui prints the document back into the terminal: never with confetti in it.
-    if (!run || screen.altScreenActive === false) return original.call(this, lines);
-    const elapsed = Date.now() - run.start;
-    if (elapsed >= CONFETTI_MS) return original.call(this, lines);
-    const { columns, rows } = screen.terminal;
-    const stage = new Stage(columns, rows);
-    confettiLayers(stage, run.seed, elapsed, run.theme);
-    // The main screen passes its whole document and shows its last `rows` lines; the alt screen passes the screen.
-    const top = Math.max(0, lines.length - rows);
-    const mode = run.theme.getColorMode();
-    const out = lines.slice();
-    for (let y = 0; y < rows && top + y < lines.length; y++) {
-      const runs = stage.runs(y, mode);
-      if (runs.length) out[top + y] = stampRow(lines[top + y], runs, columns);
+    const theme = layerRegistry().theme;
+    // Leaving the alt screen, pi-tui prints the document back into the terminal: never with a layer in it.
+    if (!layerRegistry().layers.size || !theme || screen.altScreenActive === false) return original.call(this, lines);
+    try {
+      const stage = composeLayers(screen, theme);
+      if (!stage) return original.call(this, lines);
+      const { columns, rows } = screen.terminal;
+      // The main screen passes its whole document and shows its last `rows` lines; the alt screen passes the screen.
+      const top = Math.max(0, lines.length - rows);
+      const mode = theme.getColorMode();
+      const out = lines.slice();
+      for (let y = 0; y < rows && top + y < lines.length; y++) {
+        const runs = stage.runs(y, mode);
+        if (runs.length) out[top + y] = stampRow(lines[top + y], runs, columns);
+      }
+      return original.call(this, out);
+    } catch (error) {
+      // pi changed under the patch: every layer stops and its owner hears why, once; patchMethod hands pi its method.
+      stopScreenLayers(`pi-tatui's screen fx patch fell back (${(error as Error).message})`);
+      throw error;
     }
-    return original.call(this, out);
   };
 
-/** Put the wrapper on pi-tui's screen base class, guarded. Undefined when the patch is off or pi lacks the method. */
-export function installScreenFx(): Patched<ApplyLineResets> | undefined {
+/** The topmost clickable layer with a drawn cell at screen column `x`, row `y`. */
+function layerAt(x: number, y: number): LayerEntry | undefined {
+  const layers = [...layerRegistry().layers].sort((a, b) => (b.spec.z ?? 0) - (a.spec.z ?? 0) || b.seq - a.seq);
+  return layers.find(({ spec, drawn }) => spec.onClick && drawn && inside(drawn.box, x, y) && !drawn.hidden.some((o) => inside(o, x, y)) && drawn.stage.covers(x - drawn.box.x, y - drawn.box.y));
+}
+
+/** A layer that took a press also takes its release, so pi never sees half a click. */
+let pressed = false;
+const SGR_MOUSE = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/;
+
+/** pi-tui's full-screen input listener, wrapped: a click on a clickable layer's cells goes to that layer only. */
+const wrapInput = (original: ViewportInput): ViewportInput =>
+  function (this: unknown, data: string): unknown {
+    const mouse = SGR_MOUSE.exec(data);
+    if (!mouse) return original.call(this, data);
+    const code = Number(mouse[1]);
+    // Bits 2-4 are shift, alt and ctrl; 32 is a move, 64 and up the wheel and extra buttons.
+    const button = code & 3;
+    if (mouse[4] === "m") {
+      if (!pressed) return original.call(this, data);
+      pressed = false;
+      return { consume: true };
+    }
+    if (code & (32 | 64 | 128) || button === 3) return original.call(this, data);
+    const x = Number(mouse[2]) - 1;
+    const y = Number(mouse[3]) - 1;
+    const hit = layerAt(x, y);
+    if (!hit?.drawn) return original.call(this, data);
+    pressed = true;
+    try {
+      hit.spec.onClick?.({ x: x - hit.drawn.box.x, y: y - hit.drawn.box.y, button });
+    } catch {
+      // A broken click handler is that layer's own fault; the click still goes nowhere else.
+    }
+    return { consume: true };
+  };
+
+/**
+ * Put the wrappers on pi-tui's screens, guarded: the drawing one on their base class, the click one on
+ * TuiAltScreen when pi has its handleViewportInput. Undefined when the patch is off or pi lacks applyLineResets.
+ */
+export function installScreenFx(): { restore(): void } | undefined {
   const base: object | undefined = TuiAltScreen ? Object.getPrototypeOf(TuiAltScreen.prototype) : undefined;
-  return patchMethod<ApplyLineResets>("screen fx", base, "applyLineResets", ORIGINAL, wrap);
+  const drawing = patchMethod<ApplyLineResets>("screen fx", base, "applyLineResets", ORIGINAL, wrap);
+  if (!drawing) return undefined;
+  // Without pi's viewport listener the layers still draw; they only take no clicks.
+  const proto: object | undefined = TuiAltScreen?.prototype;
+  const input = proto && typeof Reflect.get(proto, "handleViewportInput") === "function" ? patchMethod<ViewportInput>("screen fx", proto, "handleViewportInput", ORIGINAL_INPUT, wrapInput) : undefined;
+  layerRegistry().clicks = input !== undefined;
+  return {
+    restore() {
+      pressed = false;
+      layerRegistry().clicks = false;
+      input?.restore();
+      drawing.restore();
+    },
+  };
 }
 
 /**
- * Play confetti over the whole screen for CONFETTI_MS, asking `requestRender` for each frame on the
- * shared frame clock and once more after the last, so nothing is left. False, with nothing started,
- * when the "screen fx" patch is not in place: the caller draws the in-chat entry then.
+ * Play confetti over the whole screen for CONFETTI_MS, as one screen layer: frames on the shared frame
+ * clock while it plays and one more after the last, so nothing is left. False, with nothing started,
+ * when no layer can draw: the caller draws the in-chat entry then.
  */
-export function playScreenConfetti(seed: number, theme: Theme, requestRender: () => void): boolean {
+export function playScreenConfetti(seed: number): boolean {
   // Reduced or no motion: the in-chat entry draws its still caption instead.
-  if (landsAtOnce() || patchStates().get("screen fx")?.state !== "held") return false;
-  // A second /confetti before the first ends: the new burst replaces the old one on the frame clock.
-  if (playing) stopFrames(playing);
-  const run = { seed, start: Date.now(), theme };
-  playing = run;
-  runFrames(run, (now) => {
-    requestRender();
-    if (playing === run && now - run.start <= CONFETTI_MS + FRAME_MS) return true;
-    if (playing === run) playing = undefined;
-    return false;
+  if (landsAtOnce() || !screenLayerAvailable()) return false;
+  // A second /confetti before the first ends: the new burst replaces the old one.
+  confetti?.remove();
+  const start = Date.now();
+  const layer = screenLayer({
+    anchor: { at: "screen" },
+    z: 1000,
+    overOverlays: true,
+    movesUntil: start + CONFETTI_MS + FRAME_MS + 1,
+    draw(stage, now, theme) {
+      if (now - start < CONFETTI_MS) confettiLayers(stage, seed, now - start, theme);
+      // Played out: it leaves the registry after this render, which draws it empty.
+      else queueMicrotask(() => confetti === layer && stopScreenConfetti());
+    },
   });
-  requestRender();
-  return true;
+  confetti = layer;
+  return layer.active;
 }
 
-/** Stop any confetti now, without a last frame: the session is ending. */
+/** Take the confetti off now, without a last frame: the session is ending. */
 export function stopScreenConfetti(): void {
-  if (playing) stopFrames(playing);
-  playing = undefined;
+  confetti?.remove();
+  confetti = undefined;
 }

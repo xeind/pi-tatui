@@ -52,6 +52,17 @@ export {
 } from "./compact-tool-rows/chat-animation/dashboard.ts";
 /** A persistent widget above the editor, drawn on a Stage, on the frame clock only while it moves. */
 export { type TuiWidget, type TuiWidgetSpec, tuiWidget } from "./compact-tool-rows/chat-animation/tui-widget.ts";
+/** Cells over pi's whole screen (a corner, a row, the scrollbar column), see-through, clickable, on the frame clock only while they move. */
+export {
+  type LayerClick,
+  type ScreenAnchor,
+  type ScreenBox,
+  type ScreenLayerHandle,
+  type ScreenLayerSpec,
+  anchorBox,
+  screenLayer,
+  screenLayerAvailable,
+} from "./compact-tool-rows/chat-animation/screen-layer.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** The user's motion setting, "full", "reduced" or "off": draw a still frame under reduced or off. */
