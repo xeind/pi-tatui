@@ -45,6 +45,7 @@ for (const name of [
   "runFrames",
   "stopFrames",
   "FRAME_MS",
+  "currentMotion",
   "glyphsToLine",
   "tuiWidget",
 ]) {

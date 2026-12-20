@@ -112,8 +112,9 @@ chatAnimation(pi, { kind: "kpi", columns: [{ label: "Users", value: 1204 }, { la
 It exports `chatAnimation` and `animationView` (an animation as a transcript entry or as a tool's
 result row), `validateSpec` and the 14 kinds, `Stage` (see-through layers), the timeline (`clip`,
 `sequence`, `parallel`, `stagger`, `springTo`), confetti (`confettiLayers`, `fxLayer`), the
-dashboard's parts (`panelFrame`, `tableSpark`, `areaChart`, `fullBar`) and the shared frame clock
-(`runFrames`, `stopFrames`).
+dashboard's parts (`panelFrame`, `tableSpark`, `areaChart`, `fullBar`), the shared frame clock
+(`runFrames`, `stopFrames`) and `currentMotion()`, the user's `motion` setting. Under `"reduced"`
+or `"off"`, draw a still frame.
 
 `tuiWidget` keeps a widget above the editor. It draws on a `Stage` as wide as the terminal, and
 runs on the frame clock only while its `draw` returns `true`:
@@ -187,6 +188,10 @@ transcript. Enter saves every change to `pi-tatui.json`, and Escape keeps the ol
 `patches` and `rare.retry` take effect after `/reload`. The colours and `reply.bold` take any
 colour, so they stay in the file.
 
+The first line of `/tatui` picks a preset. `Default` puts every setting back to its default.
+`Quiet` sets `motion` to `"reduced"` and hides the gauges. `Dense` puts more on each row. A
+preset leaves `patches` alone.
+
 pi-tatui reads `~/.pi/agent/pi-tatui.json` when a session starts, so `/reload` applies an
 edit. Every key is optional. A wrong value keeps its default, and pi shows a warning naming it.
 `pi-tatui-durations.json` in the same folder holds how long each command took before; pi-tatui
@@ -196,6 +201,7 @@ writes it, and you can leave it alone. These are the defaults:
 {
   "patches": true,
   "chatAnimations": true,
+  "motion": "full",
   "colors": {},
   "reply": {},
   "rows": { "groupCommands": false, "running": "sweep", "output": "none", "finish": "quiet", "tail": false, "strip": false, "tests": "counts" },
@@ -208,6 +214,8 @@ writes it, and you can leave it alone. These are the defaults:
 ```
 
 - `patches: false` switches the patches of pi's internals off, as `PI_TATUI_SAFE=1` does.
+- `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
+  `"off"` (nothing moves). Under both, a finished row lands at once.
 - `colors` maps a theme token to another token or to `"#rrggbb"`, in these rows only. For
   example, `{ "error": "#C34043" }`.
 - `reply.bold` colours bold text in replies: a theme token such as `"mdLink"`, or a terminal
