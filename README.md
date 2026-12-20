@@ -167,6 +167,28 @@ strip.update("building"); // redraw with new data
 strip.remove(); // take it away; no timer stays behind
 ```
 
+`screenLayer` draws over pi's whole screen: a corner, a row, the scrollbar column or all of it,
+above the transcript, the editor and the footer. Cells you leave empty show pi's screen, and
+pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on top. A still
+layer draws again only after `update()`; one with `movesUntil` runs on the frame clock until
+then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
+`onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
+click and key goes to pi. The layers need pi-tatui's screen fx patch, so check
+`screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
+mid-session, every layer stops and its `onStop` is called once:
+
+```ts
+import { screenLayer, screenLayerAvailable } from "pi-tatui/draw";
+
+if (screenLayerAvailable({ clicks: true })) {
+  const badge = screenLayer({
+    anchor: { at: "top-right", columns: 10, rows: 1, inset: { y: 1 } },
+    draw: (stage, now, theme) => stage.layer().put(0, 0, " saved  ✕ ", { fg: theme.colors.text, bg: theme.colors.selectedBg }),
+    onClick: ({ x }) => x === 8 && badge.remove(),
+  });
+} else ctx.ui.notify("saved", "info");
+```
+
 `registerToolRow` draws the compact row of your own tool. It applies to the tools pi-tatui
 draws as compact rows: bash, read, edit, write, grep, find, ls, the `lsp_` tools and
 `web_explore`. The drawer gets the call (`toolName`, `args`, `status`, `durationMs`, `result`),
@@ -183,9 +205,10 @@ const remove = registerToolRow("web_explore", (call, width, theme) =>
 remove(); // pi-tatui draws its own row again
 ```
 
-Five examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
+Six examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
 npm package: a command that appends a card, a tool whose result row animates, an entry drawn by
-hand on a Stage, a session dashboard, and a context meter above the editor.
+hand on a Stage, a session dashboard, a context meter above the editor, and a note that slides
+into the screen's corner and closes on a click.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
@@ -197,7 +220,8 @@ edit pi's files. The nine are:
 - the compaction line and the hidden-thinking rows;
 - the fullscreen hover (the highlight under the mouse);
 - code panels, and code copy (a copied panel row holds only the code);
-- the screen fx (the `/confetti` overlay over the whole screen).
+- the screen fx (screen layers: `/confetti` and `screenLayer` drawing over the whole screen, and
+  clicks on them).
 
 A pi update can change those methods. At start-up each wrapper checks that the method and the
 parts it reads are still there; if not, it stays off. If a wrapper fails later, pi's own drawing

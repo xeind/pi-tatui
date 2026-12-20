@@ -23,5 +23,6 @@
     "examples/draw/orbit-entry.ts",
     "examples/draw/session-dashboard.ts",
     "examples/draw/context-meter.ts",
+    "examples/draw/corner-note.ts",
     "subagent-status.ts", "user-message-bar.ts", "tui-comparisons/index.ts", "node-builtins.d.ts", "tui-bridge/node-builtins.d.ts"]
 }
