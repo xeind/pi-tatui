@@ -107,9 +107,9 @@ What these mean when you write code:
 | Prompt bar, turn summary, user `!` runs | `user-message-bar.ts`, `turn-summary-format.ts`, `user-bash-rows.ts` | `check_turn_summary.ts`, `check_user_bash_rows.ts`, `check_scrollbar_tool_rows.ts`, `check_render_wrapping.ts` |
 | Code panel and quote edge | `code-panel.ts`, `code-panel-format.ts` (patch of pi's `Markdown.renderToken`) | `simulate_code_panel.ts`, `check_code_panel_system.ts`, `check_quote_edge.ts`, `check_scrollbar_tool_rows.ts` |
 | Hidden thinking, bold text in replies | `thinking-line.ts`, `emphasis-format.ts` | `check_scrollbar_tool_rows.ts`, `simulate_palette_theme.ts` |
-| Chat animations (entries, `show_animation` row, fold, replay) | `chat-animation/entry.ts`, `tool.ts`, `spec.ts`, `cards.ts`, `dashboard.ts`, `stage.ts`, `timeline.ts` | `check_chat_animations.ts`, `check_chat_animation_tool.ts`, `check_compact_replay.ts`, `check_dashboard.ts`, `check_stage_compositor.ts`, `check_scrollbar_cell.ts` |
+| Chat animations (entries, `show_animation` row, fold, replay) | `chat-animation/entry.ts`, `tool.ts`, `spec.ts`, `cards.ts`, `dashboard.ts`, `stage.ts`, `timeline.ts` | `check_chat_animations.ts`, `check_chat_animation_tool.ts`, `check_compact_replay.ts`, `check_dashboard.ts`, `check_dashboard_select.ts`, `check_stage_compositor.ts`, `check_scrollbar_cell.ts` |
 | Confetti | `chat-animation/particles.ts`, `screen-fx.ts`, `entry.ts` | `check_confetti.ts`, `check_screen_fx.ts` |
-| `/tatui-session` dashboard | `chat-animation/session.ts` | `check_session_dashboard.ts` |
+| `/tatui-session` dashboard, row selection by click and ↑ ↓ | `chat-animation/session.ts`, `dashboard.ts` (`tableRowAt`, `selectTableRow`), `entry.ts` | `check_session_dashboard.ts`, `check_dashboard_select.ts` |
 | Widgets (`tuiWidget`, `pi-tatui/draw`) | `chat-animation/tui-widget.ts`, `tui-bridge/widget.ts`, `draw.ts` | `check_tui_widget.ts`, `check_draw_sdk.ts`, `check_external_import.ts`, `check_debug_marks.ts`, `tui-bridge/tests/widget.test.ts` |
 | `/tatui` settings picker | `settings-picker.ts`, `settings-picker-format.ts` | `check_settings_picker.ts` |
 | Patches of pi internals, `/tatui-status` | `pi-patches.ts` | `check_patch_guards.ts`, `check_status_registry.ts` |
@@ -155,6 +155,12 @@ for any view in the transcript:
   check every constant compared against it and every check that names a column.
 - **A check that renders `render(width)` alone cannot see the scrollbar.** Only the viewport mount
   (steps 3-4 above) shows that cell. A view outside both scrollbar checks is unchecked.
+- **The "auto" scrollbar needs content first.** `setScrollbarActive(true)` before the transcript is
+  taller than the viewport shows no scrollbar, and every row then fails the scrollbar check. Add the
+  views, `draw()`, then activate it.
+- **Clicks and keys in a check.** Feed SGR pairs to the screen (`\x1b[<0;X;YM` then `...m`, 1-based)
+  through `handleTerminalInput` so pi's own routing runs; `check_dashboard_select.ts` does this. A
+  view that returns `{ focus: true }` gets every key until it calls `setFocus` back: hand the key on.
 - **Raw tabs.** pi-tui measures a tab as 3 cells; a terminal moves to the next tab stop. Expand
   tabs before drawing (`check_row_widths.ts` counts them).
 - **Workers run no git.** Subagents on the Claude Code bridge hang on `git add`, which waits on a
