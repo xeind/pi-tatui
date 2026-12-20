@@ -5,6 +5,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
+import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
 import { waveLevel } from "./wave-colour.ts";
@@ -65,6 +66,7 @@ export function applyPhaseSettings(settings: PhaseSettings): void {
 }
 
 export function registerPhaseLine(pi: ExtensionAPI): void {
+  if (!pluginEnabled("phaseLine")) return;
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   let requestRender: (() => void) | undefined;

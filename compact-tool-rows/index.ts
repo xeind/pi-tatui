@@ -65,6 +65,7 @@ import { registerSettingsPicker } from "./settings-picker.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
 import { settingsText, themeStatusLine } from "./themes.ts";
+import { listPlugins, pluginEnabled } from "./plugins.ts";
 import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
 import { registerThinkingLine } from "./thinking-line.ts";
@@ -601,6 +602,12 @@ function terminalStatusLines(theme: Theme | undefined): string[] {
     `  motion        ${currentMotion()}`,
     `  preset        ${preset}`,
   ];
+}
+
+/** One line for /tatui-status: the plugins turned off. */
+function pluginStatusLine(): string {
+  const off = listPlugins().filter((plugin) => !pluginEnabled(plugin.name));
+  return `plugins: ${off.length ? `off: ${off.map((plugin) => plugin.name).join(", ")}` : "all on"}`;
 }
 
 /** One line for /tatui-status: what pi-tatui.json holds that its schema does not allow, or that it is fine. */
@@ -1396,7 +1403,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine()].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
@@ -1418,9 +1425,10 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  const compactRows = pluginEnabled("compactRows");
   pi.registerToolRenderer((toolName, next) => {
     const inner = next();
-    if (!COMPACT_TOOLS.has(toolName)) return inner;
+    if (!compactRows || !COMPACT_TOOLS.has(toolName)) return inner;
     return {
       renderShell: "self",
       renderCall(args, theme, context) {

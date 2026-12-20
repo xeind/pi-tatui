@@ -10,6 +10,8 @@
 // and a wrapper that throws hands that call and every later one to pi's own method. Either way the
 // user gets one notice. A throw inside pi's render would otherwise end pi.
 import { VERSION } from "@earendil-works/pi-coding-agent";
+import { pluginOfPatch } from "./plugin-format.ts";
+import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 
 /** The features that patch pi, one name each, in the order /tatui-status lists them. */
@@ -79,7 +81,8 @@ export function patchesAllowed(): boolean {
  * on and pi has them all. Records the patch as held, off, or fallen back with one notice.
  */
 export function mayPatch(feature: PatchFeature, target: object | undefined, method: string, needs: readonly string[] = []): boolean {
-  const off = layerOff();
+  const plugin = pluginOfPatch(feature);
+  const off = layerOff() ?? (plugin && !pluginEnabled(plugin.name) ? `"plugins.${plugin.name}": false` : undefined);
   if (off) {
     states.set(feature, { state: "off", reason: off });
     return false;

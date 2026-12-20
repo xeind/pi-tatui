@@ -9,6 +9,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { phaseLineShown, setPlanStepText } from "./phase-line.ts";
+import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import { SETTLE_MS, blend, emphasisColor, landingText, rowTheme, runningTimer, settledGlyph, statusGlyph, sweepText } from "./drawing.ts";
 import { SETTLE_STEPS, formatDuration, settleLevel } from "./format.ts";
@@ -112,6 +113,7 @@ function atRightEdge(left: string, right: string, width: number): string {
 }
 
 export function registerPlanSteps(pi: ExtensionAPI): void {
+  if (!pluginEnabled("planSteps")) return;
   let steps: PlanStep[] = [];
   /** When each step was seen to change; kept in step with `steps`. */
   let marks: StepMark[] = [];

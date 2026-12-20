@@ -4,6 +4,7 @@
 import { Compile } from "typebox/compile";
 import { COLOR_SCOPES, type ColorScope } from "./color-settings-format.ts";
 import { PICKER_SETTINGS, settingName, type SettingSpec } from "./settings-picker-format.ts";
+import { PLUGINS } from "./plugin-format.ts";
 
 /** The names of pi's theme colours, as pi 1.10 lists them in THEME_TOKENS. check_settings_schema compares the two. */
 export const THEME_COLOR_NAMES = [
@@ -78,6 +79,12 @@ function buildSchema(): Schema {
     theme: {
       description: "The theme drawn under these settings: a built-in one, or <name>.json in the agent folder's tatui/themes. A setting written here wins over the theme's.",
       type: "string",
+    },
+    plugins: {
+      description: "Each part of pi-tatui by name; false turns it off from the next /reload. Other extensions may add their own names.",
+      type: "object",
+      properties: Object.fromEntries(PLUGINS.map((plugin) => [plugin.name, { description: plugin.description, type: "boolean", default: true }])),
+      additionalProperties: { type: "boolean" },
     },
     chatAnimations: { description: "false removes the show_animation tool.", type: "boolean", default: true },
     colors: {

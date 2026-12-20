@@ -11,6 +11,7 @@ import { homedir } from "node:os";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
+import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import {
   blend,
@@ -344,8 +345,11 @@ function boardItems(): BoardItem[] {
 }
 
 /** Show the board while some workflow is live and remove it once none is; redraw it while shown. */
+/** The board plugin is on: read when pi-tatui loads. */
+let boardOn = true;
+
 function syncBoard(): void {
-  const live = active && ui !== undefined && boardItems().length > 0;
+  const live = boardOn && active && ui !== undefined && boardItems().length > 0;
   if (live && !boardShown) {
     ui?.setWidget(BOARD_WIDGET, (tui, theme) => {
       boardRender = () => tui.requestRender();
@@ -828,7 +832,9 @@ function startedWorkflow(args: Record<string, unknown>, details: unknown): strin
 }
 
 export function registerSubagentTree(pi: ExtensionAPI): void {
-  appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
+  if (pluginEnabled("finishLine")) appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
+  boardOn = pluginEnabled("board");
+  const treeOn = pluginEnabled("subagentTree");
   // A finish line holds still: it never asks for a frame.
   pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => ({
     render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme, "finishLine"))] : []),
@@ -884,7 +890,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
 
   pi.registerToolRenderer((toolName, next) => {
     const inner = next();
-    if (toolName !== TOOL || !inner) return inner;
+    if (toolName !== TOOL || !inner || !treeOn) return inner;
     return {
       renderShell: "self",
       renderCall(args, theme, context) {

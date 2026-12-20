@@ -10,6 +10,7 @@ import { selectTableRow, tableRowAt } from "./dashboard.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
+import { pluginEnabled } from "../plugins.ts";
 import { type DashboardSpec, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_ENTRY = "pi-tatui.chat-animation";
@@ -254,7 +255,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
   );
   // Over the whole screen when the "screen fx" patch holds, leaving nothing in the transcript; else a chat entry.
   const screenFx = installScreenFx();
-  pi.registerCommand("confetti", {
+  if (pluginEnabled("confetti")) pi.registerCommand("confetti", {
     description: "Throw confetti over the screen",
     handler: async (_args, ctx) => {
       const seed = Date.now() >>> 0;

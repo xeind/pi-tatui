@@ -5,6 +5,7 @@ import { calculateContextTokens } from "@earendil-works/pi-coding-agent";
 import { formatDuration } from "../format.ts";
 import { cut } from "./cards.ts";
 import { chatAnimation } from "./entry.ts";
+import { pluginEnabled } from "../plugins.ts";
 import type { ColorToken, DashboardSpec } from "./spec.ts";
 
 /** What /tatui-session reads, all of it from the command's context. */
@@ -155,6 +156,7 @@ function age(startedAt: string | undefined, now: number): string {
 
 /** Add /tatui-session. */
 export function registerSessionDashboard(pi: ExtensionAPI): void {
+  if (!pluginEnabled("sessionDashboard")) return;
   pi.registerCommand("tatui-session", {
     description: "Show a dashboard of this session: context, cost, tool calls and their time",
     handler: async (_args, ctx) => {

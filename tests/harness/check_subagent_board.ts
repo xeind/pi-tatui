@@ -63,6 +63,9 @@ console.log(JSON.stringify(workflow));
 `,
 );
 process.env.PI_CODING_AGENT_DIR = agentDir;
+// With "plugin-off", the board plugin is off: a live workflow shows no board.
+const PLUGIN_OFF = process.argv[2] === "plugin-off";
+if (PLUGIN_OFF) writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ plugins: { board: false } }));
 process.env.DSA_HOME = join(agentDir, "dsa");
 
 const { FRAME_MS, drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
@@ -170,6 +173,14 @@ assert.equal(board, undefined, "no board before any workflow");
 drawRun("t-bugs", "wf-bugs", { tasks: [{ key: "panel-note", agent: "implementer", task: "Fix the panel note." }, { key: "bash-colour", agent: "implementer", task: "Fix the bash colour." }] });
 drawRun("t-release", "wf-release", { name: "release-check", task: "Check the release." });
 await advance(2_000);
+if (PLUGIN_OFF) {
+  const polls = pollCount();
+  assert.ok(polls > 0, "the live workflows are polled");
+  assert.deepEqual(widgetCalls, [], "with the board plugin off, no board is set");
+  rmSync(agentDir, { recursive: true });
+  console.log(`ok · board off: ${polls} polls of live workflows, no board`);
+  process.exit(0);
+}
 assert.ok(board, "the board appears once a workflow is live");
 assert.deepEqual(widgetCalls, ["set"], "the board is set once");
 
