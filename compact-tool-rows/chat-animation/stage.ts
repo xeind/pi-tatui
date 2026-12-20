@@ -65,6 +65,32 @@ export class Stage {
     return layer;
   }
 
+  /**
+   * Adds `source`'s layers on top of this stage's, each cell moved right by `x` and down by `y`.
+   * Cells that land outside this stage are dropped. Returns the layers it added.
+   */
+  place(source: Stage, x: number, y: number): Layer[] {
+    return source.layers.map((from) => {
+      const to = this.layer();
+      for (let sy = 0; sy < from.rows; sy++) {
+        const ty = y + sy;
+        if (ty < 0 || ty >= this.rows) continue;
+        for (let sx = 0; sx < from.columns; sx++) {
+          const tx = x + sx;
+          const cell = from.cells[sy * from.columns + sx];
+          if (cell && tx >= 0 && tx < this.columns) to.cells[ty * this.columns + tx] = cell;
+        }
+      }
+      return to;
+    });
+  }
+
+  /** Whether some layer has a cell at column `x` of row `y`. */
+  covers(x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= this.columns || y >= this.rows) return false;
+    return this.layers.some((layer) => layer.cells[y * this.columns + x] !== undefined);
+  }
+
   /** Every row, the layers flattened: no wider than the stage, nothing after its last glyph. */
   lines(mode: TerminalColorMode): string[] {
     return Array.from({ length: this.rows }, (_, y) => glyphsToLine(this.row(y).map(({ glyph }) => glyph ?? { char: " " }), mode));

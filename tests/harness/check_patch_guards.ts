@@ -44,6 +44,7 @@ const SLOTS: Slot[] = [
   slot("compaction click", CompactionSummaryMessageComponent.prototype, "handleMouse"),
   slot("user bash rows", BashExecutionComponent.prototype, "render"),
   slot("screen fx", Object.getPrototypeOf(TuiAltScreen.prototype), "applyLineResets"),
+  slot("screen fx", TuiAltScreen.prototype, "handleViewportInput"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {

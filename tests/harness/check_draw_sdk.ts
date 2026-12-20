@@ -4,7 +4,10 @@
 //     and through confettiPixels and confettiDots on pixelLayer and fxLayer alike, and is gone before
 //     CONFETTI_MS;
 //   - each of the 4 examples in examples/draw/ loads with a fake pi and draws inside its width,
-//     8 to 160 columns, while it plays and at rest, and holds still at rest.
+//     8 to 160 columns, while it plays and at rest, and holds still at rest;
+//   - the corner-note example falls back to a notice without the screen fx patch; with it, its layer
+//     fits every screen from 8 to 160 columns, stops asking for frames once it has slid in, shows its
+//     ✕, and a click on the ✕ takes it away.
 // Usage, from this folder: node --import ./register.mjs check_draw_sdk.ts
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
@@ -52,6 +55,9 @@ for (const name of [
   "glyphsToLine",
   "tuiWidget",
   "registerToolRow",
+  "screenLayer",
+  "screenLayerAvailable",
+  "anchorBox",
 ]) {
   if (draw[name] === undefined) failures.push(`pi-tatui/draw does not export ${name}`);
 }
@@ -189,6 +195,43 @@ const load = async (file: string) => ((await import(`../../examples/draw/${file}
   }
 }
 
+// 6. A note over the screen's corner, on a screen layer.
+{
+  const { TuiAltScreen } = await import("@earendil-works/pi-tui");
+  const { installScreenFx } = await import("../../compact-tool-rows/chat-animation/screen-fx.ts");
+  const { attachScreenLayers, layerRegistry } = await import("../../compact-tool-rows/chat-animation/screen-layer.ts");
+  const { drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
+  const frames = (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames;
+  const notes: string[] = [];
+  const noteCtx = { hasUI: true, ui: { theme, notify: (text: string) => notes.push(text), setWidget: () => {} } };
+  const pi = fakePi();
+  (await load("corner-note.ts"))(pi);
+  await pi.commands.get("corner-note")?.handler("Build passed", noteCtx);
+  if (notes[0] !== "Build passed" || layerRegistry().layers.size) failures.push(`corner-note without the patch: notices ${JSON.stringify(notes)}, ${layerRegistry().layers.size} layers`);
+  const fx = installScreenFx();
+  attachScreenLayers({ requestRender: () => {}, theme });
+  const base = Object.getPrototypeOf(TuiAltScreen.prototype) as { applyLineResets(this: object, lines: string[]): string[] };
+  const screen = (columns: number, rows: number) => base.applyLineResets.call(Object.assign(Object.create(base), { terminal: { columns, rows } }), Array.from({ length: rows }, () => ""));
+  const landed = clock;
+  await pi.commands.get("corner-note")?.handler("Build passed 日本語", noteCtx);
+  for (const at of [0, 120, 240]) {
+    clock = landed + at;
+    for (let width = 8; width <= 160; width++) {
+      for (const line of screen(width, 6)) if (visibleWidth(line) > width) failures.push(`corner-note at ${at} ms, width ${width}: ${visibleWidth(line)} columns`);
+    }
+  }
+  clock = landed + 280;
+  drawFrames(frames, clock);
+  if (frames.size) failures.push(`corner-note still asks for frames after it slid in: ${frames.size} owners`);
+  const shown = screen(80, 6).map((line) => line.replace(/\x1b\[[0-9;:]*m/g, ""));
+  if (!shown[2]?.includes("Build passed 日本語 ✕")) failures.push(`corner-note at rest: ${JSON.stringify(shown.slice(0, 4))}`);
+  const [entry] = layerRegistry().layers;
+  entry?.spec.onClick?.({ x: (entry.drawn?.box.columns ?? 0) - 2, y: 1, button: 0 });
+  if (layerRegistry().layers.size) failures.push("corner-note: a click on its ✕ left it on screen");
+  attachScreenLayers(undefined);
+  fx?.restore();
+}
+
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
-console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its confetti fits 8-160 and is gone in time; its 4 examples draw inside widths 8-160 and hold still at rest`);
+console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · pi-tatui/draw resolves and exports the kit; its confetti fits 8-160 and is gone in time; its 4 examples draw inside widths 8-160 and hold still at rest; the corner note fits 8-160, holds still and closes on ✕`);
 process.exit(failures.length ? 1 : 0);

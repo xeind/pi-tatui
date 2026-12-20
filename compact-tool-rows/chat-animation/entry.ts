@@ -11,6 +11,7 @@ import { loaderPack, loaderStyle } from "../matrix-loaders.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
+import { attachScreenLayers, stopScreenLayers } from "./screen-layer.ts";
 import { pluginEnabled } from "../plugins.ts";
 import { type DashboardSpec, validateSpec } from "./spec.ts";
 
@@ -285,7 +286,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     description: "Throw confetti over the screen",
     handler: async (_args, ctx) => {
       const seed = Date.now() >>> 0;
-      if (requestRender && ctx.hasUI && playScreenConfetti(seed, ctx.ui.theme, requestRender)) return;
+      if (requestRender && ctx.hasUI && playScreenConfetti(seed)) return;
       pi.appendEntry(CONFETTI_ENTRY, { seed });
     },
   });
@@ -302,6 +303,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     ctx.ui?.setWidget(CLOCK_WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
       focusHost = tui;
+      attachScreenLayers({ requestRender: () => tui.requestRender(), theme: ctx.ui.theme });
       return { render: () => [], invalidate: () => {} };
     });
   });
@@ -313,6 +315,8 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     newest = undefined;
     playbacks.clear();
     stopScreenConfetti();
+    stopScreenLayers("pi-tatui's session ended");
+    attachScreenLayers(undefined);
     screenFx?.restore();
   });
 }
