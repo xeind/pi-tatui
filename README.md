@@ -93,6 +93,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/plan` | Switch the plan between one line and the full list of steps |
 | `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
+| `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions |
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter |
 | `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
 | `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |

@@ -70,6 +70,7 @@ import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
 import { registerChatAnimations } from "./chat-animation/entry.ts";
 import { registerChatAnimationTool } from "./chat-animation/tool.ts";
+import { registerSessionDashboard } from "./chat-animation/session.ts";
 import {
   COMPACT_TOOLS,
   callColumns,
@@ -1202,6 +1203,7 @@ export default function (pi: ExtensionAPI) {
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
   registerChatAnimationTool(pi);
+  registerSessionDashboard(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
   pi.on("session_tree", (_event, ctx) => rebuild(ctx));
   let stopWatchingPointer: (() => void) | undefined;
