@@ -15,8 +15,11 @@ cd tests/harness && node --import ./register.mjs <check>.ts
 
 `register.mjs` points pi at a fixture agent folder and resolves pi's packages from the newest
 release under `~/.pi/agent/install/releases` (`check_pi_release.ts`). A check prints one `ok · …`
-line and exits 0, or prints what failed and exits 1. `npm test` runs `tests/run_checks.zsh`: every
-unit test, the typecheck and every check, stopping at the first failure.
+line and exits 0, or fails with exit 1: some print `FAIL …` lines, others throw an
+`AssertionError` with the expected and actual row. Read the exit code, not the last line: piped to
+`tail` the exit is `tail`'s. `npm test` runs `tests/run_checks.zsh`: every unit test, the
+typecheck and every check, stopping at the first failure. It needs a git checkout:
+`check_phase_text.ts` runs `git ls-tree`.
 
 ## House rules
 
@@ -52,9 +55,10 @@ What these mean when you write code:
 
 ## The fix loop
 
-1. **Reproduce at the reported width.** Find the view in the map below and run its check. Most
-   checks print the failing row with its width (`at 44: no scrollbar at column 43: "…"`). Where a
-   check has a print mode, read the rows themselves:
+1. **Reproduce at the reported width.** Find the view in the map below and run its check. A width
+   check loops 8 to 160 and stops or reports at the first width that fails, which is often
+   narrower than the reported one (a finish line at full width fails at 8 as well as at 44). Where
+   a check has a print mode, read the rows themselves:
    - `PRINT_WIDTH=44 node --import ./register.mjs check_row_widths.ts` (tool rows, styles stripped)
    - `check_box_exit_status.ts print`, `check_panel_note.ts print`, `check_printed_file_colours.ts print`
    - `--print` on `check_plan_rows.ts`, `check_phase_text.ts`, `check_failure_arrival.ts`,
