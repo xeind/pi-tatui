@@ -5,6 +5,8 @@
 //     full screen draws its scrollbar there), with no style code cut in half;
 //   - each agent draws the loader its action maps to ("running npm test" is equalizer, "reading x" is
 //     radar-sweep), and two agents on one loader draw different frames, seeded by their keys;
+//   - under the generative and calm packs each agent draws only a loader of the pack, by its key,
+//     and calm plays at half speed;
 //   - in reduced and off motion a loader is a still frame, and drawing one adds no frame owner;
 //   - once the workflow ends the tree leaves the frame clock: 0 frame owners at rest;
 //   - a frame of the 8-agent tree costs under 2 ms at p95 (best of up to 3 passes, as check_dashboard does).
@@ -64,7 +66,7 @@ const { FRAME_MS, drawFrames, setMotion } = await import("../../compact-tool-row
 const { registerSubagentTree } = await import("../../compact-tool-rows/subagent-tree.ts");
 const { sessionPath } = await import("../../compact-tool-rows/subagent-format.ts");
 const { rowTheme } = await import("../../compact-tool-rows/drawing.ts");
-const { LOADER_CELLS, LOADER_NAMES, actionLoader, loaderStyle, loaderText } = await import("../../compact-tool-rows/matrix-loaders.ts");
+const { LOADER_CELLS, LOADER_NAMES, PACK_LOADERS, actionLoader, applyLoaderSettings, loaderStyle, loaderText, packedLoader } = await import("../../compact-tool-rows/matrix-loaders.ts");
 const { getThemeByName } = await import(PI_THEME);
 const theme = getThemeByName("dark");
 const treeTheme = rowTheme(theme, "tree");
@@ -211,6 +213,25 @@ await advance(2_000, () => {
   if (cellsOf(rowOf(now, "sleeper-a")) === cellsOf(rowOf(now, "sleeper-b"))) same++;
 });
 if (same > frames / 4) fail(`sleeper-a and sleeper-b drew the same cells in ${same} of ${frames} frames`);
+
+// 2d. Packs: generative and calm draw only their own loaders, one per agent by its key, whatever it
+// does; calm plays at half speed. Semantic is 2b.
+for (const pack of ["generative", "calm"] as const) {
+  applyLoaderSettings("matrix", pack);
+  const packed = view.render(140) as string[];
+  for (const key of keys) {
+    const name = packedLoader("equalizer", key);
+    if (!PACK_LOADERS[pack].includes(name)) fail(`${pack}: ${key} takes ${name}, not one of ${PACK_LOADERS[pack].join(", ")}`);
+    const drawn = cellsOf(rowOf(packed, key));
+    const expected = plain(loaderText(name, treeTheme, { now: clock, key })[0]);
+    if (drawn !== expected) fail(`${pack}: ${key} draws ${drawn}, not ${name} (${expected})`);
+  }
+  const paced = plain(loaderText("tide", treeTheme, { now: clock, key: "k" })[0]);
+  applyLoaderSettings("matrix", "semantic");
+  const slowed = plain(loaderText("tide", treeTheme, { now: clock, key: "k", slow: pack === "calm" ? 2 : 1 })[0]);
+  if (paced !== slowed) fail(`${pack} plays tide at the wrong pace: ${paced}, want ${slowed}`);
+}
+applyLoaderSettings("matrix", "semantic");
 
 // 3. A frame of the 8-agent tree: under 2 ms at p95. A busy machine can slow every frame of one pass;
 // a real regression is slow on every pass, so up to 3 passes and the lowest counts.

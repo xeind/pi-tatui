@@ -26,8 +26,11 @@ test("no theme, an unknown theme or a broken file leaves the text as it was", ()
   assert.deepEqual(themedSettings('{"theme":"nope"}', find).problems, ['unknown theme "nope", ignored']);
 });
 
-test("a theme file is checked against the settings schema; loaders passes through unchecked", () => {
-  assert.deepEqual(parseTheme("x", JSON.stringify({ name: "x", description: "d", loaders: "matrix", motion: "off" }), "user").problems, []);
+test("a theme file is checked against the settings schema, loaders and loaderPack too", () => {
+  assert.deepEqual(parseTheme("x", JSON.stringify({ name: "x", description: "d", loaders: "matrix", loaderPack: "calm", motion: "off" }), "user").problems, []);
+  const loaders = parseTheme("x", JSON.stringify({ name: "x", description: "d", loaders: "dots", loaderPack: "loud" }), "user").problems;
+  assert.ok(loaders.some((problem) => problem.includes('"loaders" must be')));
+  assert.ok(loaders.some((problem) => problem.includes('"loaderPack" must be')));
   const bad = parseTheme("x", JSON.stringify({ name: "y", rows: { running: "zoom" }, theme: "quiet" }), "user").problems;
   assert.ok(bad.some((problem) => problem.includes('"name" must be "x"')));
   assert.ok(bad.some((problem) => problem.includes('"description"')));

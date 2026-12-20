@@ -23,6 +23,8 @@ const DESCRIPTIONS: Record<string, string> = {
   patches: "false switches off the patches of pi's internals, as PI_TATUI_SAFE=1 does. Read after /reload.",
   motion: "How much the screen may move: full, reduced (no sweeps or waves) or off.",
   loaders: "What marks a working agent and a running row: a braille dot-matrix loader by what it does (matrix), or a wave.",
+  loaderPack:
+    'Which loaders "loaders": "matrix" draws: one for each job (semantic), seeded fields only, one per agent (generative), or the slowest fields at half speed (calm).',
   "rows.running": "A running row's text: a bright band crosses it (sweep), or it rises and falls (breathe).",
   "rows.finish": "What a row does when its call ends well: only the changed words settle (quiet), or the line flashes (full).",
   "rows.output": "How a running command shows that it prints: nothing, a line count, a rate sparkline, or both.",

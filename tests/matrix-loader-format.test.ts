@@ -13,6 +13,11 @@ import {
   loaderNamed,
   parseLoaderSettings,
   toolLoader,
+  CALM_LOADERS,
+  LOADER_PACKS,
+  PACK_LOADERS,
+  PACK_PACE,
+  packLoader,
 } from "../compact-tool-rows/matrix-loader-format.ts";
 
 const BRAILLE = /^[⠀-⣿]$/;
@@ -109,9 +114,29 @@ test("tool rows: kind and verb pick the loader", () => {
 });
 
 test('"loaders" setting: matrix by default, wave on request, a bad value reported', () => {
-  assert.deepEqual(parseLoaderSettings("{}"), { loaders: "matrix", problems: [] });
-  assert.deepEqual(parseLoaderSettings('{"loaders":"wave"}'), { loaders: "wave", problems: [] });
+  assert.deepEqual(parseLoaderSettings("{}"), { loaders: "matrix", pack: "semantic", problems: [] });
+  assert.deepEqual(parseLoaderSettings('{"loaders":"wave"}'), { loaders: "wave", pack: "semantic", problems: [] });
   assert.equal(parseLoaderSettings('{"loaders":"dots"}').loaders, "matrix");
   assert.match(parseLoaderSettings('{"loaders":"dots"}').problems[0], /"loaders" must be one of "matrix", "wave"/);
-  assert.deepEqual(parseLoaderSettings("not json"), { loaders: "matrix", problems: [] });
+  assert.deepEqual(parseLoaderSettings("not json"), { loaders: "matrix", pack: "semantic", problems: [] });
+});
+
+test('"loaderPack" setting: semantic by default, the others on request, a bad value reported', () => {
+  for (const pack of LOADER_PACKS) assert.deepEqual(parseLoaderSettings(JSON.stringify({ loaderPack: pack })), { loaders: "matrix", pack, problems: [] });
+  assert.equal(parseLoaderSettings('{"loaderPack":"loud"}').pack, "semantic");
+  assert.match(parseLoaderSettings('{"loaderPack":"loud"}').problems[0], /"loaderPack" must be one of "semantic", "generative", "calm"/);
+});
+
+test("packs: semantic keeps the job's loader; generative and calm draw only their own, kept by key", () => {
+  const keys = Array.from({ length: 200 }, (_, i) => `agent-${i}`);
+  for (const name of LOADER_NAMES) assert.equal(packLoader("semantic", name, "k"), name);
+  for (const pack of ["generative", "calm"] as const) {
+    const drawn = new Set(keys.flatMap((key) => LOADER_NAMES.map((name) => packLoader(pack, name, key))));
+    assert.deepEqual([...drawn].sort(), [...PACK_LOADERS[pack]].sort(), `${pack} draws ${[...drawn]}`);
+    for (const key of keys) assert.equal(packLoader(pack, "equalizer", key), packLoader(pack, "weave", key), `${pack} changes ${key}'s loader with its job`);
+  }
+  // An agent with no job keeps the loader it had under semantic when the pack is generative.
+  for (const key of keys) assert.equal(packLoader("generative", "weave", key), generativeLoader(key));
+  assert.ok(CALM_LOADERS.every((name) => (GENERATIVE_LOADERS as readonly string[]).includes(name)));
+  assert.equal(PACK_PACE.calm, 2);
 });

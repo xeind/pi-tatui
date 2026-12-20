@@ -36,7 +36,7 @@ import { SETTLE_STEPS, changedCharacters, formatDuration, settleLevel } from "./
 import { FRAME_MS, loopMs, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import { breathingGlyphs, roleWave, waveOffset } from "./breathing-waves.ts";
 import { flatWave, waveGlyphs, waveIsQuiet } from "./wave-format.ts";
-import { LOADER_CELLS, agentLoader, loaderStyle, loaderText } from "./matrix-loaders.ts";
+import { LOADER_CELLS, agentLoader, loaderPack, loaderStyle, loaderText, packedLoader } from "./matrix-loaders.ts";
 import {
   BEAT_ENDS_MS,
   COUNTED_STATES,
@@ -480,12 +480,13 @@ function agentWave(agent: string | undefined, place: number, wavePlace: number, 
 
 /**
  * An agent's dot-matrix loader in the marker column, padded to the wave's width: the loader of what
- * it does now (matrix-loaders.ts), its own by its key when that names no job. A quiet agent's loader
+ * it does now (matrix-loaders.ts), its own by its key when that names no job or the pack has no
+ * loaders by job. A quiet agent's loader
  * runs at a quarter of the speed; a failed one holds still, since its workflow may be over.
  */
 function agentLoaderText(key: string, state: Exclude<AgentState, "done">, seen: Watched | undefined, theme: Theme, now: number): string {
   const quiet = state === "working" && waveIsQuiet(seen?.pulse.beats.at(-1), now);
-  const [cells] = loaderText(agentLoader(state, seen?.action, key), theme, { now: state === "failed" ? 0 : now, key, quiet: state === "queued", slow: quiet ? 4 : 1 });
+  const [cells] = loaderText(packedLoader(agentLoader(state, seen?.action, key), key), theme, { now: state === "failed" ? 0 : now, key, quiet: state === "queued", slow: quiet ? 4 : 1 });
   return cells + " ".repeat(WAVE_CELLS - LOADER_CELLS.inline.columns);
 }
 
@@ -707,7 +708,7 @@ class TreeView implements Component {
     // The last cell stays blank: pi's full screen draws its scrollbar there.
     const width = fullWidth - 1;
     const hover = hoveredLine(this);
-    const key = `${width}:${version}:${loaderStyle()}:${records.get(this.id)?.drawn ?? 0}:${hover}`;
+    const key = `${width}:${version}:${loaderStyle()}:${loaderPack()}:${records.get(this.id)?.drawn ?? 0}:${hover}`;
     if (key === this.cacheKey) return this.cache;
     const record = records.get(this.id);
     if (!record) return [];

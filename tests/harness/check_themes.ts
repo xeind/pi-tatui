@@ -22,7 +22,7 @@ initTheme("dark");
 const { default: rows } = await import("../../compact-tool-rows/index.ts");
 const { rowOptions, rowTheme } = await import("../../compact-tool-rows/drawing.ts");
 const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
-const { loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
+const { loaderPack, loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
 const { PICKER_SETTINGS, settingName, settingsObject, valueOf } = await import("../../compact-tool-rows/settings-picker-format.ts");
 const { listThemes, settingsText } = await import("../../compact-tool-rows/themes.ts");
 const { parseTheme } = await import("../../compact-tool-rows/theme-format.ts");
@@ -88,6 +88,7 @@ for (const file of builtIn) {
   // The tree and the running rows draw a loader by loaderStyle(): the theme must set it, not leave it to the default.
   if (!("loaders" in entry.settings)) failures.push(`${name} does not pick its loaders`);
   if (loaderStyle() !== entry.settings.loaders) failures.push(`${name}: the tree draws ${loaderStyle()} loaders, the theme sets ${entry.settings.loaders}`);
+  if (loaderPack() !== (entry.settings.loaderPack ?? "semantic")) failures.push(`${name}: the tree draws the ${loaderPack()} pack, the theme sets ${entry.settings.loaderPack}`);
   const colors = (entry.settings.colors ?? {}) as Record<string, string>;
   for (const [token, value] of Object.entries(colors)) {
     if (ink(token) === theme.fg(token as never, "x")) failures.push(`${name}: ${token} draws as the theme's own, not ${value}`);

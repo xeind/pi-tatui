@@ -5,6 +5,7 @@
 //     a code panel, and a plugin turned off leaves its part out;
 //   - moving the cursor over a theme, a motion or a loader style applies it at once, and the
 //     sample's working agent row draws differently under matrix and wave (both fit 8-160);
+//   - each loader pack applies at once with matrix, and the sample's loaders differ between packs;
 //   - Escape writes nothing and gives back the settings in force; Enter on the last step writes
 //     exactly the chosen values (with $schema, and every other key kept) and, as the plugins
 //     changed, asks pi to reload;
@@ -32,7 +33,7 @@ const { rowOptions } = await import("../../compact-tool-rows/drawing.ts");
 const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
 const { listThemes } = await import("../../compact-tool-rows/themes.ts");
 const { PLUGINS } = await import("../../compact-tool-rows/plugin-format.ts");
-const { loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
+const { loaderPack, loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
 
 const CLOCK = Symbol.for("pi-animations.frame-clock");
 const frameOwners = () => ((globalThis as Record<symbol, { frames: Map<object, unknown> } | undefined>)[CLOCK]?.frames.size ?? 0);
@@ -156,10 +157,34 @@ if (loaderStyle() !== "wave") failures.push(`moving to wave did not apply it at 
 checkWidths("loaders wave");
 const waveRow = agentRow();
 if (waveRow === undefined || waveRow === matrixRow) failures.push(`the agent row does not change between matrix and wave: ${JSON.stringify(waveRow)}`);
+// 1c. The packs, listed under the styles: each applies at once, with matrix, and the sample's loaders
+// (the npm test row, the tree's working agent, the board line) change with it.
+const loaderLines = (): string => {
+  const now = Date.now;
+  Date.now = () => fixedNow;
+  try {
+    return screen()
+      .split("\n")
+      .filter((line) => line.includes("npm test") || line.includes("reviewer") || line.includes(" sample "))
+      .join("\n");
+  } finally {
+    Date.now = now;
+  }
+};
+const packLines = new Map<string, string>();
+for (const pack of ["semantic", "generative", "calm"]) {
+  loadersStep.handleInput(DOWN);
+  if (loaderStyle() !== "matrix" || loaderPack() !== pack) failures.push(`moving to the ${pack} pack applied ${loaderStyle()} ${loaderPack()}`);
+  checkWidths(`loaders pack ${pack}`);
+  const drawn = loaderLines();
+  if (drawn.split("\n").length !== 3) failures.push(`the ${pack} sample shows ${drawn.split("\n").length} loader lines, not 3`);
+  for (const [other, lines] of packLines) if (lines === drawn) failures.push(`the sample draws the same loaders under ${pack} and ${other}`);
+  packLines.set(pack, drawn);
+}
 loadersStep.handleInput(KEYS["tui.select.cancel"]);
 await closed;
 if (readFileSync(settingsFile, "utf8") !== startText) failures.push("Escape at the loaders step changed pi-tatui.json");
-if (loaderStyle() !== "matrix") failures.push(`Escape at the loaders step did not give back matrix: ${loaderStyle()}`);
+if (loaderStyle() !== "matrix" || loaderPack() !== "semantic") failures.push(`Escape at the loaders step did not give back matrix and semantic: ${loaderStyle()} ${loaderPack()}`);
 if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Escape at the loaders step`);
 
 // 2. Every step fits; choose neon, motion off, wave loaders, confetti and board off; Enter saves exactly that.

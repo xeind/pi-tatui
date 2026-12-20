@@ -1,4 +1,4 @@
-// /tatui-setup: pick a theme, a motion, the loaders and the plugins in five steps, the way an
+// /tatui-setup: pick a theme, a motion, the loaders (a style, and a pack for matrix) and the plugins in five steps, the way an
 // oh-my-zsh install asks. Each step draws a small sample transcript (a tool row, a subagent tree, the board, a code
 // panel) with the choices applied, live as the cursor moves. Enter on the last step saves
 // pi-tatui.json with $schema; Escape at any step leaves the file and the session as they were.
@@ -9,14 +9,14 @@ import { getAgentDir, highlightCode, type ExtensionAPI, type Theme } from "@eare
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { MOTIONS } from "../tui-bridge/frame-clock.ts";
 import { panelRows } from "./code-panel.ts";
-import { LOADER_STYLES } from "./matrix-loader-format.ts";
+import { LOADER_PACKS, LOADER_STYLES } from "./matrix-loader-format.ts";
 import { rowTheme } from "./drawing.ts";
 import { runFrames, stopFrames } from "./frame-clock.ts";
 import { listPlugins } from "./plugins.ts";
 import { SETTINGS_FILE } from "./settings-path.ts";
 import { preview, reload, sampleRow, save } from "./settings-picker.ts";
 import { settingsObject, type SettingsObject } from "./settings-picker-format.ts";
-import { LOADER_NOTES, MOTION_NOTES, WIZARD_STEPS, type WizardChoices, initialChoices, themeChoices, wizardSettings } from "./setup-wizard-format.ts";
+import { LOADER_NOTES, MOTION_NOTES, PACK_NOTES, WIZARD_STEPS, type WizardChoices, initialChoices, themeChoices, wizardSettings } from "./setup-wizard-format.ts";
 import { boardLines } from "./subagent-board.ts";
 import type { Workflow } from "./subagent-format.ts";
 import { sampleTree } from "./subagent-tree.ts";
@@ -29,6 +29,8 @@ const PANEL_MIN_WIDTH = 12;
 const CHROME_LINES = 5;
 /** Rows pi keeps below the wizard (its footer), and one spare: seen live, 2 cut the hint line at 24 rows. */
 const PI_ROWS = 4;
+/** The loaders step lists the styles, then the packs under a heading line: one list for the cursor. */
+const LOADER_CHOICES = [...LOADER_STYLES, ...LOADER_PACKS] as const;
 
 /** The workflow the sample tree and board show: one agent working, one done. */
 function sampleWorkflow(now: number): Workflow {
@@ -121,7 +123,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
       let choices: WizardChoices = first;
       const settingsFor = (picked: WizardChoices): SettingsObject => wizardSettings(file, picked, themeSettings.get(picked.theme) ?? {}, names, schemaPath());
       /** Settings in pi-tatui.json, other than those the wizard writes, that win over any theme. */
-      const own = Object.keys(file).filter((key) => !["$schema", "theme", "motion", "loaders", "plugins", "chatAnimations"].includes(key));
+      const own = Object.keys(file).filter((key) => !["$schema", "theme", "motion", "loaders", "loaderPack", "plugins", "chatAnimations"].includes(key));
 
       const saved = await ctx.ui.custom<boolean>(
         (tui, theme, keybindings, done) => {
@@ -139,7 +141,9 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
             tree.close();
             done(keep);
           };
-          const length = () => [themes.length, MOTIONS.length, LOADER_STYLES.length, plugins.length, 0][step];
+          const length = () => [themes.length, MOTIONS.length, LOADER_CHOICES.length, plugins.length, 0][step];
+          /** The list line the cursor is on: on the loaders step, the packs sit one line down, under their heading. */
+          const cursorLine = () => (WIZARD_STEPS[step] === "loaders" && cursor >= LOADER_STYLES.length ? cursor + 1 : cursor);
           const startStep = (next: number) => {
             step = next;
             const name = WIZARD_STEPS[step];
@@ -162,7 +166,15 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
               return MOTIONS.map((motion, index) => listLine(rows, index === cursor, motion === choices.motion ? rows.fg("accent", "●") : "○", motion, 7, MOTION_NOTES[motion]));
             }
             if (name === "loaders") {
-              return LOADER_STYLES.map((style, index) => listLine(rows, index === cursor, style === choices.loaders ? rows.fg("accent", "●") : "○", style, 6, LOADER_NOTES[style]));
+              const column = Math.max(...LOADER_CHOICES.map((choice) => choice.length));
+              const mark = (on: boolean) => (on ? rows.fg("accent", "●") : "○");
+              return [
+                ...LOADER_STYLES.map((style, index) => listLine(rows, index === cursor, mark(style === choices.loaders), style, column, LOADER_NOTES[style])),
+                rows.fg("dim", "  pack, for matrix"),
+                ...LOADER_PACKS.map((pack, index) =>
+                  listLine(rows, LOADER_STYLES.length + index === cursor, choices.loaders === "matrix" ? mark(pack === choices.pack) : rows.fg("dim", pack === choices.pack ? "●" : "○"), pack, column, PACK_NOTES[pack]),
+                ),
+              ];
             }
             if (name === "plugins") {
               const column = Math.max(...names.map((plugin) => plugin.length));
@@ -173,7 +185,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
             return [
               `theme    ${rows.bold(choices.theme)}`,
               `motion   ${rows.bold(choices.motion)}`,
-              `loaders  ${rows.bold(choices.loaders)}`,
+              `loaders  ${rows.bold(choices.loaders === "matrix" ? `matrix · ${choices.pack}` : choices.loaders)}`,
               `plugins  off: ${off}${changedPlugins ? rows.fg("dim", " (pi reloads to apply)") : ""}`,
               ...(own.length ? [rows.fg("dim", `${SETTINGS_FILE} keeps ${own.length} setting${own.length === 1 ? "" : "s"} of its own (${own.join(", ")}); they win over the theme`)] : []),
             ];
@@ -190,7 +202,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
               const sample = sampleTranscript(width, theme, Date.now(), choices.off, tree.view);
               const list = listLines();
               const room = Math.max(3, tui.terminal.rows - sample.length - CHROME_LINES - PI_ROWS);
-              const top = Math.max(0, Math.min(cursor - Math.floor(room / 2), list.length - room));
+              const top = Math.max(0, Math.min(cursorLine() - Math.floor(room / 2), list.length - room));
               const hint =
                 step === WIZARD_STEPS.length - 1
                   ? `enter saves to ${SETTINGS_FILE} · ← back · esc cancels`
@@ -210,7 +222,8 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
                 cursor = (cursor + move + length()) % length();
                 if (name === "theme") pick(themeChoices(file, themes[cursor].name, themes[cursor].settings, names));
                 if (name === "motion") pick({ ...choices, motion: MOTIONS[cursor] });
-                if (name === "loaders") pick({ ...choices, loaders: LOADER_STYLES[cursor] });
+                // A pack is drawn by matrix alone: picking one picks matrix too, so the sample shows it.
+                if (name === "loaders") pick(cursor < LOADER_STYLES.length ? { ...choices, loaders: LOADER_STYLES[cursor] } : { ...choices, loaders: "matrix", pack: LOADER_PACKS[cursor - LOADER_STYLES.length] });
               } else if (data === " " && name === "plugins") {
                 const plugin = names[cursor];
                 pick({ ...choices, off: choices.off.includes(plugin) ? choices.off.filter((other) => other !== plugin) : [...choices.off, plugin] });

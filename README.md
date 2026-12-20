@@ -42,7 +42,7 @@ peer-dependency conflicts.
 ## Setup and themes
 
 Run `/tatui-setup`. It asks in five steps: a theme, how much may move, the working-agent loader
-(dot-matrix `matrix` or the older `wave`), which plugins stay on, then a summary. Each step redraws a small sample (a tool row, a subagent tree, the board line, a
+(dot-matrix `matrix` or the older `wave`, and for `matrix` a pack), which plugins stay on, then a summary. Each step redraws a small sample (a tool row, a subagent tree, the board line, a
 code panel) as the cursor moves. Enter on the summary saves `~/.pi/agent/pi-tatui.json`; Escape
 changes nothing. The first session after install names the command once, in a dim line.
 
@@ -263,6 +263,7 @@ defaults:
   "chatAnimations": true,
   "motion": "full",
   "loaders": "matrix",
+  "loaderPack": "semantic",
   "colors": {},
   "reply": {},
   "rows": { "groupCommands": false, "running": "sweep", "output": "none", "finish": "quiet", "tail": false, "strip": false, "tests": "counts" },
@@ -279,6 +280,10 @@ defaults:
   `"off"` (nothing moves). Under both, a finished row lands at once.
 - `loaders` is `"matrix"` (a working agent, the board and a running row draw a braille dot-matrix
   loader picked by what the agent or the call does) or `"wave"` (the braille waves).
+- `loaderPack` says which loaders `matrix` draws: `"semantic"` (one for each job: reading,
+  editing, tests, git), `"generative"` (only the seeded fields, one per agent or call by its key,
+  whatever it does) or `"calm"` (the three slowest fields, at half speed). The `neon` theme
+  takes `generative`.
 - `colors` maps a theme token to another token or to `"#rrggbb"`, wherever pi-tatui draws.
   For example, `{ "error": "#C34043" }`. Under the name of one part, a map applies in that part
   alone, over the top-level one: `waves` (every braille wave; running rows draw in `accent`),
