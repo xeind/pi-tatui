@@ -131,6 +131,22 @@ strip.update("building"); // redraw with new data
 strip.remove(); // take it away; no timer stays behind
 ```
 
+`registerToolRow` draws the compact row of your own tool. It applies to the tools pi-tatui
+draws as compact rows: bash, read, edit, write, grep, find, ls, the `lsp_` tools and
+`web_explore`. The drawer gets the call (`toolName`, `args`, `status`, `durationMs`, `result`),
+the width and the theme, and returns one line. pi-tatui keeps the scrollbar's cell out of the
+width and cuts a longer line. It draws its own row when the drawer returns `undefined` or
+throws, when the call waits for approval, and for a row of several calls:
+
+```ts
+import { registerToolRow } from "pi-tatui/draw";
+
+const remove = registerToolRow("web_explore", (call, width, theme) =>
+  ` ${theme.fg(call.status === "failed" ? "error" : "accent", "◆")} web ${String(call.args.query)}`,
+);
+remove(); // pi-tatui draws its own row again
+```
+
 Five examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
 npm package: a command that appends a card, a tool whose result row animates, an entry drawn by
 hand on a Stage, a session dashboard, and a context meter above the editor.
