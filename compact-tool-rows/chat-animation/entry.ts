@@ -3,7 +3,7 @@
 // scrollback, in a reopened session, and in regular mode once it is above the window. The shared frame
 // clock runs for it only while it plays. Public pi API only (appendEntry, registerEntryRenderer).
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { FRAME_MS, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "../frame-clock.ts";
 import { selectTableRow, tableRowAt } from "./dashboard.ts";
@@ -16,6 +16,13 @@ export const CHAT_ANIMATION_ENTRY = "pi-tatui.chat-animation";
 /** A /confetti ribbon. Not a kind of the model's tool: confetti runs only when the user asks. */
 export const CONFETTI_ENTRY = "pi-tatui.confetti";
 const CLOCK_WIDGET = "chat-animation-clock";
+
+/**
+ * What pi's TUI offers for keyboard focus; set while a session runs. Its TUI interface leaves out
+ * getFocusedComponent, which every pi-tui screen class has (pi 1.10.0): without it, no focus is taken.
+ */
+type FocusHost = { getFocusedComponent?(): Component | null; setFocus(component: Component | null): void };
+let focusHost: FocusHost | undefined;
 
 /**
  * Append an animation to the transcript, from any extension. The entry plays as it lands. Refused,
@@ -49,7 +56,15 @@ export function animationView(
   let still: { width: number; selected?: number; lines: string[] } | undefined;
   /** The dashboard last drawn in full and its width, for a click to find its table rows. */
   let dashboard: { spec: DashboardSpec; width: number } | undefined;
-  const view = {
+  /** What had keyboard focus (pi's editor) before a row click took it; any key but ↑ ↓ gives it back. */
+  let focusBefore: Component | undefined;
+  const giveBack = (): Component | undefined => {
+    const back = focusBefore;
+    focusBefore = undefined;
+    if (focusHost?.getFocusedComponent?.() === view) focusHost.setFocus(back ?? null);
+    return back;
+  };
+  const view: Component = {
     render(width: number): string[] {
       try {
         const checked = validateSpec(spec);
@@ -105,8 +120,27 @@ export function animationView(
       } else if (row !== undefined) {
         playback.selected = row;
         redraw();
+        // The arrows then move the selection: the view takes keyboard focus until another key.
+        const before = focusHost?.getFocusedComponent?.();
+        if (before && before !== view) focusBefore = before;
+        return { handled: true, focus: focusBefore !== undefined };
       } else replay(playback, redraw);
+      giveBack();
       return { handled: true };
+    },
+    /** After a row click: ↑ and ↓ move the selection; any other key goes back to what had focus. */
+    handleInput(data: string) {
+      const rows = dashboard?.spec.table?.rows.length ?? 0;
+      const step = matchesKey(data, "up") ? -1 : matchesKey(data, "down") ? 1 : 0;
+      if (step && rows) {
+        const from = playback.selected ?? dashboard?.spec.table?.highlight ?? 0;
+        playback.selected = Math.max(0, Math.min(rows - 1, from + step));
+        redraw();
+        return;
+      }
+      const back = giveBack();
+      // Esc only hands focus back; every other key does what it would have done there.
+      if (!matchesKey(data, "escape")) back?.handleInput?.(data);
     },
   };
   track(landedAt, playback, redraw);
@@ -240,6 +274,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     // Pi gives an extension its redraw only through a widget, so this one draws nothing.
     ctx.ui?.setWidget(CLOCK_WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
+      focusHost = tui;
       return { render: () => [], invalidate: () => {} };
     });
   });
@@ -247,6 +282,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     for (const owner of playing) stopFrames(owner);
     playing.clear();
     requestRender = undefined;
+    focusHost = undefined;
     newest = undefined;
     playbacks.clear();
     stopScreenConfetti();

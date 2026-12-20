@@ -13,6 +13,7 @@ import { Container, Text, TuiAltScreen, visibleWidth } from "@earendil-works/pi-
 import type { Component } from "@earendil-works/pi-tui";
 import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
 import { inspectRow } from "../../compact-tool-rows/chat-animation/dashboard.ts";
+import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 
 let clock = 1_000_000_000_000;
 Date.now = () => clock;
@@ -22,6 +23,7 @@ const interactive = `${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/int
 const { CustomEntryComponent } = await import(`${interactive}/components/custom-entry.js`);
 const { createChatViewport } = await import(`${interactive}/chat-viewport.js`);
 const { CHAT_ANIMATION_ENTRY, registerChatAnimations } = await import("../../compact-tool-rows/chat-animation/entry.ts");
+const frameMap = () => (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")]!.frames;
 const clockFrames = () => (globalThis as Record<symbol, { frames: Map<object, unknown> } | undefined>)[Symbol.for("pi-animations.frame-clock")]?.frames.size ?? 0;
 
 type Renderer = (...args: any[]) => Component | undefined;
@@ -35,7 +37,13 @@ const pi: any = {
 };
 registerChatAnimations(pi);
 let renders = 0;
-const ui: any = { theme, notify: () => {}, setWidget: (_key: string, factory?: Function) => factory?.({ requestRender: () => renders++ }, theme) };
+// pi's TUI as the widget factory gets it: the render request is counted, focus is the screen's own.
+const tui = {
+  requestRender: () => renders++,
+  getFocusedComponent: () => fullScreen.getFocusedComponent(),
+  setFocus: (component: Component | null) => fullScreen.setFocus(component),
+};
+const ui: any = { theme, notify: () => {}, setWidget: (_key: string, factory?: Function) => factory?.(tui, theme) };
 for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui });
 
 // As /tatui-session builds it: five tools with trends, the first highlighted with its own INSPECT line.
@@ -81,7 +89,10 @@ class Screen extends TuiAltScreen {
 const FILLER = "filler";
 const documentRows = new Container();
 for (let i = 0; i < 100; i++) documentRows.addChild(new Text(FILLER, 1, 0));
-const dock = { pendingMessages: new Container(), status: new Container(), editor: new Container(), footer: new Container() };
+/** pi's editor, as far as focus goes: it records the keys it gets. */
+const typed: string[] = [];
+const editor = Object.assign(new Container(), { handleInput: (data: string) => typed.push(data) });
+const dock = { pendingMessages: new Container(), status: new Container(), editor, footer: new Container() };
 const viewport = createChatViewport({ document: documentRows, ...dock, scrollbar: "auto" });
 const fullScreen = new Screen(terminal, false);
 for (const component of [documentRows, ...Object.values(dock)]) fullScreen.addChild(component);
@@ -94,6 +105,8 @@ documentRows.addChild(entry);
 // pi's "auto" scrollbar shows only once the content is taller than the viewport, so draw first.
 fullScreen.draw();
 viewport.transcript.setScrollbarActive(true);
+fullScreen.setFocus(editor);
+const input = (data: string) => (fullScreen as unknown as { handleTerminalInput(data: string): void }).handleTerminalInput(data);
 
 const STYLE = /\x1b\[[0-9;:]*m|\x1b\]8;;[^\x07]*\x07/g;
 const plain = (line: string) => line.replace(STYLE, "");
@@ -109,8 +122,6 @@ function entryTop(): number {
 /** A left click at row `y`, column `x` of the entry, as the terminal sends it. */
 function click(x: number, y: number): void {
   const at = `${x + 1};${entryTop() + y + 1}`;
-  // pi's terminal hands its input to this method; it is private only to TypeScript.
-  const input = (data: string) => (fullScreen as unknown as { handleTerminalInput(data: string): void }).handleTerminalInput(data);
   input(`\x1b[<0;${at}M`);
   input(`\x1b[<0;${at}m`);
   fullScreen.draw();
@@ -175,6 +186,40 @@ for (const width of [41, 80, 120]) {
 }
 if (markedRow(rowsOf(other)) >= 0 && rowsOf(other).length > 2) fail("the other entry unfolded or moved its mark");
 
+// Keys. A row click takes keyboard focus from the editor; ↓ and ↑ move the selection and rewrite
+// INSPECT, stopping at the ends; any other key goes back to the editor with focus, Esc without itself.
+terminal.columns = 80;
+fullScreen.draw();
+{
+  const first = rowOf(rowsOf(entry), TABLE.rows[0].label)!;
+  click(first.x + 2, first.y);
+  if (fullScreen.getFocusedComponent() === editor) fail("a row click left keyboard focus on the editor");
+  const key = (data: string) => {
+    input(data);
+    fullScreen.draw();
+  };
+  for (const [i, row] of TABLE.rows.entries()) {
+    if (i > 0) key("\x1b[B");
+    const lines = rowsOf(entry);
+    if (markedRow(lines) !== rowOf(lines, row.label)?.y) fail(`after ${i} ↓: the mark is not on ${row.label}`);
+    if (!plain(lines[inspectLine(lines)] ?? "").includes(row.label)) fail(`after ${i} ↓: INSPECT does not name ${row.label}`);
+  }
+  key("\x1b[B");
+  if (markedRow(rowsOf(entry)) !== rowOf(rowsOf(entry), TABLE.rows.at(-1)!.label)?.y) fail("↓ on the last row moved the mark");
+  key("\x1b[A");
+  if (markedRow(rowsOf(entry)) !== rowOf(rowsOf(entry), TABLE.rows.at(-2)!.label)?.y) fail("↑ did not move the mark up");
+  if (clockFrames() !== 0) fail(`${clockFrames()} frame owners after the arrows`);
+  if (typed.length) fail(`the editor got keys while the entry had focus: ${JSON.stringify(typed)}`);
+  key("x");
+  if (fullScreen.getFocusedComponent() !== editor) fail("a key other than ↑ ↓ did not give focus back to the editor");
+  if (typed.join() !== "x") fail(`the editor did not get the key that gave focus back: ${JSON.stringify(typed)}`);
+  key("y");
+  if (typed.join() !== "x,y") fail(`the editor lost a key once focus was back: ${JSON.stringify(typed)}`);
+  click(first.x + 2, first.y);
+  key("\x1b");
+  if (fullScreen.getFocusedComponent() !== editor || typed.length !== 2) fail("Esc did not hand focus back on its own");
+}
+
 // Every width 8-160, with each row selected that the width draws: fits, no broken codes, scrollbar cell blank.
 let checked = 0;
 for (let width = 8; width <= 160; width++) {
@@ -201,11 +246,21 @@ for (let width = 8; width <= 160; width++) {
     if (clockFrames() !== 0) fail(`width ${width}: ${clockFrames()} frame owners at rest`);
   }
 }
+
+// A click outside the table replays, takes no focus, and leaves no frame owner once played.
+terminal.columns = 80;
+fullScreen.draw();
+click(3, 1);
+if (fullScreen.getFocusedComponent() !== editor) fail("a click outside the table took keyboard focus");
+if (clockFrames() === 0) fail("a click outside the table did not replay");
+clock += 60_000;
+drawFrames(frameMap(), clock);
+if (clockFrames() !== 0) fail(`${clockFrames()} frame owners once the replay played out`);
 fullScreen.stop();
 for (const fn of handlers.get("session_shutdown") ?? []) fn({}, {});
 
 for (const failure of failures.slice(0, Number(process.env.SHOW_FAILURES ?? 12))) console.log(`FAIL ${failure}`);
 console.log(
-  `${failures.length ? `FAIL ${failures.length}` : "ok"} · a click on each of ${TABLE.rows.length} table rows at 41, 80, 120 moves the mark and rewrites INSPECT, nothing else changes, 0 frame owners; ${checked} rows at widths 8-160 fit and keep the scrollbar cell blank`,
+  `${failures.length ? `FAIL ${failures.length}` : "ok"} · a click on each of ${TABLE.rows.length} table rows at 41, 80, 120 moves the mark and rewrites INSPECT, nothing else changes, 0 frame owners; ↑ ↓ move it, other keys return to the editor; ${checked} rows at widths 8-160 fit and keep the scrollbar cell blank`,
 );
 process.exit(failures.length ? 1 : 0);
