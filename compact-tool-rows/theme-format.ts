@@ -15,11 +15,6 @@ export type ThemeEntry = {
 
 /** Keys a theme file holds that are not settings. */
 const OWN_KEYS = ["name", "description"];
-/**
- * Keys a theme may set that the settings schema does not know yet: passed through unchecked.
- * `loaders` arrives with the loader settings of another branch.
- */
-const PASSED_KEYS = ["loaders"];
 
 const isObject = (value: unknown): value is SettingsObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -39,7 +34,7 @@ export function parseTheme(fileName: string, text: string, source: ThemeEntry["s
   if (typeof object.description !== "string") problems.push(`"description" must be a string`);
   const settings = Object.fromEntries(Object.entries(object).filter(([key]) => !OWN_KEYS.includes(key) && key !== "$schema"));
   if ("theme" in settings) problems.push(`a theme cannot name another theme`);
-  const checked = Object.fromEntries(Object.entries(settings).filter(([key]) => !PASSED_KEYS.includes(key) && key !== "theme"));
+  const checked = Object.fromEntries(Object.entries(settings).filter(([key]) => key !== "theme"));
   problems.push(...settingsProblems(JSON.stringify(checked)));
   return { name: fileName, description: typeof object.description === "string" ? object.description : "", source, settings, problems };
 }

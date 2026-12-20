@@ -22,6 +22,7 @@ initTheme("dark");
 const { default: rows } = await import("../../compact-tool-rows/index.ts");
 const { rowOptions, rowTheme } = await import("../../compact-tool-rows/drawing.ts");
 const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
+const { loaderStyle } = await import("../../compact-tool-rows/matrix-loaders.ts");
 const { PICKER_SETTINGS, settingName, settingsObject, valueOf } = await import("../../compact-tool-rows/settings-picker-format.ts");
 const { listThemes, settingsText } = await import("../../compact-tool-rows/themes.ts");
 const { parseTheme } = await import("../../compact-tool-rows/theme-format.ts");
@@ -84,6 +85,9 @@ for (const file of builtIn) {
     if (live !== valueOf(entry.settings, spec)) failures.push(`${name}: the rows draw ${settingName(spec)} ${live}, the theme sets ${valueOf(entry.settings, spec)}`);
   }
   if (currentMotion() !== valueOf(entry.settings, { key: "motion", choices: ["full", "reduced", "off"], fallback: "full" })) failures.push(`${name}: motion is ${currentMotion()}`);
+  // The tree and the running rows draw a loader by loaderStyle(): the theme must set it, not leave it to the default.
+  if (!("loaders" in entry.settings)) failures.push(`${name} does not pick its loaders`);
+  if (loaderStyle() !== entry.settings.loaders) failures.push(`${name}: the tree draws ${loaderStyle()} loaders, the theme sets ${entry.settings.loaders}`);
   const colors = (entry.settings.colors ?? {}) as Record<string, string>;
   for (const [token, value] of Object.entries(colors)) {
     if (ink(token) === theme.fg(token as never, "x")) failures.push(`${name}: ${token} draws as the theme's own, not ${value}`);
@@ -111,7 +115,7 @@ const userDir = join(agentDir, "tatui", "themes");
 mkdirSync(userDir, { recursive: true });
 writeFileSync(join(userDir, "neon.json"), JSON.stringify({ name: "neon", description: "mine", motion: "off" }));
 writeFileSync(join(userDir, "mine.json"), JSON.stringify({ name: "mine", description: "mine too", rows: { output: "spark" }, loaders: "matrix" }));
-writeFileSync(join(userDir, "broken.json"), JSON.stringify({ name: "other", description: "bad", rows: { running: "zoom" } }));
+writeFileSync(join(userDir, "broken.json"), JSON.stringify({ name: "other", description: "bad", rows: { running: "zoom" }, loaders: "zoom" }));
 const listed = listThemes();
 if (listed.filter((entry: { name: string }) => entry.name === "neon").length !== 1 || listed.find((entry: { name: string }) => entry.name === "neon")?.source !== "user") failures.push("the user's neon did not replace the built-in");
 start({ theme: "neon" });
@@ -121,7 +125,7 @@ if (rowOptions().output !== "spark") failures.push(`the user's own theme was not
 if (inForce().loaders !== "matrix") failures.push("a theme's loaders key did not pass through");
 start({ theme: "broken" });
 const brokenStatus = await status();
-if (!brokenStatus.includes('"name" must be "broken"') || !brokenStatus.includes('"rows.running" must be')) failures.push(`/tatui-status does not name the broken theme's faults: ${brokenStatus.split("\n").pop()}`);
+if (!brokenStatus.includes('"name" must be "broken"') || !brokenStatus.includes('"rows.running" must be') || !brokenStatus.includes('"loaders" must be')) failures.push(`/tatui-status does not name the broken theme's faults: ${brokenStatus.split("\n").pop()}`);
 rmSync(userDir, { recursive: true });
 
 // 5. /tatui theme.

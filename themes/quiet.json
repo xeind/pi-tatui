@@ -1,6 +1,7 @@
 {
   "name": "quiet",
-  "description": "Less movement: rows breathe instead of sweep, a spinner for each agent, no gauges.",
+  "description": "Less movement: rows breathe instead of sweep, a spinner for each agent, waves instead of loaders, no gauges.",
+  "loaders": "wave",
   "motion": "reduced",
   "rows": { "running": "breathe" },
   "timer": { "timeoutGauge": "none" },

@@ -1,6 +1,7 @@
 {
   "name": "high-contrast",
   "description": "Dim text drawn brighter and every state named in a strong colour, for bright rooms and tired eyes.",
+  "loaders": "matrix",
   "colors": { "dim": "muted", "muted": "text", "borderMuted": "border", "thinkingText": "text" },
   "rows": { "finish": "full" },
   "tree": { "foldedHeader": "counts" }

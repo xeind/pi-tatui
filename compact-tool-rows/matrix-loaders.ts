@@ -4,9 +4,9 @@
 // /tatui-setup's preview draws with `loaderText` too.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Color, foregroundAnsi } from "@earendil-works/pi-tui";
-import { existsSync, readFileSync } from "node:fs";
-import { blend, settingsPath } from "./drawing.ts";
+import { blend } from "./drawing.ts";
 import { loopMs } from "./frame-clock.ts";
+import { settingsText } from "./themes.ts";
 import {
   DEFAULT_LOADER_STYLE,
   QUIET_RAMP,
@@ -53,9 +53,9 @@ export function applyLoaderSettings(next: LoaderStyle): void {
   style = next;
 }
 
-/** Read `"loaders"` from the settings file. Returns what is wrong with it. */
+/** Read `"loaders"` from the settings file, over the theme it names. Returns what is wrong with it. */
 export function loadLoaderSettings(): string[] {
-  const { loaders, problems } = parseLoaderSettings(existsSync(settingsPath()) ? readFileSync(settingsPath(), "utf8") : "{}");
+  const { loaders, problems } = parseLoaderSettings(settingsText() ?? "{}");
   applyLoaderSettings(loaders);
   return problems;
 }

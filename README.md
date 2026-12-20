@@ -47,7 +47,8 @@ code panel) as the cursor moves. Enter on the summary saves `~/.pi/agent/pi-tatu
 changes nothing. The first session after install names the command once, in a dim line.
 
 `/tatui theme` lists the themes, and `/tatui theme <name>` switches at once. Six ship with the
-package: `default`, `quiet`, `dense`, `high-contrast`, `mono` and `neon`. A theme is a JSON file
+package: `default`, `quiet`, `dense`, `high-contrast`, `mono` and `neon`; `quiet` and `mono` draw
+waves, the others dot-matrix loaders. A theme is a JSON file
 with a `name`, a `description` and any of the [settings](#settings):
 
 ```json
