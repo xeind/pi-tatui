@@ -129,13 +129,20 @@ export function panelRows(text: string, lang: string | undefined, width: number,
   });
 }
 
+/** The Markdowns already tagged for the word map. */
+const tagged = new WeakSet<object>();
+
 export function registerCodePanel(pi: ExtensionAPI): void {
   let ui: ExtensionContext["ui"] | undefined;
 
   const wrapper = (original: RenderToken): RenderToken => function (token, width, nextTokenType, ...rest) {
     // The word map reads a reply's inline code, bold text, links and headings only while this patch holds.
+    // Once per Markdown: renderToken runs for every block, and the tags are read only when asked.
     const markdown = this as unknown as Component;
-    tagWords(markdown, "reply", () => (patchStates().get("code panel")?.state === "held" ? markdownWords(renderedTokens(markdown)) : []));
+    if (!tagged.has(markdown)) {
+      tagged.add(markdown);
+      tagWords(markdown, "reply", () => (patchStates().get("code panel")?.state === "held" ? markdownWords(renderedTokens(markdown)) : []));
+    }
     if (token.type === "blockquote" && ui?.theme && !this.theme[QUOTE_EDGE]) {
       const edge = quoteEdge(rowTheme(ui.theme));
       if (!edge) return original.call(this, token, width, nextTokenType, ...rest);

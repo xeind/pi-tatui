@@ -294,6 +294,19 @@ if (PATCH_OFF) {
   process.exit(0);
 }
 
+// A reply drawn once, as a loaded or resumed session draws it: its words are tagged from that first
+// frame, with no second render.
+{
+  const name = "reply, first frame";
+  terminal.columns = 100;
+  const fresh = reply("Run `npm test` and read [the guide](https://example.dev).");
+  documentRows.addChild(fresh);
+  fullScreen.draw();
+  const kinds = wordTargets((tag) => tag.source === "reply").map((tag) => tag.kind).join(" ");
+  if (kinds !== "code link") fail(name, `after one frame the reply's tags are ${JSON.stringify(kinds)}, not "code link"`);
+  documentRows.removeChild(fresh);
+}
+
 // The input box: whatever editor pi draws is tagged where it is drawn, another extension's (it types
 // in capitals) and pi's own alike; typing and the cursor are the editor's own.
 {
