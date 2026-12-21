@@ -190,7 +190,7 @@ function breakableUi() {
   return { state, ui };
 }
 
-function loadOn(ui: object) {
+function loadOn(ui: object, getSessionName: () => string | undefined = () => undefined) {
   const handlers = new Map<string, Function[]>();
   const pi: any = {
     on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
@@ -206,7 +206,7 @@ function loadOn(ui: object) {
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
-  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } });
+  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName } });
 }
 
 /** A prototype as a plain record: the check reads and writes its methods by name. */
@@ -236,6 +236,8 @@ async function checkThrows(): Promise<number> {
     code: ["pi code"],
     copy: "pi copy",
     input: "pi input",
+    /** The titles pi's own setTitle wrote. */
+    titles: [] as string[],
   };
   const protos = {
     prompt: slots(UserMessageComponent.prototype),
@@ -245,6 +247,7 @@ async function checkThrows(): Promise<number> {
     bash: slots(BashExecutionComponent.prototype),
     code: slots(Markdown.prototype),
     screen: slots(TuiAltScreen.prototype),
+    terminal: slots(ProcessTerminal.prototype),
   };
   protos.prompt.render = () => pi.prompt;
   protos.queued.render = () => pi.queued;
@@ -254,8 +257,14 @@ async function checkThrows(): Promise<number> {
   protos.code.renderToken = () => pi.code;
   protos.screen.getActiveSelectionText = () => pi.copy;
   protos.screen.handleTerminalInput = () => pi.input;
+  protos.terminal.setTitle = (title: string) => pi.titles.push(title);
   const { state, ui } = breakableUi();
-  loadOn(ui);
+  // The title's patch reads the session's name for pi's own title: a session manager that throws stands for a break there.
+  let namesBroken = false;
+  loadOn(ui, () => {
+    if (namesBroken) throw new Error("session manager changed");
+    return undefined;
+  });
   const wrapped = {
     prompt: method(protos.prompt, "render"),
     queued: method(protos.queued, "render"),
@@ -265,6 +274,7 @@ async function checkThrows(): Promise<number> {
     code: method(protos.code, "renderToken"),
     copy: method(protos.screen, "getActiveSelectionText"),
     input: method(protos.screen, "handleTerminalInput"),
+    title: method(protos.terminal, "setTitle"),
   };
   const failed: string[] = [];
   const expect = (name: string, got: unknown, want: unknown) => {
@@ -289,6 +299,13 @@ async function checkThrows(): Promise<number> {
     throw new Error("hook broke");
   });
   expect("fullscreen hover", wrapped.input.call({}, "\x1b[<35;1;1M"), pi.input);
+  // A title written while the patch's own code throws: pi writes it once, not again on the fall back.
+  namesBroken = true;
+  wrapped.title.call({}, "build: running");
+  expect("terminal title", pi.titles, ["build: running"]);
+  namesBroken = false;
+  wrapped.title.call({}, "build: done");
+  expect("terminal title, after", pi.titles, ["build: running", "build: done"]);
   // Each stays off: the next call is pi's, though nothing throws any more.
   expect("prompt bar, after", wrapped.prompt.call({ outputPad: 1 }, 80), pi.prompt);
   expect("code panel, after", wrapped.code.call({}, { type: "code", text: "let a = 1", lang: "ts" }, 80, undefined), pi.code);
@@ -301,7 +318,7 @@ async function checkThrows(): Promise<number> {
   expect("user bash rows", wrapped.bash.call({ cmd: "ls", status: "running", expanded: false, colorKey: "bashMode" }, 80), pi.bash);
   state.broken = true;
   await tick();
-  const features = ["prompt bar", "queued messages", "user bash rows", "thinking line", "compaction line", "code panel", "code copy", "fullscreen hover"];
+  const features = ["prompt bar", "queued messages", "user bash rows", "thinking line", "compaction line", "code panel", "code copy", "fullscreen hover", "terminal title"];
   for (const feature of features) {
     const sent = state.notices.filter((notice) => notice.includes(feature));
     if (sent.length !== 1) failed.push(`${feature}: ${sent.length} notices, want 1`);

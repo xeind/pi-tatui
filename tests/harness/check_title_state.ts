@@ -9,6 +9,7 @@
 //   - Under reduced and off motion the mark is a still `:`, nothing ticks and there is no owner.
 //   - The user's turn has no owner. A renamed session shows its new name.
 //   - Shutdown sets pi's own title once, and nothing after.
+//   - With the "terminal title" patch off, the module sets no title at all.
 //   - At 20 columns, with a session name holding escape codes and wide characters, the title fits
 //     and holds no control character.
 // Usage, from this folder: node --import ./register.mjs check_title_state.ts
@@ -165,6 +166,30 @@ startSession();
 ui.setTitle("theirs");
 send("session_shutdown", { reason: "quit" });
 expect(last() === "theirs", `shutdown wrote over another extension's title: ${JSON.stringify(last())}`);
+
+// 9. With the "terminal title" patch off (PI_TATUI_SAFE=1), nothing sees who else writes the title:
+// the module writes nothing, through a turn, a prompt, a rename and shutdown.
+process.env.PI_TATUI_SAFE = "1";
+const offAt = titles.length;
+startSession();
+terminal.setTitle("π - project-x");
+send("agent_start");
+send("ui_prompt_start", { kind: "confirm", title: "Allow rm?" });
+send("ui_prompt_end", { kind: "confirm" });
+for (let ms = 0; ms < 1_000; ms += 40) {
+  clock += 40;
+  tick();
+}
+send("agent_settled", { aborted: false });
+ui.setTitle("theirs");
+send("session_info_changed", { name: "renamed" });
+send("agent_start");
+send("agent_settled", { aborted: false });
+send("session_shutdown", { reason: "quit" });
+const offTitles = titles.slice(offAt);
+expect(offTitles.join("|") === "π - project-x|theirs", `with the patch off the title was set to ${JSON.stringify(offTitles)}, want only pi's and the other extension's`);
+expect(FRAMES.size === 0, `with the patch off: ${FRAMES.size} frame owners`);
+delete process.env.PI_TATUI_SAFE;
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(

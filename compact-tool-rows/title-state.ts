@@ -10,7 +10,7 @@ import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, visibleWidth } from "@earendil-works/pi-tui";
 import { currentMotion, runFrames, stopFrames } from "./frame-clock.ts";
-import { patchMethod } from "./pi-patches.ts";
+import { guardedCall, patchMethod } from "./pi-patches.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { type RunState, TITLE_PREFIX, piTitle, titleMark, withoutControls } from "./title-format.ts";
 
@@ -19,7 +19,7 @@ type SetTitle = (this: unknown, title: string) => void;
 
 const owner = {};
 let state: RunState = "yours";
-/** How to reach this session's title; undefined without a UI or with the plugin off. */
+/** How to reach this session's title; undefined without a UI, with the plugin off or the patch off. */
 let target: { setTitle(title: string): void; name(): string; piTitle(): string } | undefined;
 /** The title this module last set. */
 let lastTitle: string | undefined;
@@ -83,10 +83,13 @@ export function registerTitleState(pi: ExtensionAPI): void {
   const watch = patchMethod<SetTitle>("terminal title", ProcessTerminal?.prototype, "setTitle", ORIGINAL, (original) =>
     function (this: unknown, title: string) {
       original.call(this, title);
-      written(title);
+      // Guarded here: a throw that reached the patch's wrapper would make it write the title again.
+      guardedCall("terminal title", () => written(title));
     },
   );
-  if (!pluginEnabled("titleState")) return;
+  // Without the patch nothing sees another extension or pi write the title: writing it blind would
+  // cover theirs, so the title is left alone.
+  if (!watch || !pluginEnabled("titleState")) return;
   pi.on("session_start", (_event, ctx) => {
     // The handler's own context, as pi's title reads it: pi's action methods are not bound in every caller yet.
     const cwdName = basename(ctx.cwd);
@@ -96,12 +99,6 @@ export function registerTitleState(pi: ExtensionAPI): void {
       : undefined;
     lastTitle = undefined;
     yielded = false;
-    show();
-  });
-  // Without the patch (patches off) nothing sees pi write its title on a rename: put the mark back here.
-  pi.on("session_info_changed", () => {
-    if (yielded) return;
-    lastTitle = undefined;
     show();
   });
   // Leave the title as pi would: its own, never a spinner frame; a title someone else set stays.
