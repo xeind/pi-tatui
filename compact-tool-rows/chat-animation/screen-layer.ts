@@ -57,8 +57,12 @@ export type ScreenLayerSpec = {
    * layer that follows pi's state (a scroll position), without update() calls or frames of its own.
    */
   redrawKey?(): string;
-  /** Makes the layer clickable: a click on a cell it drew comes here, and pi never sees it. */
-  onClick?(click: LayerClick): void;
+  /**
+   * Makes the layer clickable: a press on a cell it drew comes here, and pi never sees it. Return
+   * false to hand that press to pi instead, so a drag from the cell selects text as it would without
+   * the layer.
+   */
+  onClick?(click: LayerClick): boolean | void;
   /**
    * The pointer moved onto a cell the layer drew (the cell inside its box), or off its cells
    * (undefined). pi sees the move too.

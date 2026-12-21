@@ -4,7 +4,9 @@
 // on their shared base class: while a layer is up it stamps only the covered cells onto the visible
 // rows. On the full screen, pi's own input listener runs before any extension's and takes every mouse
 // report, so a second wrapper, on TuiAltScreen's handleViewportInput, hands a click on a clickable
-// layer's cells to that layer first. A patch of pi's internals, through pi-patches.ts ("screen fx"):
+// layer's cells to that layer first. Outside a scroll view (the dock: status, widgets, editor, footer)
+// pi copies a selection from the rows it last wrote, which hold the layers' cells: the input wrapper
+// and two more, on TuiAltScreen's copy key path, have pi read its own rows instead. A patch of pi's internals, through pi-patches.ts ("screen fx"):
 // off with PI_TATUI_SAFE=1 or "patches": false, and a throw hands that frame and every later one to
 // pi and stops every layer. /confetti is one layer; with the patch off it appends its in-chat entry.
 import type { Theme } from "@earendil-works/pi-coding-agent";
@@ -19,6 +21,7 @@ import { Stage } from "./stage.ts";
 export type Run = { x: number; width: number; text: string };
 type ApplyLineResets = (this: unknown, lines: string[]) => string[];
 type ViewportInput = (this: unknown, data: string) => unknown;
+type SelectionRead = (this: unknown, ...args: never[]) => unknown;
 /**
  * What the wrapper reads of pi-tui's screen: its terminal's size, on the alt screen whether it is up,
  * and its overlays with the box each took in the frame being drawn (private to pi-tui; absent reads
@@ -32,6 +35,13 @@ type Screen = {
 
 const ORIGINAL = Symbol.for("pi-tatui.screen-fx");
 const ORIGINAL_INPUT = Symbol.for("pi-tatui.screen-fx.input");
+const ORIGINAL_HAS_SELECTION = Symbol.for("pi-tatui.screen-fx.has-selection");
+const ORIGINAL_COPY_SELECTION = Symbol.for("pi-tatui.screen-fx.copy-selection");
+/**
+ * Each alt screen's rows in the frame it last drew, as pi made them before the layers were stamped
+ * on; no entry when no layer drew. pi keeps the stamped rows (previousScreen) to diff the next frame.
+ */
+const piRows = new WeakMap<object, string[]>();
 /** The confetti playing now, if any. */
 let confetti: ScreenLayerHandle | undefined;
 
@@ -198,10 +208,13 @@ const wrap = (original: ApplyLineResets): ApplyLineResets =>
     const screen = this as Screen;
     const theme = layerRegistry().theme;
     // Leaving the alt screen, pi-tui prints the document back into the terminal: never with a layer in it.
+    piRows.delete(screen);
     if (!layerRegistry().layers.size || !theme || screen.altScreenActive === false) return original.call(this, lines);
     try {
       const stage = composeLayers(screen, theme);
       if (!stage) return original.call(this, lines);
+      // pi's own rows, for its copy; pi's applyLineResets changes the array it is given.
+      if (screen.altScreenActive) piRows.set(screen, original.call(this, lines.slice()));
       const { columns, rows } = screen.terminal;
       // The main screen passes its whole document and shows its last `rows` lines; the alt screen passes the screen.
       const top = Math.max(0, lines.length - rows);
@@ -247,16 +260,38 @@ function hoverAt(x: number, y: number): void {
 let pressed = false;
 const SGR_MOUSE = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/;
 
-/** pi-tui's full-screen input listener, wrapped: a click on a clickable layer's cells goes to that layer only. */
+/**
+ * Run `read` with pi's own rows of its last frame in place of the stamped ones it keeps
+ * (previousScreen, private to pi-tui): what pi selects and copies there is its text, not a layer's.
+ */
+function withPiRows<T>(screen: unknown, read: () => T): T {
+  const slots = screen as { previousScreen?: unknown };
+  const own = piRows.get(slots);
+  const stamped = slots.previousScreen;
+  if (!own || !Array.isArray(stamped) || stamped.length !== own.length) return read();
+  slots.previousScreen = own;
+  try {
+    return read();
+  } finally {
+    // A frame drawn meanwhile set rows of its own: those stay.
+    if (slots.previousScreen === own) slots.previousScreen = stamped;
+  }
+}
+
+/**
+ * pi-tui's full-screen input listener, wrapped: a click on a clickable layer's cells goes to that
+ * layer only, and pi selects and copies (on release) from its own rows.
+ */
 const wrapInput = (original: ViewportInput): ViewportInput =>
   function (this: unknown, data: string): unknown {
+    const toPi = () => withPiRows(this, () => original.call(this, data));
     const mouse = SGR_MOUSE.exec(data);
-    if (!mouse) return original.call(this, data);
+    if (!mouse) return toPi();
     const code = Number(mouse[1]);
     // Bits 2-4 are shift, alt and ctrl; 32 is a move, 64 and up the wheel and extra buttons.
     const button = code & 3;
     if (mouse[4] === "m") {
-      if (!pressed) return original.call(this, data);
+      if (!pressed) return toPi();
       pressed = false;
       return { consume: true };
     }
@@ -264,16 +299,25 @@ const wrapInput = (original: ViewportInput): ViewportInput =>
     const y = Number(mouse[3]) - 1;
     // A move with no button held: the layers that take hovers hear it, and so does pi.
     if (code & 32 && !(code & (64 | 128)) && button === 3) hoverAt(x, y);
-    if (code & (32 | 64 | 128) || button === 3) return original.call(this, data);
+    if (code & (32 | 64 | 128) || button === 3) return toPi();
     const hit = layerAt(x, y);
-    if (!hit?.drawn) return original.call(this, data);
-    pressed = true;
+    if (!hit?.drawn) return toPi();
+    let taken = true;
     try {
-      hit.spec.onClick?.({ x: x - hit.drawn.box.x, y: y - hit.drawn.box.y, button });
+      taken = hit.spec.onClick?.({ x: x - hit.drawn.box.x, y: y - hit.drawn.box.y, button }) !== false;
     } catch {
       // A broken click handler is that layer's own fault; the click still goes nowhere else.
     }
+    // A press the layer turned down is pi's: a drag from there selects text.
+    if (!taken) return toPi();
+    pressed = true;
     return { consume: true };
+  };
+
+/** pi-tui's copy key path (hasActiveSelection, copyActiveSelectionToClipboard), wrapped: it reads pi's own rows. */
+const wrapSelectionRead = (original: SelectionRead): SelectionRead =>
+  function (this: unknown, ...args: never[]): unknown {
+    return withPiRows(this, () => original.apply(this, args));
   };
 
 /**
@@ -288,11 +332,18 @@ export function installScreenFx(): { restore(): void } | undefined {
   const proto: object | undefined = TuiAltScreen?.prototype;
   const input = proto && typeof Reflect.get(proto, "handleViewportInput") === "function" ? patchMethod<ViewportInput>("screen fx", proto, "handleViewportInput", ORIGINAL_INPUT, wrapInput) : undefined;
   layerRegistry().clicks = input !== undefined;
+  // Without pi's copy key path the layers still draw; that copy off a scroll view may hold their cells.
+  const reads = [
+    ["hasActiveSelection", ORIGINAL_HAS_SELECTION],
+    ["copyActiveSelectionToClipboard", ORIGINAL_COPY_SELECTION],
+  ] as const;
+  const selection = reads.map(([method, key]) => (proto && typeof Reflect.get(proto, method) === "function" ? patchMethod<SelectionRead>("screen fx", proto, method, key, wrapSelectionRead) : undefined));
   return {
     restore() {
       pressed = false;
       hovered = undefined;
       layerRegistry().clicks = false;
+      for (const read of selection) read?.restore();
       input?.restore();
       drawing.restore();
     },

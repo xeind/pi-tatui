@@ -45,6 +45,8 @@ const SLOTS: Slot[] = [
   slot("user bash rows", BashExecutionComponent.prototype, "render"),
   slot("screen fx", Object.getPrototypeOf(TuiAltScreen.prototype), "applyLineResets"),
   slot("screen fx", TuiAltScreen.prototype, "handleViewportInput"),
+  slot("screen fx", TuiAltScreen.prototype, "hasActiveSelection"),
+  slot("screen fx", TuiAltScreen.prototype, "copyActiveSelectionToClipboard"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {

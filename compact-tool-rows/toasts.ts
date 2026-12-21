@@ -135,7 +135,9 @@ function sync(now = Date.now()): void {
       draw: drawStack,
       onClick: ({ x, y }) => {
         const mark = registry.marks.find((at) => at.x === x && at.y === y);
-        if (mark) closeToast(mark.id);
+        // Off the ✕, the press is pi's: a drag from a card selects the text under it.
+        if (!mark) return false;
+        closeToast(mark.id);
       },
       onStop: () => {
         // The patch fell back or the session ended: the toasts go with the layer.

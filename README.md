@@ -187,7 +187,8 @@ pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on
 layer draws again only after `update()`, or when what its `redrawKey()` returns changes (read on
 every frame pi draws); one with `movesUntil` runs on the frame clock until
 then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
-`onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
+`onClick`, a click on a cell the layer drew goes to it and pi never sees it, unless `onClick`
+returns `false`: then pi gets the press, so a drag from that cell selects text. Every other
 click and key goes to pi. With `onHover`, the layer hears the pointer move onto its cells and
 off them; pi hears the moves too. The layers need pi-tatui's screen fx patch (the `overlays`
 plugin), so check
