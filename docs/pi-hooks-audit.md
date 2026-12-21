@@ -1,6 +1,6 @@
 # pi-tatui's patches against pi's public API
 
-pi-tatui patches nine private parts of pi (`compact-tool-rows/pi-patches.ts`, listed by
+pi-tatui patches ten private parts of pi (`compact-tool-rows/pi-patches.ts`, listed by
 `/tatui-status`). A pi update can break any of them; each then falls back to pi's own drawing.
 This audit asks, for each patch, whether pi 1.10.0 now has a public, documented API that does the
 same job.
@@ -13,7 +13,7 @@ and `@earendil-works/pi-tui` 1.10.0. Paths below are inside those packages; `typ
 
 One patch can move in part: the thinking line hides hidden thinking through
 `ctx.ui.setHiddenThinkingLabel("")`. Its other job, colouring bold text in replies, has no public
-API, so the patch stays for that. The other eight have no public replacement.
+API, so the patch stays for that. The other nine have no public replacement.
 
 | Patch | What it overrides | Public API that could replace it | Verdict |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ API, so the patch stays for that. The other eight have no public replacement.
 | code panel | `Markdown.prototype.renderToken` (`compact-tool-rows/code-panel.ts:143`): fenced code as a tinted panel, shell code coloured by part | None. `registerMarkdownTransformer` returns Markdown, which cannot tint a block. `MarkdownTheme.codeBlock` and `highlightCode` (`pi-tui dist/components/markdown.d.ts:29-40`) are set by pi, not by extensions | none |
 | code copy | `TuiAltScreen.prototype.getActiveSelectionText` (`compact-tool-rows/code-panel.ts:145`): a copy of a code-panel row leaves out the panel's pad cell and margin | None. `TuiAltScreenOptions.copySelection` (`pi-tui dist/tui-alt-screen.d.ts:34`) is a constructor option pi itself sets (`dist/modes/interactive/tui-renderer.js:23`); extensions cannot reach it | none |
 | screen fx | `applyLineResets` on the base class of `TuiMainScreen` and `TuiAltScreen` (`compact-tool-rows/chat-animation/screen-fx.ts:153`): `/confetti` drawn over the whole screen, see-through | None. `ctx.ui.custom(..., { overlay: true, overlayOptions })` (`types.d.ts:145`) draws an opaque overlay: `OverlayOptions` (`pi-tui dist/tui.d.ts:144-171`) has size, anchor, margin, visibility and `nonCapturing`, but no option to leave the cells under its spaces | none |
+| terminal title | `ProcessTerminal.prototype.setTitle` (`compact-tool-rows/title-state.ts`): sees every title written, so the run-state mark goes back on after pi writes its own (after every `session_start` and on a rename) and stays off a title another extension set | None. `ctx.ui.setTitle` (`types.d.ts:136`) writes a title but has no getter and no event; `session_info_changed` covers only a rename, and fires after pi's write | none |
 
 ## What moved
 
@@ -40,7 +41,7 @@ session start. Another extension that sets its own label after pi-tatui wins: it
 
 ## What is left
 
-Requests for the eight others, and for the bold colour, are drafted outside this repository.
+Requests for the nine others, and for the bold colour, are drafted outside this repository.
 In order of risk: code panel, code copy, see-through overlays (screen fx), then fullscreen
 input, the built-in message renderers (prompt bar, queued messages, compaction line, user bash
 rows) and a theme token for bold reply text.

@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AssistantMessageComponent, BashExecutionComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
-import { Markdown, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
+import { Markdown, ProcessTerminal, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import rows from "../../compact-tool-rows/index.ts";
 import userMessageBar from "../../user-message-bar.ts";
@@ -45,6 +45,7 @@ const SLOTS: Slot[] = [
   slot("user bash rows", BashExecutionComponent.prototype, "render"),
   slot("screen fx", Object.getPrototypeOf(TuiAltScreen.prototype), "applyLineResets"),
   slot("screen fx", TuiAltScreen.prototype, "handleViewportInput"),
+  slot("terminal title", ProcessTerminal.prototype, "setTitle"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {
@@ -145,7 +146,7 @@ else process.env.PI_CODING_AGENT_DIR = home;
 
 result = run();
 const status = await result.status();
-const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"];
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx", "terminal title"];
 for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
 if ((status?.match(/ held$/gm) ?? []).length !== FEATURES.length) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
 if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);

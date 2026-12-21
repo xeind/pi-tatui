@@ -19,7 +19,10 @@ export function titleMark(state: RunState, now: number, motion: Motion): string 
   return TITLE_SPINNER[Math.floor(now / TITLE_FRAME_MS) % TITLE_SPINNER.length];
 }
 
-/** `text` without control characters: a session name must not end the title's escape sequence. */
+/**
+ * `text` without control characters. pi-tui's setTitle takes them out as well; taken out first, the
+ * title is measured as the terminal shows it (visibleWidth counts an escape sequence as no columns).
+ */
 export const withoutControls = (text: string): string => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
 
 /** The title pi sets itself (interactive-mode.js `updateTerminalTitle`). */

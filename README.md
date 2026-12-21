@@ -19,7 +19,7 @@ pi install npm:pi-tatui
 
 Then start pi, or run `/reload` in a running session. Ask pi to run a command: it draws as one
 row with a braille wave and a timer, and ends in ✓ or ✗. Run `/tatui-status`: it should list
-nine patches as `held` (the thinking line as `held + public hook`) and say
+ten patches as `held` (the thinking line as `held + public hook`) and say
 `tui 0.2.0: loaded`.
 
 To try it for one session without adding it to your settings, run `pi -e npm:pi-tatui`.
@@ -234,16 +234,18 @@ into the screen's corner and closes on a click.
 
 ## When pi updates: patches, safe mode and /tatui-status
 
-Most of pi-tatui uses pi's public extension API. For nine of the things above, pi has no
+Most of pi-tatui uses pi's public extension API. For ten of the things above, pi has no
 extension hook, or covers only part of the job. For those, pi-tatui wraps one of pi's drawing
-methods while pi runs; it does not edit pi's files. The nine are:
+methods while pi runs; it does not edit pi's files. The ten are:
 
 - the prompt bar, queued messages and your `!` rows;
 - the compaction line, and the colour of bold text in replies (the thinking line);
 - the fullscreen hover (the highlight under the mouse);
 - code panels, and code copy (a copied panel row holds only the code);
 - the screen fx (screen layers: `/confetti`, the scrollbar map and `screenLayer` drawing over the
-  whole screen, and clicks on them).
+  whole screen, and clicks on them);
+- the terminal title (it sees each title written, so the run-state mark goes back on after pi
+  writes its own and stays off a title another extension set).
 
 A pi update can change those methods. At start-up each wrapper checks that the method and the
 parts it reads are still there; if not, it stays off. If a wrapper fails later, pi's own drawing
@@ -261,6 +263,7 @@ pi-tatui patches of pi 1.10.0:
   code panel        held
   code copy         held
   screen fx         held
+  terminal title    held
 tui 0.2.0: loaded
 ```
 
@@ -278,8 +281,8 @@ To switch every patch off and keep the rest, start pi with `PI_TATUI_SAFE=1`:
 PI_TATUI_SAFE=1 pi
 ```
 
-Or set `"patches": false` in the settings file below. With the patches off, those nine parts
-look as pi draws them. Tool rows, the working state, plans, git diagrams, subagents and the
+Or set `"patches": false` in the settings file below. With the patches off, those ten parts
+look as pi draws them; the title's mark then shows from the first turn. Tool rows, the working state, plans, git diagrams, subagents and the
 other rare-state lines still draw.
 
 ## Settings
