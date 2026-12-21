@@ -59,6 +59,33 @@ export function boardWords(items: readonly BoardItem[], shown: number): WordHint
   });
 }
 
+/** What markdownWords reads of a marked token. */
+type MarkdownToken = { type: string; text?: string; href?: string; depth?: number; tokens?: MarkdownToken[]; items?: MarkdownToken[] };
+
+/** An inline token's text as pi's Markdown prints it, styles aside. */
+const inlineText = (token: MarkdownToken): string => (token.type === "codespan" || !token.tokens ? (token.text ?? "") : token.tokens.map(inlineText).join(""));
+
+/**
+ * The words of a markdown text, from the tokens pi's Markdown rendered: inline code, bold text, links
+ * and headings, in reading order and with no row, so findHints follows them through the wrapped lines.
+ * Each starts where its style starts. Code blocks are the code panel's, not words.
+ */
+export function markdownWords(tokens: readonly MarkdownToken[]): WordHint[] {
+  const words: WordHint[] = [];
+  const walk = (token: MarkdownToken) => {
+    if (token.type === "code") return;
+    if (token.type === "heading") words.push({ kind: "heading", text: inlineText(token).trim(), styled: true, meta: { depth: token.depth ?? 1 } });
+    else if (token.type === "codespan") words.push({ kind: "code", text: token.text ?? "", styled: true });
+    else if (token.type === "strong") words.push({ kind: "bold", text: inlineText(token).trim(), styled: true });
+    else if (token.type === "link") words.push({ kind: "link", text: inlineText(token).trim(), styled: true, meta: { href: token.href ?? "" } });
+    // A heading, a bold run and a link are words whole: what is inside them is not walked again.
+    if (token.type === "heading" || token.type === "strong" || token.type === "link") return;
+    for (const child of [...(token.tokens ?? []), ...(token.items ?? [])]) walk(child);
+  };
+  for (const token of tokens) walk(token);
+  return words;
+}
+
 /** A toast's words by its two rows: the title's on row 0, the text's on row 1. */
 export type ToastWord = { kind: WordKind; text: string; row: 0 | 1; meta?: Readonly<Record<string, string | number>> };
 

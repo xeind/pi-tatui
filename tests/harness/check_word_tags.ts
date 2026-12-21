@@ -17,6 +17,9 @@ import { attachWordMap, wordTargets } from "../../compact-tool-rows/word-tags.ts
 import { type WordKind, type WordTag, lineCells } from "../../compact-tool-rows/word-tags-format.ts";
 
 const PRINT = process.argv.includes("print");
+// With pi-tatui's patches off, the code panel patch is off: a reply has no tags at all.
+const PATCH_OFF = process.argv.includes("patch-off");
+if (PATCH_OFF) process.env.PI_TATUI_SAFE = "1";
 const HOUR = 3_600_000;
 let clock = 1_000_000_000_000;
 Date.now = () => clock;
@@ -44,6 +47,9 @@ writeFileSync(join(packageDir, "status.mjs"), `console.log(${JSON.stringify(JSON
 process.env.PI_CODING_AGENT_DIR = agentDir;
 process.env.DSA_HOME = join(agentDir, "dsa");
 
+// pi's theme draws bold through chalk, which prints no codes off a terminal; pi on a terminal prints them.
+const { default: chalk } = await import(`${PI_MODULES}chalk/source/index.js`);
+chalk.level = 3;
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("dark");
 const piModule = await import("@earendil-works/pi-coding-agent");
@@ -157,6 +163,10 @@ add("subagent tree", tree, ["agent", "state", "duration"]);
 const finish = (record: object) => entryRenderers.get(FINISH_ENTRY)!({ data: record }, {}, theme) as Component;
 add("finish line, checks", finish({ key: "panel-note", agent: "implementer", state: "done", ranMs: 250_000, tools: 12, checks: "pass" }), ["agent", "state", "duration", "checks"]);
 add("finish line, failed", finish({ key: "日本語-key", agent: "reviewer", state: "failed", ranMs: 4_000 }), ["agent", "state", "duration"]);
+const reply = (text: string) => new piModule.AssistantMessageComponent({ role: "assistant", content: [{ type: "text", text }], timestamp: clock } as any, true);
+const REPLY = `## Word map\n\nRun \`npm test\` in a **clean tree**, then read [the guide](https://example.dev/guide) and \`a\`.\n\n- a list item with \`日本語\` code\n\n\`\`\`ts\nconst skipped = "code block";\n\`\`\``;
+add("reply", reply(REPLY), PATCH_OFF ? [] : ["heading", "code", "bold", "link"]);
+if (PATCH_OFF) cases.splice(0, cases.length - 1);
 
 // The tree asks the stand-in CLI for its workflow, then draws its calls.
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -218,6 +228,7 @@ for (const { name, component, kinds, also = [] } of cases) {
     fullScreen.draw();
     const tags = wordTargets();
     checkTags(name, width, tags);
+    if (PATCH_OFF && tags.some((tag) => tag.source === "reply")) fail(name, `at ${width}: reply tags with the code panel patch off: ${JSON.stringify(tags.filter((tag) => tag.source === "reply").map((tag) => tag.text))}`);
     if (width === 100) {
       const missing = kinds.filter((kind) => !tags.some((tag) => tag.kind === kind));
       if (missing.length) fail(name, `at 100: no ${missing.join(", ")} tag; tags: ${JSON.stringify(tags.map((tag) => `${tag.kind}:${tag.text}`))}`);
@@ -225,6 +236,18 @@ for (const { name, component, kinds, also = [] } of cases) {
     }
   }
   for (const member of [component, ...also]) documentRows.removeChild(member);
+}
+
+if (PATCH_OFF) {
+  fullScreen.stop();
+  emit("session_shutdown");
+  rmSync(agentDir, { recursive: true, force: true });
+  if (failures.size) {
+    for (const [what, lines] of failures) console.log(`FAIL ${what}: ${lines.length} faults, first ${lines[0]}`);
+    process.exit(1);
+  }
+  console.log(`ok · with the code panel patch off, a reply has no tags at widths 8-160 (${checkedTags} tags checked)`);
+  process.exit(0);
 }
 
 // Above the editor: the board, while the workflow is live.

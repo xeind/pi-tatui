@@ -29,6 +29,15 @@ test("a hint after wide glyphs counts their cells", () => {
   assert.equal(word.col, 7);
 });
 
+test("hints in flowing text follow each other across rows, and a styled one starts where a style does", () => {
+  const lines = ["read a file", "then \x1b[36ma\x1b[39m and \x1b[1mgo\x1b[22m"];
+  const found = findHints(lines, [
+    { kind: "code", text: "a", styled: true },
+    { kind: "bold", text: "go", styled: true },
+  ]);
+  assert.deepEqual(found.map((word) => [word.kind, word.row, word.col]), [["code", 1, 5], ["bold", 1, 11]]);
+});
+
 test("a view's line inside its parent's: 0 as drawn, its place when padded, none when missing", () => {
   assert.equal(columnOffset("abc", "abc"), 0);
   assert.equal(columnOffset(" \x1b[2m abc  \x1b[0m", "abc   "), 2);
