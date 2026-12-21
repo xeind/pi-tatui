@@ -42,6 +42,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_scrollbar_cell.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_scrollbar_tool_rows.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_scrollbar_map.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_word_tags.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_subagent_board.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_matrix_loaders.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_hover_bg.ts | tail -1)

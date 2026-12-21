@@ -17,6 +17,10 @@ import { blend, truncatePlain } from "./drawing.ts";
 import { callColumns } from "./format.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsObject } from "./settings-picker-format.ts";
+import { anchorBox } from "./chat-animation/screen-layer.ts";
+import { type ToastWord, finishToastWords } from "./word-hints.ts";
+import { tagScreenWords } from "./word-tags.ts";
+import { type WordTag, findHints } from "./word-tags-format.ts";
 import type { FinishRecord } from "./subagent-finish.ts";
 import type { AgentState } from "./subagent-format.ts";
 import { settingsText } from "./themes.ts";
@@ -45,12 +49,21 @@ import {
   workflowToast,
 } from "./toast-format.ts";
 
-type Toast = ToastSpec & { id: number; bornAt: number; holdMs: number };
+type Toast = ToastSpec & { id: number; bornAt: number; holdMs: number; words?: readonly ToastWord[] };
 /** Where a card's ✕ was last drawn, in the layer's box, for clicks. */
 type CloseMark = { id: number; x: number; y: number };
 
 /** On globalThis: an extension's copy of this module (through pi-tatui/draw) stacks its toasts with pi-tatui's. */
-type Registry = { toasts: Toast[]; seq: number; layer?: ScreenLayerHandle; wake?: ReturnType<typeof setTimeout>; marks: CloseMark[] };
+type Registry = {
+  toasts: Toast[];
+  seq: number;
+  layer?: ScreenLayerHandle;
+  wake?: ReturnType<typeof setTimeout>;
+  marks: CloseMark[];
+  /** The words the stack last drew, in the layer's box, for the word map; and whether the map reads them. */
+  words?: WordTag[];
+  tagged?: boolean;
+};
 const REGISTRY = Symbol.for("pi-tatui.toasts");
 const registry: Registry = ((globalThis as Record<symbol, Registry | undefined>)[REGISTRY] ??= { toasts: [], seq: 0, marks: [] });
 
@@ -71,6 +84,7 @@ function drawStack(stage: Stage, now: number, theme: Theme): void {
   const layer = stage.layer();
   const bg = theme.colors.selectedBg;
   const marks: CloseMark[] = [];
+  const words: WordTag[] = [];
   const shown = registry.toasts.slice(0, MAX_SHOWN);
   shown.forEach((toast, index) => {
     const top = index * (CARD_ROWS + CARD_GAP);
@@ -95,6 +109,12 @@ function drawStack(stage: Stage, now: number, theme: Theme): void {
     layer.put(shift + 4, top, title, { fg: fade("text"), bg, bold: true });
     layer.put(shift + 4 + visibleWidth(title), top, pad(title) + (close ? "✕ " : ""), { fg: fade("muted"), bg });
     if (close && shift === 0) marks.push({ id: toast.id, x: width - 2, y: top });
+    // A card at rest gives the word map its words; a sliding one is not where it will stay.
+    if (shift === 0 && toast.words) {
+      for (const word of findHints([title, top + 1 < rows ? text : ""], toast.words)) {
+        words.push({ kind: word.kind, text: word.text, row: top + word.row, col: 4 + word.col, width: word.width, source: "toast", ...(word.meta ? { meta: word.meta } : {}) });
+      }
+    }
     if (top + 1 >= rows) return;
     layer.put(shift, top + 1, "▌", edge);
     layer.put(shift + 1, top + 1, `   ${text}${pad(text)}${" ".repeat(close)}`, { fg: fade("muted"), bg });
@@ -106,6 +126,13 @@ function drawStack(stage: Stage, now: number, theme: Theme): void {
     layer.put(width - visibleWidth(label), moreRow, label, { fg: theme.colors.dim, bg });
   }
   registry.marks = marks;
+  registry.words = words;
+}
+
+/** The toasts' words on a `columns` x `rows` screen, for the word map. */
+function screenWords(columns: number, rows: number): WordTag[] {
+  const box = registry.layer?.active ? anchorBox(ANCHOR, columns, rows) : undefined;
+  return box ? (registry.words ?? []).map((word) => ({ ...word, row: box.y + word.row, col: box.x + word.col })) : [];
 }
 
 /**
@@ -161,10 +188,11 @@ function closeToast(id: number): void {
 }
 
 /** Show a toast that holds `holdMs`; false when the screen layer cannot draw it. */
-function raise(spec: ToastSpec, holdMs: number): boolean {
+function raise(spec: ToastSpec, holdMs: number, words?: readonly ToastWord[]): boolean {
   if (!screenLayerAvailable()) return false;
   const { title, text, tone } = spec;
-  registry.toasts.unshift({ title, text, tone, id: registry.seq++, bornAt: Date.now(), holdMs });
+  if (!registry.tagged) registry.tagged = !!tagScreenWords(screenWords);
+  registry.toasts.unshift({ title, text, tone, id: registry.seq++, bornAt: Date.now(), holdMs, words });
   sync();
   return registry.layer?.active === true;
 }
@@ -191,12 +219,12 @@ const on = (event: ToastEvent) => events.has(event);
 
 /** A subagent call seen to end. */
 export function toastFinished(record: FinishRecord): void {
-  if (on("callFinished")) raise(finishToast(record), HOLD_MS);
+  if (on("callFinished")) raise(finishToast(record), HOLD_MS, finishToastWords(record));
 }
 
 /** A subagent call seen to start asking. */
 export function toastQuestion(key: string, agent: string | undefined, question: string): void {
-  if (on("question")) raise(questionToast(key, agent, question), QUESTION_HOLD_MS);
+  if (on("question")) raise(questionToast(key, agent, question), QUESTION_HOLD_MS, [{ kind: "agent", text: key, row: 0, meta: { key } }, { kind: "agent", text: agent ?? "command", row: 0, meta: { key } }]);
 }
 
 /** A workflow seen to end. */

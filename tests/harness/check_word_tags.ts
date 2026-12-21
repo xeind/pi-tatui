@@ -1,0 +1,300 @@
+// The word map (word-tags.ts): every word pi-tatui tags on pi's screen stands exactly where its tag
+// says. Views are built as pi builds them (pi's ToolExecutionComponent, AssistantMessageComponent,
+// the editor) and mounted in pi's real full screen (TuiAltScreen, createChatViewport), scrollbar on:
+//   - at every width from 8 to 160, each tag wordTargets() gives has its text in the screen cells at
+//     its row and column, and no tag reaches the scrollbar column;
+//   - each case shows the kinds it must at 100 columns (a bash row its tool, command and duration);
+//   - tagging costs under 0.2 ms per drawn row at p95, best of 3 passes.
+// Usage, from this folder: node --import ./register.mjs check_word_tags.ts [print]
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { Container, Text, TuiAltScreen } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
+import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
+import { attachWordMap, wordTargets } from "../../compact-tool-rows/word-tags.ts";
+import { type WordKind, type WordTag, lineCells } from "../../compact-tool-rows/word-tags-format.ts";
+
+const PRINT = process.argv.includes("print");
+const HOUR = 3_600_000;
+let clock = 1_000_000_000_000;
+Date.now = () => clock;
+
+// A stand-in for the pi-durable-subagents status CLI: one workflow with a finished, a failed, an asking and a working call.
+const agentDir = mkdtempSync(join(tmpdir(), "check-word-tags-"));
+const packageDir = join(agentDir, "npm/node_modules/pi-durable-subagents");
+mkdirSync(packageDir, { recursive: true });
+writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: "pi-durable-subagents", bin: { "pi-durable-subagents": "status.mjs" } }));
+const sealed = (key: string, agent: string, status: string, output: string) => ({ key, gen: 1, callId: key, agent, phase: "sealed", startedAt: clock - 90_000, endedAt: clock - 30_000, tools: 4, result: { status, output } });
+const workflow = {
+  wid: "wf-words",
+  name: "word-map",
+  status: "running",
+  startedAt: clock - 90_000,
+  calls: [
+    sealed("panel-note", "implementer", "ok", "Done.\nchecks: pass"),
+    sealed("tasks:1", "reviewer", "failed", "broke"),
+    { key: "push", gen: 1, callId: "push", agent: "delegate", phase: "running", startedAt: clock - 28_000, tools: 2 },
+    { key: "bash-colour", gen: 1, callId: "bash-colour", agent: "worker", phase: "running", startedAt: clock - 60_000, tools: 9 },
+  ],
+  attention: [{ kind: "question", call: "push", text: "Push to origin?" }],
+};
+writeFileSync(join(packageDir, "status.mjs"), `console.log(${JSON.stringify(JSON.stringify(workflow))});\n`);
+process.env.PI_CODING_AGENT_DIR = agentDir;
+process.env.DSA_HOME = join(agentDir, "dsa");
+
+const { initTheme, theme } = await import(PI_THEME);
+initTheme("dark");
+const piModule = await import("@earendil-works/pi-coding-agent");
+const { ToolExecutionComponent } = piModule;
+const { createChatViewport } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/modes/interactive/chat-viewport.js`);
+const { default: compactToolRows } = await import("../../compact-tool-rows/index.ts");
+
+const { installScreenFx } = await import("../../compact-tool-rows/chat-animation/screen-fx.ts");
+const { attachScreenLayers } = await import("../../compact-tool-rows/chat-animation/screen-layer.ts");
+const { toastFinished, clearToasts } = await import("../../compact-tool-rows/toasts.ts");
+const { FINISH_ENTRY } = await import("../../compact-tool-rows/subagent-finish.ts");
+
+const handlers = new Map<string, Function[]>();
+const entryRenderers = new Map<string, Function>();
+const resolvers: ((tool: string, next: () => unknown) => unknown)[] = [];
+const tools = new Map<string, any>();
+const pi: any = {
+  on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
+  events: { on: () => () => {}, emit: () => {} },
+  registerCommand: () => {},
+  registerShortcut: () => {},
+  registerFlag: () => {},
+  getFlag: () => undefined,
+  registerTool: (tool: any) => tools.set(tool.name, tool),
+  registerToolRenderer: (fn: any) => resolvers.push(fn),
+  registerEntryRenderer: (name: string, fn: Function) => entryRenderers.set(name, fn),
+  registerMessageRenderer: () => {},
+  appendEntry: () => {},
+  sendMessage: () => {},
+};
+compactToolRows(pi);
+const tui: any = { requestRender: () => {}, terminal: { rows: 60 }, mode: "fullscreen" };
+/** Widgets above the editor, as pi keeps them: by key, in the dock's status container. */
+const widgets = new Map<string, Component>();
+const widgetRows = new Container();
+const ui: any = {
+  theme,
+  notify: () => {},
+  onTerminalInput: () => () => {},
+  setWidget: (key: string, factory?: Function) => {
+    const old = widgets.get(key);
+    if (old) widgetRows.removeChild(old);
+    widgets.delete(key);
+    const made = factory?.(tui, theme);
+    if (made) {
+      widgets.set(key, made);
+      widgetRows.addChild(made);
+    }
+  },
+  setStatus: () => {},
+  setWorkingMessage: () => {},
+};
+const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, thinkingLevel: "high", sessionManager: { getBranch: () => [], getEntries: () => [] }, getContextUsage: () => ({}) };
+const emit = (name: string, event: object = {}) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
+emit("session_start");
+
+const builtIn: Record<string, (cwd: string) => unknown> = {
+  bash: piModule.createBashToolDefinition, read: piModule.createReadToolDefinition, edit: piModule.createEditToolDefinition, grep: piModule.createGrepToolDefinition,
+};
+const definition = (tool: string): any => resolvers.reduceRight<() => unknown>((next, resolver) => () => resolver(tool, next), () => tools.get(tool) ?? builtIn[tool]?.("/repo"))();
+
+let callCount = 0;
+type Call = { tool: string; args: object; result?: { text: string; details?: object; isError?: boolean }; expanded?: boolean };
+function runCalls(calls: Call[]): any[] {
+  const ids = calls.map(() => `call-${++callCount}`);
+  emit("message_start", { message: { role: "user", content: [{ type: "text", text: "go" }] } });
+  const message = { role: "assistant", content: calls.map((call, i) => ({ type: "toolCall", id: ids[i], name: call.tool, arguments: call.args })) };
+  emit("message_start", { message: { role: "assistant", content: [] } });
+  emit("message_update", { message });
+  emit("message_end", { message });
+  const views = calls.map((call, i) => new ToolExecutionComponent(call.tool, ids[i], call.args, {}, definition(call.tool), tui, "/repo"));
+  for (const [i, call] of calls.entries()) {
+    views[i].setArgsComplete();
+    emit("tool_execution_start", { toolCallId: ids[i], toolName: call.tool, args: call.args });
+    views[i].markExecutionStarted();
+    if (!call.result) continue;
+    const { text, details, isError = false } = call.result;
+    views[i].updateResult({ content: [{ type: "text", text }], details, isError, durationMs: 1_200 }, false);
+    emit("tool_execution_end", { toolCallId: ids[i], toolName: call.tool, result: { content: [{ type: "text", text }], details }, isError });
+    if (call.expanded) views[i].setExpanded(true);
+  }
+  return views;
+}
+const one = (call: Call) => runCalls([call])[0];
+
+const LONG = "the provider closed the connection before the summary arrived, twice, and then once more";
+const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\][^\x07]*\x07/g, "");
+
+/** A case: the view, and the kinds it must show at 100 columns. */
+type Case = { name: string; component: Component; kinds: WordKind[]; also?: Component[] };
+const cases: Case[] = [];
+const add = (name: string, component: Component, kinds: WordKind[], also?: Component[]) => cases.push({ name, component, kinds, also });
+
+add("bash, done", one({ tool: "bash", args: { command: "npm test -- --runInBand" }, result: { text: "PASS src/a.spec.ts" } }), ["tool", "command", "duration"]);
+add("bash, long", one({ tool: "bash", args: { command: `npm test -- --reporter=verbose ${LONG}` }, result: { text: "ok" } }), ["tool", "command", "duration"]);
+add("bash, failed", one({ tool: "bash", args: { command: "cat missing.txt" }, result: { text: "cat: missing.txt: No such file\n\nCommand exited with code 1", isError: true } }), ["tool", "command", "exitCode"]);
+add("read, 日本語 path", one({ tool: "read", args: { path: "/repo/src/日本語/rows.ts" }, result: { text: "export {};" } }), ["tool", "path", "duration"]);
+add("edit", one({ tool: "edit", args: { path: "/repo/src/rows.ts", edits: [{ oldText: "a", newText: "b" }] }, result: { text: "Edited", details: { diff: "+1 b\n-1 a" } } }), ["tool", "path"]);
+const group = runCalls([
+  { tool: "read", args: { path: "/repo/src/one.ts" }, result: { text: "1" } },
+  { tool: "read", args: { path: "/repo/src/two.ts" }, result: { text: "2" } },
+]);
+add("two reads, one row", group[0], ["tool", "duration"], group.slice(1));
+const box = one({ tool: "bash", args: { command: "make" }, result: { text: "make: *** [all] Error 2\n\nCommand exited with code 2", isError: true } });
+add("bash box, opened", box, ["tool", "command", "exitCode", "duration"]);
+add("bash, running", one({ tool: "bash", args: { command: "sleep 30" } }), ["tool", "command"]);
+const text = (value: string) => ({ render: () => [value], invalidate() {} });
+tools.set("subagents", { name: "subagents", renderCall: () => text("subagents run"), renderResult: () => text("started") });
+const tree = one({ tool: "subagents", args: { action: "run", tasks: [{ key: "panel-note", agent: "implementer", task: "Fix the note." }] }, result: { text: "started workflow wf-words", details: { wid: "wf-words" } } });
+add("subagent tree", tree, ["agent", "state", "duration"]);
+const finish = (record: object) => entryRenderers.get(FINISH_ENTRY)!({ data: record }, {}, theme) as Component;
+add("finish line, checks", finish({ key: "panel-note", agent: "implementer", state: "done", ranMs: 250_000, tools: 12, checks: "pass" }), ["agent", "state", "duration", "checks"]);
+add("finish line, failed", finish({ key: "日本語-key", agent: "reviewer", state: "failed", ranMs: 4_000 }), ["agent", "state", "duration"]);
+
+// The tree asks the stand-in CLI for its workflow, then draws its calls.
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+for (let waited = 0; !tree.render(120).some((line: string) => /[├└]/.test(plain(line))); waited += 50) {
+  if (waited > 20_000) throw new Error(`the subagent tree never drew its calls: ${JSON.stringify(tree.render(120).map(plain))}`);
+  await sleep(50);
+}
+
+// The box opens on a click on its row, as a user opens it.
+const boxView = Reflect.get(box.selfRenderContainer.children[0], "child");
+boxView.render(100);
+boxView.handleMouse({ type: "click", button: "left", x: 5, y: 0 });
+clock += HOUR;
+
+const terminal: any = {
+  start: () => {}, stop: () => {}, drainInput: async () => {}, write: () => {}, columns: 100, rows: 200, kittyProtocolActive: false,
+  moveBy: () => {}, hideCursor: () => {}, showCursor: () => {}, clearLine: () => {}, clearFromCursor: () => {}, clearScreen: () => {},
+  setTitle: () => {}, setProgress: () => {}, setProgramStatus: () => {},
+};
+class Screen extends TuiAltScreen {
+  draw(): void {
+    this.doRender();
+  }
+}
+const FILLER = "filler";
+const documentRows = new Container();
+for (let i = 0; i < 400; i++) documentRows.addChild(new Text(FILLER, 1, 0));
+const dock = { pendingMessages: new Container(), status: widgetRows, editor: new Container(), footer: new Container() };
+const viewport = createChatViewport({ document: documentRows, ...dock, scrollbar: "auto" });
+const fullScreen = new Screen(terminal, false);
+for (const component of [documentRows, ...Object.values(dock)]) fullScreen.addChild(component);
+fullScreen.setLayoutRoot(viewport.root);
+fullScreen.start();
+fullScreen.draw();
+viewport.transcript.setScrollbarActive(true);
+attachWordMap(fullScreen as never);
+
+const failures = new Map<string, string[]>();
+let checkedTags = 0;
+const fail = (what: string, why: string) => failures.set(what, [...(failures.get(what) ?? []), why]);
+/** Each tag's text against the cells pi's screen shows at its row and column. */
+function checkTags(what: string, width: number, tags: WordTag[]): void {
+  const rows = fullScreen.getScreenLines();
+  for (const tag of tags) {
+    checkedTags++;
+    const cells = lineCells(rows[tag.row] ?? "");
+    const shown = cells.slice(tag.col, tag.col + tag.width).join("");
+    if (shown !== tag.text) fail(what, `at ${width}: ${tag.kind} ${JSON.stringify(tag.text)} at ${tag.row}:${tag.col}, the screen shows ${JSON.stringify(shown)}`);
+    // The transcript's last column is pi's scrollbar; the board and toasts are drawn off the transcript.
+    if (tag.source !== "board" && tag.col + tag.width > width - 1) fail(what, `at ${width}: ${tag.kind} ${JSON.stringify(tag.text)} reaches the scrollbar column`);
+  }
+}
+
+for (const { name, component, kinds, also = [] } of cases) {
+  documentRows.addChild(component);
+  for (const member of also) documentRows.addChild(member);
+  for (let width = 8; width <= 160; width++) {
+    terminal.columns = width;
+    fullScreen.draw();
+    const tags = wordTargets();
+    checkTags(name, width, tags);
+    if (width === 100) {
+      const missing = kinds.filter((kind) => !tags.some((tag) => tag.kind === kind));
+      if (missing.length) fail(name, `at 100: no ${missing.join(", ")} tag; tags: ${JSON.stringify(tags.map((tag) => `${tag.kind}:${tag.text}`))}`);
+      if (PRINT) console.log(`${name}: ${tags.map((tag) => `${tag.kind}=${JSON.stringify(tag.text)}@${tag.row}:${tag.col}`).join("  ")}`);
+    }
+  }
+  for (const member of [component, ...also]) documentRows.removeChild(member);
+}
+
+// Above the editor: the board, while the workflow is live.
+{
+  const name = "board";
+  if (!widgets.size) fail(name, `no widget above the editor; keys: ${[...widgets.keys()].join(", ")}`);
+  let seen = new Set<string>();
+  for (let width = 8; width <= 160; width++) {
+    terminal.columns = width;
+    fullScreen.draw();
+    const tags = wordTargets((tag) => tag.source === "board");
+    checkTags(name, width, tags);
+    if (width === 120) seen = new Set(tags.map((tag) => tag.kind));
+    if (width === 120 && PRINT) console.log(`board: ${(widgets.get("subagent-board") ?? [...widgets.values()][0])?.render(120).map(plain).join(" | ")}\n  ${tags.map((tag) => `${tag.kind}=${tag.text}`).join("  ")}`);
+  }
+  for (const kind of ["state", "duration"]) if (!seen.has(kind)) fail(name, `at 120: no ${kind} tag`);
+}
+
+// On the screen layer: a finish toast at the top right, over the transcript.
+{
+  const name = "toast";
+  if (!installScreenFx()) fail(name, "the screen fx patch did not install");
+  attachScreenLayers({ requestRender: () => {}, theme });
+  documentRows.addChild(cases[0].component);
+  toastFinished({ key: "panel-note", agent: "implementer", state: "done", ranMs: 250_000, checks: "pass" });
+  clock += 1_000;
+  let seen = new Set<string>();
+  for (let width = 8; width <= 160; width++) {
+    terminal.columns = width;
+    fullScreen.draw();
+    // The layer is drawn on the frame pi draws: the second frame has the toast's words.
+    fullScreen.draw();
+    const tags = wordTargets();
+    checkTags(name, width, tags);
+    if (width === 100) seen = new Set(tags.filter((tag) => tag.source === "toast").map((tag) => tag.kind));
+  }
+  for (const kind of ["agent", "state", "duration", "checks"]) if (!seen.has(kind)) fail(name, `at 100: no ${kind} tag from the toast`);
+  clearToasts();
+  documentRows.removeChild(cases[0].component);
+}
+
+// The cost of asking: wordTargets() over a screen of every view at once, per screen row, at p95 of
+// widths 8-160; the best of 3 passes, so one slow pass of the machine does not decide.
+const BUDGET_MS = 0.2;
+let costMs = Infinity;
+{
+  terminal.rows = 60;
+  for (const { component, also = [] } of cases) for (const member of [component, ...also]) documentRows.addChild(member);
+  for (let pass = 0; pass < 3; pass++) {
+    const perRow: number[] = [];
+    for (let width = 8; width <= 160; width++) {
+      terminal.columns = width;
+      fullScreen.draw();
+      const start = performance.now();
+      wordTargets();
+      perRow.push((performance.now() - start) / terminal.rows);
+    }
+    perRow.sort((a, b) => a - b);
+    costMs = Math.min(costMs, perRow[Math.floor(perRow.length * 0.95)]);
+  }
+  if (costMs >= BUDGET_MS) fail("cost", `wordTargets() takes ${costMs.toFixed(3)} ms a screen row at p95, over ${BUDGET_MS} ms`);
+}
+
+fullScreen.stop();
+emit("session_shutdown");
+rmSync(agentDir, { recursive: true, force: true });
+
+if (failures.size > 0) {
+  for (const [what, lines] of failures) console.log(`FAIL ${what}: ${lines.length} faults, first ${lines[0]}`);
+  process.exit(1);
+}
+console.log(`ok · ${checkedTags} tags of ${cases.length + 2} views, widths 8-160, stand at their cells and stop short of the scrollbar; ${costMs.toFixed(4)} ms a screen row at p95`);
+process.exit(0);

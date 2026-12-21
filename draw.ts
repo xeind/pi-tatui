@@ -66,6 +66,9 @@ export {
 /** A toast at the top right of pi's screen: slides in, holds 4 s, fades out, closes on a click on its ✕. False when no screen layer can draw it. */
 export { toast } from "./compact-tool-rows/toasts.ts";
 export type { ToastSpec, ToastTone } from "./compact-tool-rows/toast-format.ts";
+/** The words on pi's screen an effect can take (paths, commands, agents, inline code…), each with its screen cells; and how a view of yours tags its own. */
+export { tagWords, wordMapUnavailable, wordTargets } from "./compact-tool-rows/word-tags.ts";
+export { WORD_KINDS, type WordFilter, type WordHint, type WordKind, type WordTag } from "./compact-tool-rows/word-tags-format.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** The user's motion setting, "full", "reduced" or "off": draw a still frame under reduced or off. */

@@ -1,0 +1,50 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { columnOffset, findHints, holdsAt, keepTag, lineCells, type WordTag } from "../compact-tool-rows/word-tags-format.ts";
+
+test("a line's cells skip styles and links, and a wide glyph takes two", () => {
+  assert.deepEqual(lineCells("\x1b[1ma\x1b[0m日b"), ["a", "日", "", "b"]);
+  assert.deepEqual(lineCells("\x1b]8;;https://x.dev\x07go\x1b]8;;\x07"), ["g", "o"]);
+});
+
+test("hints on a row are found left to right, each after the one before", () => {
+  const found = findHints(["  read src  read src/a.ts  1.2s"], [
+    { kind: "tool", row: 0, text: "read" },
+    { kind: "path", row: 0, text: "src/a.ts" },
+    { kind: "duration", row: 0, text: "1.2s" },
+  ]);
+  assert.deepEqual(found.map((word) => [word.kind, word.col, word.width]), [["tool", 2, 4], ["path", 17, 8], ["duration", 27, 4]]);
+});
+
+test("a hint cut by the width is dropped, and the next one is still found", () => {
+  const found = findHints(["✓ panel-n… done 4m 10s"], [
+    { kind: "agent", row: 0, text: "panel-note" },
+    { kind: "duration", row: 0, text: "4m 10s" },
+  ]);
+  assert.deepEqual(found.map((word) => word.kind), ["duration"]);
+});
+
+test("a hint after wide glyphs counts their cells", () => {
+  const [word] = findHints(["日本語 src/x.ts"], [{ kind: "path", row: 0, text: "src/x.ts" }]);
+  assert.equal(word.col, 7);
+});
+
+test("a view's line inside its parent's: 0 as drawn, its place when padded, none when missing", () => {
+  assert.equal(columnOffset("abc", "abc"), 0);
+  assert.equal(columnOffset(" \x1b[2m abc  \x1b[0m", "abc   "), 2);
+  assert.equal(columnOffset("xyz", "abc"), undefined);
+});
+
+test("a tag holds at its column only when the cells there are its text", () => {
+  const cells = lineCells("ab cd");
+  assert.equal(holdsAt(cells, 3, "cd"), true);
+  assert.equal(holdsAt(cells, 2, "cd"), false);
+});
+
+test("a filter keeps a kind, kinds, or what a test passes", () => {
+  const tag: WordTag = { kind: "path", text: "a", row: 0, col: 0, width: 1, source: "tool row" };
+  assert.equal(keepTag(tag, undefined), true);
+  assert.equal(keepTag(tag, "path"), true);
+  assert.equal(keepTag(tag, ["code", "link"]), false);
+  assert.equal(keepTag(tag, (t) => t.source === "tool row"), true);
+});

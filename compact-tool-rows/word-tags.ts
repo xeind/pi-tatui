@@ -1,0 +1,211 @@
+// The word map: which words on pi's screen can take an effect, and where they are. A view tags itself
+// once (tagWords) with a function that names the words it drew, from strings it already holds; while
+// nobody asks, that costs the view one array of hints a draw. wordTargets() finds each hint's column
+// in the view's last lines and places the view on the screen the way the scrollbar map does: pi's
+// last layout (TuiAltScreen.currentLayout, private, read by name) gives each box's screen rect, the
+// transcript's live scroll offset and Container.childLines (private) give each view's row in it.
+// Every tag is checked against the row its parent drew before it is given out; a tag that fails is
+// dropped, so a tag's text always stands at its row and column.
+//
+// The registry lives on globalThis, so an extension's copy of pi-tatui/draw reads the same map.
+import { type Component, Container, MouseRegion, ScrollView } from "@earendil-works/pi-tui";
+import { type ScreenLayerSpec, layerRegistry } from "./chat-animation/screen-layer.ts";
+import { type LocalWord, type WordFilter, type WordHint, type WordTag, columnOffset, findHints, holdsAt, keepTag, lineCells } from "./word-tags-format.ts";
+
+/** What wordTargets reads of pi's screen: the public part, and the private layout by name. */
+export type WordHost = { mode?: string; terminal: { columns: number; rows: number }; requestRender(): void };
+
+type ViewWords = { source: string; hints: () => readonly WordHint[]; lines?: readonly string[] };
+/** Words drawn on a screen layer (a toast): screen cells already, for a screen `columns` x `rows`. */
+type ScreenWords = (columns: number, rows: number) => readonly WordTag[];
+type Registry = { views: WeakMap<object, ViewWords>; screens: Set<ScreenWords>; host: WordHost | undefined; seeThrough: WeakSet<ScreenLayerSpec["draw"]> };
+
+const REGISTRY = Symbol.for("pi-tatui.word-tags");
+const registry: Registry = ((globalThis as Record<symbol, Registry | undefined>)[REGISTRY] ??= { views: new WeakMap(), screens: new Set(), host: undefined, seeThrough: new WeakSet() });
+
+/** A screen layer, by its draw function, that marks words rather than hides them: the inspector. */
+export function marksWords(draw: ScreenLayerSpec["draw"]): void {
+  registry.seeThrough.add(draw);
+}
+
+/** Whether a screen layer (a toast, a label) covers any cell of `tag`: then pi's word there is hidden. */
+function underLayer(tag: WordTag): boolean {
+  for (const entry of layerRegistry().layers) {
+    const drawn = entry.drawn;
+    if (!drawn || registry.seeThrough.has(entry.spec.draw)) continue;
+    const { box, stage } = drawn;
+    for (let x = tag.col; x < tag.col + tag.width; x++) if (stage.covers(x - box.x, tag.row - box.y)) return true;
+  }
+  return false;
+}
+
+/**
+ * Tag `view`'s words: `hints` names them on the view's own lines, read only when someone asks. The
+ * view's render is wrapped once to keep the lines it last drew; tagging it again changes the hints.
+ */
+export function tagWords(view: Component, source: string, hints: () => readonly WordHint[]): void {
+  const known = registry.views.get(view);
+  if (known) {
+    known.source = source;
+    known.hints = hints;
+    return;
+  }
+  const entry: ViewWords = { source, hints };
+  registry.views.set(view, entry);
+  const render = view.render;
+  view.render = function (this: Component, width: number): readonly string[] {
+    const lines = render.call(this, width);
+    entry.lines = lines;
+    return lines;
+  };
+}
+
+/** Tag words a screen layer draws; returns the call that takes them off. */
+export function tagScreenWords(words: ScreenWords): () => void {
+  registry.screens.add(words);
+  return () => registry.screens.delete(words);
+}
+
+/** The words `view` drew, on its own lines: for checks, and for a view that is not on pi's screen. */
+export function viewWords(view: object): LocalWord[] {
+  const entry = registry.views.get(view);
+  return entry?.lines ? findHints(entry.lines, entry.hints()) : [];
+}
+
+/** Give the word map pi's screen (the TUI a widget factory gets), or take it away. */
+export function attachWordMap(host: WordHost | undefined): void {
+  registry.host = host;
+}
+
+// What the map reads of pi-tui's layout (layout.d.ts, not exported by pi-tui).
+type Rect = { x: number; y: number; width: number; height: number };
+type LayoutBox = { component: unknown; rect: Rect; clip: Rect; children: LayoutBox[]; lines?: readonly string[]; lineOffset?: number; scrollView?: unknown };
+type ChildLines = { width: number; children: readonly unknown[]; parts: readonly (readonly string[])[]; lines: readonly string[] };
+
+const childLinesOf = (component: unknown): ChildLines | undefined => {
+  const value = component && typeof component === "object" ? (Reflect.get(component, "childLines") as ChildLines | undefined) : undefined;
+  return value && Array.isArray(value.parts) && Array.isArray(value.children) && value.parts.length === value.children.length ? value : undefined;
+};
+
+/** Where `part` first lies in `lines` from row `from` on, or undefined. */
+function findRows(lines: readonly string[], part: readonly string[], from: number): number | undefined {
+  for (let at = Math.max(0, from); at + part.length <= lines.length; at++) {
+    if (part.every((line, i) => lines[at + i] === line)) return at;
+  }
+  return undefined;
+}
+
+/**
+ * A box's rows as the screen shows them: its lines, the screen cell of its row 0, the cells it may
+ * cover, and the column its tags end before (the transcript's last column is pi's scrollbar).
+ */
+type Surface = { lines: readonly string[]; x: number; y: number; clip: Rect; right: number };
+
+/** The tags of `view` (on row `row` of the surface), once its rows and column there are confirmed. */
+function placeView(view: object, entry: ViewWords, row: number, surface: Surface, out: WordTag[]): void {
+  const own = entry.lines;
+  if (!own?.length) return;
+  const { lines, clip } = surface;
+  // Rows that are off screen are not searched: the view's words there are not targets.
+  const top = clip.y - surface.y;
+  if (row + own.length <= top || row >= top + clip.height) return;
+  const first = own.findIndex((line) => lineCells(line).some((cell) => cell !== " " && cell !== ""));
+  if (first < 0) return;
+  const outer = lines[row + first];
+  const dx = outer === undefined ? undefined : columnOffset(outer, own[first]);
+  if (dx === undefined) return;
+  const rowCells = new Map<number, string[]>();
+  for (const word of findHints(own, entry.hints())) {
+    const y = surface.y + row + word.row;
+    const x = surface.x + dx + word.col;
+    // The last column is pi's scrollbar: no tag reaches it.
+    if (y < clip.y || y >= clip.y + clip.height || x < clip.x || x + word.width > surface.right) continue;
+    const line = lines[row + word.row];
+    if (line === undefined) continue;
+    let cells = rowCells.get(word.row);
+    if (!cells) rowCells.set(word.row, (cells = lineCells(line)));
+    if (!holdsAt(cells, dx + word.col, word.text)) continue;
+    out.push({ kind: word.kind, text: word.text, row: y, col: x, width: word.width, source: entry.source, ...(word.meta ? { meta: word.meta } : {}) });
+  }
+}
+
+/**
+ * The tagged views in `component` (on row `row` of the surface) and in what it holds, a few levels
+ * down: a Container's children each on the row it drew them at, a MouseRegion's child, and a child
+ * drawn its own way found by its rows (pi's ToolExecutionComponent puts a blank line first).
+ */
+function walk(component: unknown, row: number, surface: Surface, out: WordTag[], depth = 0): void {
+  if (!component || typeof component !== "object" || depth > 8) return;
+  const entry = registry.views.get(component);
+  if (entry) placeView(component, entry, row, surface, out);
+  if (component instanceof MouseRegion) walk(Reflect.get(component, "child"), row, surface, out, depth + 1);
+  const children = Reflect.get(component, "children");
+  if (!Array.isArray(children)) return;
+  const drawn = childLinesOf(component);
+  let at = row;
+  children.forEach((child, i) => {
+    if (drawn && drawn.children[i] === child) {
+      walk(child, at, surface, out, depth + 1);
+      at += drawn.parts[i].length;
+      return;
+    }
+    const own = childLinesOf(child)?.lines ?? (child && typeof child === "object" ? registry.views.get(child)?.lines : undefined);
+    const found = own?.length ? findRows(surface.lines, own, at) : undefined;
+    walk(child, found ?? at, surface, out, depth + 1);
+    if (found !== undefined && own) at = found + own.length;
+  });
+}
+
+/** Every box of pi's last layout that draws rows, as the screen shows them now. */
+function surfaces(box: LayoutBox, out: { component: unknown; surface: Surface }[]): void {
+  if (box.scrollView instanceof ScrollView) {
+    // The transcript: its rows from the live document and its live scroll offset, so a scroll moves the tags in the same frame.
+    const document = box.scrollView.children[0];
+    const lines = childLinesOf(document)?.lines ?? box.children[0]?.lines;
+    if (lines) out.push({ component: document, surface: { lines, x: box.rect.x, y: box.rect.y - box.scrollView.scrollTop, clip: box.clip, right: Math.min(box.clip.x + box.clip.width, box.rect.x + box.rect.width - 1) } });
+    return;
+  }
+  if (box.lines) {
+    const lines = childLinesOf(box.component)?.lines ?? box.lines;
+    out.push({ component: box.component, surface: { lines, x: box.rect.x, y: box.rect.y - (box.lineOffset ?? 0), clip: box.clip, right: box.clip.x + box.clip.width } });
+    return;
+  }
+  for (const child of box.children ?? []) surfaces(child, out);
+}
+
+/** Why wordTargets finds nothing on pi's screen now, or undefined when it reads it. */
+export function wordMapUnavailable(): string | undefined {
+  const host = registry.host;
+  if (!host) return "pi-tatui has not started a session yet";
+  if (host.mode !== "fullscreen") return "pi is not on its full screen";
+  if (!("currentLayout" in host)) return "pi has no TuiAltScreen.currentLayout";
+  if (!Reflect.get(host, "currentLayout")) return "pi has not drawn its full screen yet";
+  if (!("childLines" in new Container())) return "pi has no Container.childLines";
+  return undefined;
+}
+
+/**
+ * The tagged words on pi's screen now, top to bottom and left to right: each with its screen row and
+ * column, its text exactly as the cells there show it. `filter` keeps a kind, some kinds, or what a
+ * test passes. Empty when pi is not on its full screen (wordMapUnavailable says why).
+ */
+export function wordTargets(filter?: WordFilter): WordTag[] {
+  const host = registry.host;
+  if (!host || wordMapUnavailable()) return [];
+  const { columns, rows } = host.terminal;
+  const frame = Reflect.get(host, "currentLayout") as { root: LayoutBox };
+  const found: { component: unknown; surface: Surface }[] = [];
+  surfaces(frame.root, found);
+  const drawn: WordTag[] = [];
+  for (const { component, surface } of found) walk(component, 0, surface, drawn);
+  // pi's own words under a toast or a label are hidden: they are not targets.
+  const out = drawn.filter((tag) => !underLayer(tag));
+  for (const words of registry.screens) {
+    try {
+      out.push(...words(columns, rows));
+    } catch {
+      // A layer's broken words are its own: the others still count.
+    }
+  }
+  return out.filter((tag) => keepTag(tag, filter)).sort((a, b) => a.row - b.row || a.col - b.col);
+}
