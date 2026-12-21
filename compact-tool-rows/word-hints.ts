@@ -5,7 +5,7 @@ import { formatDuration } from "./format.ts";
 import type { BoardItem } from "./subagent-board.ts";
 import type { FinishRecord } from "./subagent-finish.ts";
 import { type AgentCall, type AgentState, isExplicitKey } from "./subagent-format.ts";
-import type { WordHint, WordKind } from "./word-tags-format.ts";
+import { type WordHint, type WordKind, findHints, lineCells } from "./word-tags-format.ts";
 
 /** A finish line's words, or a finish toast's: key, agent, state, duration, checks. */
 export function finishWords(record: FinishRecord, row = 0): WordHint[] {
@@ -84,6 +84,38 @@ export function markdownWords(tokens: readonly MarkdownToken[]): WordHint[] {
   };
   for (const token of tokens) walk(token);
   return words;
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The keywords in what the user typed, in the order they stand: each word of `keywords` standing
+ * alone, an `@file`, and a `/command` the text starts with.
+ */
+export function inputKeywords(text: string, keywords: readonly string[]): { text: string; shape: "keyword" | "file" | "command" }[] {
+  const found: { at: number; text: string; shape: "keyword" | "file" | "command" }[] = [];
+  const command = /^\/[\w:-]+/.exec(text);
+  if (command) found.push({ at: 0, text: command[0], shape: "command" });
+  for (const match of text.matchAll(/(?<!\S)@\S+/g)) found.push({ at: match.index, text: match[0], shape: "file" });
+  const words = keywords.filter((word) => word.trim());
+  if (words.length) {
+    const pattern = new RegExp(`(?<![\\w])(?:${words.map(escapeRegExp).join("|")})(?![\\w])`, "g");
+    for (const match of text.matchAll(pattern)) found.push({ at: match.index, text: match[0], shape: "keyword" });
+  }
+  return found.sort((a, b) => a.at - b.at).map(({ text, shape }) => ({ text, shape }));
+}
+
+/**
+ * The keywords of the editor's text on its lines: searched between its top border (row 0) and the
+ * next border row, so neither the working status on the border nor the autocomplete list below is
+ * taken for the text.
+ */
+export function inputWords(text: string, lines: readonly string[], keywords: readonly string[]): WordHint[] {
+  const border = (line: string) => lineCells(line).filter((cell) => cell === "─").length >= 3;
+  const end = lines.findIndex((line, row) => row > 0 && border(line));
+  const body = lines.slice(1, end < 0 ? lines.length : end);
+  const flowing = inputKeywords(text, keywords).map((word) => ({ kind: "keyword" as const, text: word.text, meta: { shape: word.shape } }));
+  return findHints(body, flowing).map((word) => ({ kind: word.kind, row: word.row + 1, text: word.text, from: word.col, meta: word.meta }));
 }
 
 /** A toast's words by its two rows: the title's on row 0, the text's on row 1. */

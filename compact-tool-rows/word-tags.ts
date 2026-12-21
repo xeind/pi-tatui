@@ -15,7 +15,7 @@ import { type LocalWord, type WordFilter, type WordHint, type WordTag, columnOff
 /** What wordTargets reads of pi's screen: the public part, and the private layout by name. */
 export type WordHost = { mode?: string; terminal: { columns: number; rows: number }; requestRender(): void };
 
-type ViewWords = { source: string; hints: () => readonly WordHint[]; lines?: readonly string[] };
+type ViewWords = { source: string; hints: (lines: readonly string[]) => readonly WordHint[]; lines?: readonly string[] };
 /** Words drawn on a screen layer (a toast): screen cells already, for a screen `columns` x `rows`. */
 type ScreenWords = (columns: number, rows: number) => readonly WordTag[];
 type Registry = { views: WeakMap<object, ViewWords>; screens: Set<ScreenWords>; host: WordHost | undefined; seeThrough: WeakSet<ScreenLayerSpec["draw"]> };
@@ -40,10 +40,10 @@ function underLayer(tag: WordTag): boolean {
 }
 
 /**
- * Tag `view`'s words: `hints` names them on the view's own lines, read only when someone asks. The
- * view's render is wrapped once to keep the lines it last drew; tagging it again changes the hints.
+ * Tag `view`'s words: `hints` names them on the lines the view last drew, read only when someone
+ * asks. The view's render is wrapped once to keep those lines; tagging it again changes the hints.
  */
-export function tagWords(view: Component, source: string, hints: () => readonly WordHint[]): void {
+export function tagWords(view: Component, source: string, hints: (lines: readonly string[]) => readonly WordHint[]): void {
   const known = registry.views.get(view);
   if (known) {
     known.source = source;
@@ -69,7 +69,7 @@ export function tagScreenWords(words: ScreenWords): () => void {
 /** The words `view` drew, on its own lines: for checks, and for a view that is not on pi's screen. */
 export function viewWords(view: object): LocalWord[] {
   const entry = registry.views.get(view);
-  return entry?.lines ? findHints(entry.lines, entry.hints()) : [];
+  return entry?.lines ? findHints(entry.lines, entry.hints(entry.lines)) : [];
 }
 
 /** Give the word map pi's screen (the TUI a widget factory gets), or take it away. */
@@ -115,7 +115,7 @@ function placeView(view: object, entry: ViewWords, row: number, surface: Surface
   const dx = outer === undefined ? undefined : columnOffset(outer, own[first]);
   if (dx === undefined) return;
   const rowCells = new Map<number, string[]>();
-  for (const word of findHints(own, entry.hints())) {
+  for (const word of findHints(own, entry.hints(own))) {
     const y = surface.y + row + word.row;
     const x = surface.x + dx + word.col;
     // The last column is pi's scrollbar: no tag reaches it.
