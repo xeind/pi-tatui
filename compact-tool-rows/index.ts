@@ -81,6 +81,8 @@ import { registerWorkflowSummary } from "./workflow-summary.ts";
 import { registerChatAnimations } from "./chat-animation/entry.ts";
 import { registerChatAnimationTool } from "./chat-animation/tool.ts";
 import { registerSessionDashboard } from "./chat-animation/session.ts";
+import { type RowMark, markComponent, registerScrollbarMap, scrollbarMapStatusLine } from "./scrollbar-map.ts";
+import type { MarkKind } from "./scrollbar-map-format.ts";
 import {
   COMPACT_TOOLS,
   callColumns,
@@ -842,6 +844,34 @@ class CallView implements Component {
   constructor(id: string, theme: Theme) {
     this.id = id;
     this.theme = theme;
+    markComponent(this, () => this.marks());
+  }
+
+  /**
+   * The scrollbar map's marks, on the first line this view drew for each group or call: a failure,
+   * else a file edit.
+   */
+  private marks(): RowMark[] {
+    const kindOf = (ids: readonly string[]): MarkKind | undefined => {
+      const shown = ids.map((id) => calls.get(id));
+      if (shown.some((record) => record?.status === "failed")) return "error";
+      if (shown.some((record) => record?.status === "done" && (record.toolName === "edit" || record.toolName === "write"))) return "edit";
+      return undefined;
+    };
+    const seen = new Set<unknown>();
+    const marks: RowMark[] = [];
+    this.targets.forEach((target, row) => {
+      if (target.kind === "panel") return;
+      const ids = target.kind === "group" ? target.group.ids : [target.id];
+      const key = target.kind === "group" ? target.group : target.id;
+      if (seen.has(key)) return;
+      seen.add(key);
+      // A call of a marked group is marked with it: its "└ why" line below gets no second mark.
+      for (const id of ids) seen.add(id);
+      const kind = kindOf(ids);
+      if (kind) marks.push({ kind, row });
+    });
+    return marks;
   }
 
   private shownIds(): { step: boolean; ids: string[] } {
@@ -1273,6 +1303,7 @@ export default function (pi: ExtensionAPI) {
   registerSetupWizard(pi);
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
+  registerScrollbarMap(pi);
   registerChatAnimationTool(pi);
   registerSessionDashboard(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
@@ -1411,7 +1442,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine()].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine(), scrollbarMapStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
