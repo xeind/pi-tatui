@@ -19,7 +19,7 @@ import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
 import { installScreenFx } from "../../compact-tool-rows/chat-animation/screen-fx.ts";
 import { attachScreenLayers } from "../../compact-tool-rows/chat-animation/screen-layer.ts";
 import { Stage } from "../../compact-tool-rows/chat-animation/stage.ts";
-import { type RowMark, attachScrollbarMap, markComponent, missingRead, scrollbarMapStatusLine } from "../../compact-tool-rows/scrollbar-map.ts";
+import { type RowMark, attachScrollbarMap, markComponent, missingRead, scrollbarMapStatusLines } from "../../compact-tool-rows/scrollbar-map.ts";
 import type { MarkKind } from "../../compact-tool-rows/scrollbar-map-format.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
@@ -149,6 +149,7 @@ const input = (data: string) => handleTerminalInput.call(full, data);
 const notices: string[] = [];
 const attach = (tui: object = full) => attachScrollbarMap(tui as never, (message) => notices.push(message));
 const detach = () => attachScrollbarMap(undefined);
+const status = () => scrollbarMapStatusLines().join("\n");
 const anyMark = () => full.getScreenLines().some((line) => plain(line).endsWith("━"));
 
 /** Each marked entry's first row in the whole transcript at `width`, and the transcript's height. */
@@ -259,6 +260,8 @@ for (let columns = 8; columns <= 160; columns++) checkScreen(columns, 24, () => 
     if (!plain(full.getScreenLines()[0] ?? "").includes("✎ edit src/app.ts")) fail(`after the click the edit row is not at the top: ${JSON.stringify(full.getScreenLines().slice(0, 3).map(plain))}`);
   }
   if (clockFrames() !== 0) fail(`${clockFrames()} frame owners at rest`);
+  // While it draws, /tatui-status adds no line for it: one more pushed the heading off a 30-row screen.
+  if (status()) fail(`status while the map draws: ${status()}`);
 }
 
 // A renamed private member: no marks, one notice, and the status line names it.
@@ -285,7 +288,7 @@ for (let columns = 8; columns <= 160; columns++) checkScreen(columns, 24, () => 
   full.draw();
   await new Promise((resolve) => setTimeout(resolve, 5));
   if (anyMark()) fail("marks drawn with TuiAltScreen.currentLayout renamed");
-  if (!scrollbarMapStatusLine().includes("TuiAltScreen.currentLayout")) fail(`status with a renamed member: ${scrollbarMapStatusLine()}`);
+  if (!status().includes("TuiAltScreen.currentLayout")) fail(`status with a renamed member: ${status()}`);
   if (notices.length !== 1 || !notices[0].includes("TuiAltScreen.currentLayout")) fail(`notices with a renamed member: ${JSON.stringify(notices)}`);
   attach();
 }
@@ -294,14 +297,14 @@ for (let columns = 8; columns <= 160; columns++) checkScreen(columns, 24, () => 
 {
   attach({ mode: "main", terminal, requestRender() {} });
   full.draw();
-  if (!scrollbarMapStatusLine().includes("not on its full screen")) fail(`status on the main screen: ${scrollbarMapStatusLine()}`);
+  if (!status().includes("not on its full screen")) fail(`status on the main screen: ${status()}`);
   fx.restore();
   process.env.PI_TATUI_SAFE = "1";
   installScreenFx();
   attach();
   full.draw();
   if (anyMark()) fail("marks drawn with PI_TATUI_SAFE=1");
-  if (!scrollbarMapStatusLine().includes("PI_TATUI_SAFE=1")) fail(`status with PI_TATUI_SAFE=1: ${scrollbarMapStatusLine()}`);
+  if (!status().includes("PI_TATUI_SAFE=1")) fail(`status with PI_TATUI_SAFE=1: ${status()}`);
   delete process.env.PI_TATUI_SAFE;
   detach();
 }

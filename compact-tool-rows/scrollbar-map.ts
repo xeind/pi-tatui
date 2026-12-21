@@ -298,10 +298,13 @@ function startMap(): void {
   if (!layer.active) reason = layer.reason;
 }
 
-/** /tatui-status's line on the map. */
-export function scrollbarMapStatusLine(): string {
-  if (!pluginEnabled(SCROLLBAR_MAP_PLUGIN.name)) return `scrollbar map: off ("plugins.${SCROLLBAR_MAP_PLUGIN.name}": false)`;
-  return reason === undefined ? "scrollbar map: on" : `scrollbar map: no marks (${reason})`;
+/**
+ * /tatui-status's lines on the map: why it draws no marks, or none while it draws (the plugins line
+ * names it when it is off). A line more pushed the heading off a 30-row screen at 44 columns.
+ */
+export function scrollbarMapStatusLines(): string[] {
+  if (!pluginEnabled(SCROLLBAR_MAP_PLUGIN.name) || reason === undefined) return [];
+  return [`scrollbar map: no marks (${reason})`];
 }
 
 /**

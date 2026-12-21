@@ -81,7 +81,7 @@ import { registerWorkflowSummary } from "./workflow-summary.ts";
 import { registerChatAnimations } from "./chat-animation/entry.ts";
 import { registerChatAnimationTool } from "./chat-animation/tool.ts";
 import { registerSessionDashboard } from "./chat-animation/session.ts";
-import { type RowMark, markComponent, registerScrollbarMap, scrollbarMapStatusLine } from "./scrollbar-map.ts";
+import { type RowMark, markComponent, registerScrollbarMap, scrollbarMapStatusLines } from "./scrollbar-map.ts";
 import type { MarkKind } from "./scrollbar-map-format.ts";
 import {
   COMPACT_TOOLS,
@@ -1442,7 +1442,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine(), scrollbarMapStatusLine()].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine(), ...scrollbarMapStatusLines()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
