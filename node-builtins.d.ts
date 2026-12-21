@@ -12,4 +12,4 @@ declare module "node:child_process" {
     callback: (error: Error | null, stdout: string, stderr: string) => void,
   ): void;
 }
-declare const process: { execPath: string; pid: number; env: Record<string, string | undefined> };
+declare const process: { execPath: string; pid: number; env: Record<string, string | undefined>; stdout: { columns?: number } };

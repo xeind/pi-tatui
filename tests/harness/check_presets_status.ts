@@ -83,6 +83,7 @@ const openedPicker = (): Picker | undefined => component;
 const tui = { requestRender: () => {}, terminal: { rows: 40, columns: 120 } };
 const ui = {
   theme,
+  setTitle: () => {},
   setWidget: () => {},
   notify: (message: string) => notices.push(message),
   onTerminalInput: () => () => {},
@@ -91,7 +92,7 @@ const ui = {
   setStatus: () => {},
   custom: (factory: Function) => new Promise((done) => (component = factory(tui, theme, keybindings, done))),
 };
-const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 rows(pi);
 for (const fn of handlers.get("session_start") ?? []) fn({}, ctx);
 if (currentMotion() !== "off") failures.push(`session start set motion ${currentMotion()}, not the file's off`);

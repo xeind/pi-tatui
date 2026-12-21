@@ -30,8 +30,8 @@ for (const name of ["getActiveSelectionText", "getSelectionBounds", "getSelectio
 }
 const copyBefore = Reflect.get(TuiAltScreen.prototype, "getActiveSelectionText");
 extension(pi);
-const ui: any = { theme, setWidget: () => {}, onTerminalInput: () => () => {}, notify: () => {} };
-const emit = (name: string) => handlers.get(name)?.forEach((fn) => fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } }));
+const ui: any = { theme, setWidget: () => {}, onTerminalInput: () => () => {}, notify: () => {}, setTitle: () => {} };
+const emit = (name: string) => handlers.get(name)?.forEach((fn) => fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } }));
 emit("session_start");
 
 const draw = () => new Markdown(TEXT, 1, 0, getMarkdownTheme()).render(WIDTH);

@@ -49,9 +49,10 @@ const ui = {
   setWorkingMessage: () => {},
   setWorkingIndicator: () => {},
   setStatus: () => {},
+  setTitle: () => {},
   custom: () => Promise.resolve(false),
 };
-const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 rows(pi);
 
 const failures: string[] = [];

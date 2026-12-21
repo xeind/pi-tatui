@@ -70,7 +70,7 @@ use, a theme it cannot find (and ignores), and any key a theme file gets wrong.
 
 Each part of pi-tatui is a plugin you can turn off with `"plugins": { "<name>": false }`; it
 goes at the next `/reload`. The plugins are `compactRows`, `subagentTree`, `board`,
-`finishLine`, `planSteps`, `phaseLine`, `codePanel`, `promptBar`, `userBashRows`,
+`finishLine`, `planSteps`, `phaseLine`, `titleState`, `codePanel`, `promptBar`, `userBashRows`,
 `thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `overlays`, `toasts`,
 `confetti` and `sessionDashboard`. `overlays` owns the screen layer every drawing over the whole screen
 needs; with it off, `/confetti` lands in the chat. The ones that patch pi's internals also follow `"patches": false`. An

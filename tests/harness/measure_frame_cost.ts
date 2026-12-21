@@ -94,13 +94,15 @@ let requestRenders = 0;
 const tui = { requestRender: () => requestRenders++ };
 const ctx: any = {
   hasUI: true,
+  cwd: "/tmp",
   ui: {
     theme: piTheme,
+    setTitle: () => {},
     onTerminalInput: () => () => {},
     setWidget: (_name: string, factory?: Function) => factory?.(tui, piTheme),
     notify: (text: string) => console.log(`notify: ${text}`),
   },
-  sessionManager: { getBranch: () => [] },
+  sessionManager: { getBranch: () => [], getSessionName: () => undefined },
 };
 const emit = (name: string, event: any) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});

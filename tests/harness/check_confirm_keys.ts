@@ -28,8 +28,9 @@ extension(pi);
 const keyHandlers: ((data: string) => { consume?: boolean; data?: string } | undefined)[] = [];
 const ctx: any = {
   hasUI: true,
-  ui: { onTerminalInput: (h: any) => (keyHandlers.push(h), () => keyHandlers.splice(keyHandlers.indexOf(h), 1)), setWidget: () => {} },
-  sessionManager: { getBranch: () => [] },
+  cwd: "/tmp",
+  ui: { onTerminalInput: (h: any) => (keyHandlers.push(h), () => keyHandlers.splice(keyHandlers.indexOf(h), 1)), setWidget: () => {}, setTitle: () => {} },
+  sessionManager: { getBranch: () => [], getSessionName: () => undefined },
 };
 const emit = (n: string, e: any) => handlers.get(n)?.forEach((f) => f(e, ctx));
 emit("session_start", {});

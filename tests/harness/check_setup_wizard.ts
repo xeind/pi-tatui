@@ -72,9 +72,10 @@ const ui = {
   setWorkingMessage: () => {},
   setWorkingIndicator: () => {},
   setStatus: () => {},
+  setTitle: () => {},
   custom: (factory: Function) => new Promise((done) => (component = factory(tui, theme, keybindings, done))),
 };
-const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] }, reload: async () => void reloads++ };
+const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined }, reload: async () => void reloads++ };
 rows(pi);
 for (const fn of handlers.get("session_start") ?? []) fn({}, ctx);
 const wizard = commands.get("tatui-setup");

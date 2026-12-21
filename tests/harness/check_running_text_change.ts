@@ -22,7 +22,7 @@ const handlers = new Map<string, Function[]>();
 const resolvers: Function[] = [];
 const pi = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerToolRenderer: (f: Function) => resolvers.push(f) };
 extension(pi as never);
-const ctx = { hasUI: true, ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (n: string, e: unknown) => handlers.get(n)?.forEach((f) => f(e, ctx));
 emit("session_start", {});
 applyRowSettings({ ...DEFAULT_ROW_SETTINGS, groupCommands: true, running: "sweep" });

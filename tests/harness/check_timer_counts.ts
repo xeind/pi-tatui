@@ -79,7 +79,7 @@ const pi = {
   registerToolRenderer: (fn: Function) => resolvers.push(fn),
 };
 extension(pi as never);
-const ctx = { hasUI: true, ui: { get theme() { return piTheme; }, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui: { get theme() { return piTheme; }, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (name: string, event: unknown) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});
 const resolve = (tool: string) => resolvers.reduceRight((next: Function, r) => () => r(tool, next), () => undefined)();

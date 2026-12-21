@@ -58,13 +58,14 @@ const ui = {
   setWorkingMessage: () => {},
   setWorkingIndicator: () => {},
   setStatus: () => {},
+  setTitle: () => {},
   custom: (factory: Function) =>
     new Promise((done) => {
       customs++;
       component = factory(tui, theme, keybindings, done);
     }),
 };
-const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 rows(pi);
 for (const fn of handlers.get("session_start") ?? []) fn({}, ctx);
 

@@ -43,8 +43,9 @@ const pi: any = {
 extension(pi);
 const ctx: any = {
   hasUI: true,
-  ui: { onTerminalInput: (fn: Function) => (inputListeners.push(fn), () => inputListeners.splice(inputListeners.indexOf(fn), 1)), setWidget: () => {} },
-  sessionManager: { getBranch: () => [] },
+  cwd: "/tmp",
+  ui: { onTerminalInput: (fn: Function) => (inputListeners.push(fn), () => inputListeners.splice(inputListeners.indexOf(fn), 1)), setWidget: () => {}, setTitle: () => {} },
+  sessionManager: { getBranch: () => [], getSessionName: () => undefined },
 };
 const emit = (name: string, event: any) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});

@@ -64,6 +64,7 @@ import { boxStatus, exitCodeOf, footerParts, shownSlice } from "./box-format.ts"
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
 import { TIMER_EASE_MS } from "./time-format.ts";
 import { loadPhaseSettings, registerPhaseLine } from "./phase-line.ts";
+import { registerTitleState } from "./title-state.ts";
 import { loadPlanSettings, registerPlanSteps } from "./plan-steps.ts";
 import { registerSettingsPicker } from "./settings-picker.ts";
 import { registerSetupWizard } from "./setup-wizard.ts";
@@ -1317,6 +1318,7 @@ export default function (pi: ExtensionAPI) {
   registerThinkingLine(pi);
   registerCodePanel(pi);
   registerPhaseLine(pi);
+  registerTitleState(pi);
   registerSettingsPicker(pi);
   registerSetupWizard(pi);
   registerWorkflowSummary(pi);

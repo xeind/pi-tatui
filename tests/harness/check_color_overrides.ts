@@ -88,8 +88,9 @@ const ui: any = {
   setStatus: () => {},
   setWorkingMessage: () => {},
   setWorkingIndicator: () => {},
+  setTitle: () => {},
 };
-const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, thinkingLevel: "high", sessionManager: { getBranch: () => [], getEntries: () => [] }, getContextUsage: () => undefined };
+const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, thinkingLevel: "high", sessionManager: { getBranch: () => [], getEntries: () => [], getSessionName: () => undefined }, getContextUsage: () => undefined };
 const emit = (name: string, event: object = {}) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start");
 const text = (value: string) => ({ render: () => [value], invalidate() {} });

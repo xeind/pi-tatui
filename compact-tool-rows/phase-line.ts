@@ -6,6 +6,7 @@ import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendi
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
 import { pluginEnabled } from "./plugins.ts";
+import { setRunState } from "./title-state.ts";
 import { settingsText } from "./themes.ts";
 import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
 import { type Fade, fadeColour, fadeToward } from "./colour-fade.ts";
@@ -40,13 +41,15 @@ const mixRamps = (from: Color[], to: Color[], amount: number): Color[] => to.map
 
 let phaseSettings: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
 let currentPhase: AgentPhase = "idle";
+/** Whether the phaseLine plugin draws; with it off the phase is still followed for the title (title-state.ts). */
+let draws = true;
 /** The plan step that takes the phase word's place on the border (plan-steps.ts), with its place in the plan. */
 let planStepText: string | undefined;
 let planStepChanged: (() => void) | undefined;
 
 /** True while the phase shows, on its row or on the border. */
 export function phaseLineShown(): boolean {
-  return shouldDrawPhase(currentPhase, phaseSettings.style);
+  return draws && shouldDrawPhase(currentPhase, phaseSettings.style);
 }
 
 /** Set the plan step the working status shows; undefined gives the phase word back. This line owns the working message. */
@@ -70,7 +73,8 @@ export function applyPhaseSettings(settings: PhaseSettings): void {
 }
 
 export function registerPhaseLine(pi: ExtensionAPI): void {
-  if (!pluginEnabled("phaseLine")) return;
+  draws = pluginEnabled("phaseLine");
+  if (!draws && !pluginEnabled("titleState")) return;
   const owner = {};
   let ui: ExtensionContext["ui"] | undefined;
   let requestRender: (() => void) | undefined;
@@ -221,6 +225,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   });
 
   const sync = () => {
+    setRunState(currentPhase === "waiting" ? "asking" : turnActive ? "working" : "yours");
+    if (!draws) return;
     const shown = rowShown();
     updateBorder(Date.now());
     if (shown && !requestRender) {
@@ -299,7 +305,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     stopSubagentListener();
     stopFrames(owner);
     turnActive = false;
-    updateBorder(Date.now());
+    if (draws) updateBorder(Date.now());
     planStepChanged = undefined;
     currentPhase = "idle";
     priorPhase = "idle";
@@ -349,7 +355,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   });
   pi.on("agent_settled", (event) => {
     turnActive = false;
-    updateBorder(Date.now());
+    if (draws) updateBorder(Date.now());
     if ((event as { aborted?: boolean }).aborted) {
       abortedDurationMs = turnStartedAt > 0 ? Date.now() - turnStartedAt : undefined;
       if (subagentAsking) {

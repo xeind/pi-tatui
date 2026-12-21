@@ -281,6 +281,7 @@ setTimeout(() => console.log(JSON.stringify(state.workflow)), state.delayMs ?? 0
       return () => inputListeners.delete(fn);
     },
     setWorkingMessage() {},
+    setTitle() {},
     notify() {},
     select: async (_title: string, labels: string[]) => labels[0],
     custom(factory: Function) {
@@ -292,8 +293,9 @@ setTimeout(() => console.log(JSON.stringify(state.workflow)), state.delayMs ?? 0
   };
   const ctx: any = {
     hasUI: true,
+    cwd: "/tmp",
     ui,
-    sessionManager: { getBranch: () => [] },
+    sessionManager: { getBranch: () => [], getSessionName: () => undefined },
     model: { id: "model-a" },
     thinkingLevel: "high",
     getContextUsage: () => ({ tokens: 40_000 }),

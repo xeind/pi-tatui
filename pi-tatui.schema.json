@@ -46,6 +46,11 @@
           "type": "boolean",
           "default": true
         },
+        "titleState": {
+          "description": "The terminal title shows a spinner while pi works, > on your turn, ! when pi waits on you",
+          "type": "boolean",
+          "default": true
+        },
         "codePanel": {
           "description": "Code blocks in replies as a tinted panel; copying leaves out its padding",
           "type": "boolean",

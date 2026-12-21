@@ -77,8 +77,9 @@ function run(): { patched: string[]; renderers: number; status: () => Promise<st
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: () => {},
   };
-  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+  const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
@@ -181,6 +182,7 @@ function breakableUi() {
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: () => {},
   };
   return { state, ui };
 }
@@ -201,7 +203,7 @@ function loadOn(ui: object) {
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
-  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } });
+  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } });
 }
 
 /** A prototype as a plain record: the check reads and writes its methods by name. */
