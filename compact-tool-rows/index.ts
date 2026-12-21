@@ -34,6 +34,8 @@ import {
   recededColor,
   rowTheme,
   runningTimer,
+  runningTimerColor,
+  type SettleFade,
   landedParts,
   timeoutTimer,
   usualTimer,
@@ -137,6 +139,7 @@ import { classifyGitCommand, parseGitOutcome } from "./git-diagram-format.ts";
 import { loadBrailleCanvas } from "./braille-dots.ts";
 import { rowWave } from "./wave-format.ts";
 import { GIT_DIAGRAM_SETTLE_MS, renderGitDiagram } from "./git-diagram.ts";
+import { fadeAmount } from "./colour-fade.ts";
 
 // Each kind of call has its own colour, so rows scan by kind: run things, change things, look at
 // things. No verb takes a status colour (success, warning, error): those belong to the glyph.
@@ -630,6 +633,15 @@ function redrawOwner(nestedId: string): void {
   calls.get(leaderOf(nestedId.split("/")[0]))?.invalidate();
 }
 
+/**
+ * The fades of a call that ended less than FADE_MS ago (`settleUntil` is SETTLE_MS after the end):
+ * its mark from `glyphFrom`, its timer from `timerFrom`. Undefined once they rest, or when it landed at once.
+ */
+function settleFades(settleUntil: number, glyphFrom: Color, timerFrom: Color, now: number): { glyph: SettleFade; timer: SettleFade } | undefined {
+  const amount = settleUntil > now ? fadeAmount(now - (settleUntil - SETTLE_MS)) : 1;
+  return amount < 1 ? { glyph: { from: glyphFrom, amount }, timer: { from: timerFrom, amount } } : undefined;
+}
+
 /** One call inside an opened group. */
 function rowLine(record: CallRecord, place: number, width: number, theme: Theme, now: number): string {
   const pad = " ".repeat(record.outputPad + ROW_INDENT);
@@ -637,9 +649,11 @@ function rowLine(record: CallRecord, place: number, width: number, theme: Theme,
   const summary = summaryOf(record);
   const failed = record.status === "failed" && !record.interrupted;
   const running = record.status === "running";
+  const elapsedMs = elapsed(record, now);
+  // A call that has just ended fades its mark and timer from their running colours to their own.
+  const fades = settleFades(record.settleUntil, theme.colors.accent, runningTimerColor(elapsedMs, theme, usualOf(record)), now);
   // Calls that run side by side each move in their own way, by their place in the group.
-  const settle = record.settleUntil > now ? settleLevel(now - (record.settleUntil - SETTLE_MS), SETTLE_MS) : 0;
-  const glyph = running ? statusGlyph("running", theme, place) : settledGlyph(failed ? "failed" : record.interrupted ? "stopped" : "done", theme, settle);
+  const glyph = running ? statusGlyph("running", theme, place) : settledGlyph(failed ? "failed" : record.interrupted ? "stopped" : "done", theme, 0, 0, fades?.glyph);
   const name = truncateToWidth(record.toolName.replace(/^lsp_/, "lsp "), NAME_COLUMN - 1, "…", true);
   const location = columns.location ? truncateToWidth(columns.location, 24, "…") : "";
   const stat = running ? "" : statText(editCounts([record]), theme);
@@ -648,7 +662,6 @@ function rowLine(record: CallRecord, place: number, width: number, theme: Theme,
   const summaryWidth = Math.max(8, width - fixed);
   const summaryText = truncatePlain(summary, summaryWidth);
   const fill = " ".repeat(Math.max(0, summaryWidth - visibleWidth(summaryText)));
-  const elapsedMs = elapsed(record, now);
   const duration = (running ? formatRunningDuration(elapsedMs) : formatDuration(elapsedMs)).padStart(DURATION_COLUMN);
   const line =
     pad +
@@ -660,7 +673,7 @@ function rowLine(record: CallRecord, place: number, width: number, theme: Theme,
     stat +
     fill +
     (location ? `  ${theme.fg("dim", location)}` : "") +
-    (running ? runningTimer(duration, elapsedMs, theme, usualOf(record)) : heatText(duration, elapsedMs, theme, settle));
+    (running ? runningTimer(duration, elapsedMs, theme, usualOf(record)) : heatText(duration, elapsedMs, theme, 0, 0, fades?.timer));
   // The finish band: the theme's success band, held for the first FINISH_BAND_MS. Failures and stopped calls get no band.
   if (!finishesQuietly() && !failed && !record.interrupted && record.settleUntil - now > SETTLE_MS - FINISH_BAND_MS) {
     const band = truncateToWidth(line, Math.min(width, visibleWidth(line) + record.outputPad), "", true);
@@ -1034,6 +1047,10 @@ class CallView implements Component {
       // A group from an earlier turn is drawn one step dimmer, so the current turn's work stands out.
       const recede = running || failed > 0 ? 0 : recedeAmount(records, now);
       const landedFor = landed.length ? now - Math.max(...landed.map((r) => r.settleUntil - SETTLE_MS)) : 0;
+      // The mark and the timer fade from their running colours: the loader's accent, the timer's ink.
+      const fades = landed.length
+        ? settleFades(now - landedFor + SETTLE_MS, wavesTheme(theme).colors.accent, runningTimerColor(durationMs, theme, only?.toolName === "bash" ? usualOf(only) : undefined), now)
+        : undefined;
       // A call that ended well also gets one green pass across its line, left to right, for the full SETTLE_MS.
       const sweep = !quiet && landed.length > 0 && failed === 0 && !stopped ? landedFor / SETTLE_MS : undefined;
       const summaryText = summary ? theme.style(summary, { fg: blend(theme.colors.borderMuted, theme.colors.dim, 1 - level / SETTLE_STEPS, "srgb") }) : "";
@@ -1067,11 +1084,11 @@ class CallView implements Component {
         : state === "running" && loaderStyle() === "matrix"
           ? // A call that prints nothing moves at a quarter of the speed, as the wave does: slow motion reads as waiting.
             loaderText(packedLoader(toolLoader(group.kind, view?.verb, gitSpec?.op), group.ids[0]), wavesTheme(theme), { now, key: group.ids[0], slow: live?.silent ? 4 : 1 })[0]
-          : wideStatusGlyph(state, theme, live?.silent, level, recede, rowWave(group.kind, view?.verb, gitSpec?.op));
+          : wideStatusGlyph(state, theme, live?.silent, 0, recede, rowWave(group.kind, view?.verb, gitSpec?.op), fades?.glyph);
       const left = `${pad}${glyph} ${text}${theme.fg(stopped ? "dim" : "error", failedNote)}`;
       // At the right edge: the live zone or the call strip, then the duration, which keeps the last columns.
       const answer = `${theme.fg("accent", "y")} ${theme.fg("dim", "allow")}  ${theme.fg("accent", "n")} ${theme.fg("dim", "deny")}`;
-      const filled = awaiting ? answer : [zone, running ? timerShown : duration ? heatText(duration, durationMs, theme, quiet ? 0 : level, recede) : ""].filter(Boolean).join(" ".repeat(sep));
+      const filled = awaiting ? answer : [zone, running ? timerShown : duration ? heatText(duration, durationMs, theme, 0, recede, fades?.timer) : ""].filter(Boolean).join(" ".repeat(sep));
       // Reserved cells with nothing in them yet are not drawn: the line ends after its text.
       const right = /\S/.test(filled) ? filled : "";
       const leftWidth = visibleWidth(left);

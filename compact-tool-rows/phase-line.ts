@@ -8,6 +8,7 @@ import type { Color, Component } from "@earendil-works/pi-tui";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
+import { type Fade, fadeColour, fadeToward } from "./colour-fade.ts";
 import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
 import { EKG, stateGlyphs } from "./state-waves.ts";
@@ -33,6 +34,9 @@ import {
 } from "./phase-format.ts";
 
 const WIDGET = "phase-line";
+
+/** Two wave ramps mixed level by level. */
+const mixRamps = (from: Color[], to: Color[], amount: number): Color[] => to.map((color, level) => blend(from[level] ?? color, color, amount));
 
 let phaseSettings: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
 let currentPhase: AgentPhase = "idle";
@@ -89,6 +93,9 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   let borderWord: string | undefined;
   let wordBefore: string | undefined;
   let wordAt = 0;
+  /** The state colour of the border's word and of its wave's ramp, each fading to the next state's. */
+  let inkFade: Fade<Color> | undefined;
+  let rampFade: Fade<Color[]> | undefined;
 
   /** The working status for now: wave, word and timer; empty while waiting; undefined to leave pi's own. */
   const borderLine = (now: number): string | undefined => {
@@ -98,10 +105,16 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const theme = rowTheme(ui.theme, "phase");
     const level = pi.getThinkingLevel();
     const token = stateToken(state, level);
-    const ink = (theme.colors as Record<string, Color | undefined>)[token];
-    if (!ink) return undefined;
+    const target = (theme.colors as Record<string, Color | undefined>)[token];
+    if (!target) return undefined;
+    inkFade = fadeToward(inkFade, target, now, blend);
+    const ink = fadeColour(inkFade, now, blend);
+    const waveIn = stateWaveToken(state, level) as ThemeColor;
+    const ramp = waveInks(theme, waveIn);
+    // A token pi does not write as its colour has no ramp to fade: the wave takes it at once.
+    rampFade = ramp ? fadeToward(rampFade, ramp, now, mixRamps) : undefined;
     const cells = stateGlyphs(stateWave(state, level), loopMs(now) / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
-    const wave = waveCellsText(cells, theme, stateWaveToken(state, level) as ThemeColor);
+    const wave = waveCellsText(cells, theme, waveIn, rampFade && fadeColour(rampFade, now, mixRamps));
     const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state, "swap", now).label;
     if (word !== borderWord) {
       wordBefore = borderWord;
@@ -113,7 +126,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const settle = settleLevel(now - wordAt, PHASE_SETTLE_MS);
     const fresh = blend(ink, emphasisColor(theme), settle / SETTLE_STEPS);
     const runs = changeRuns(wordBefore, word, "word").map(({ text, changed }) => ({ text, fg: changed ? fresh : ink }));
-    const styledWord = settle === 0 ? theme.fg(token as Parameters<Theme["fg"]>[0], word) : (tuiPaintRuns(runs, theme) ?? theme.style(word, { fg: fresh }));
+    const styledWord = settle === 0 && ink === target ? theme.fg(token as Parameters<Theme["fg"]>[0], word) : (tuiPaintRuns(runs, theme) ?? theme.style(word, { fg: settle === 0 ? ink : fresh }));
     const elapsed = formatRunningDuration(Math.max(0, now - phaseAt));
     return `${wave} ${styledWord}${elapsed ? ` ${theme.fg("dim", elapsed)}` : ""}`;
   };
@@ -126,6 +139,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
         ui?.setWorkingIndicator();
         borderText = undefined;
         borderWord = wordBefore = undefined;
+        inkFade = rampFade = undefined;
         plainText = undefined;
         ui?.setWorkingMessage(planStepText);
       }
@@ -269,6 +283,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     loadPhaseSettings();
     // pi starts a session with its own spinner and message.
     borderText = plainText = borderWord = wordBefore = undefined;
+    inkFade = rampFade = undefined;
     turnActive = false;
     priorPhase = "idle";
     currentPhase = "idle";

@@ -54,8 +54,23 @@ export const GRADIENTS = {
 const HEAT_STEPS = 16;
 const heatColors = new WeakMap<Theme, Color[]>();
 
+/**
+ * A settled row's colour on its way from the one it had while it ran (`from`) to its own, `amount`
+ * 0 to 1 of the way (colour-fade.ts).
+ */
+export type SettleFade = { from: Color; amount: number };
+
 /** A duration in the colour of how slow it is; `text` is the formatted duration, padded or not. */
-export function heatText(text: string, ms: number | undefined, theme: Theme, settle = 0, recede = 0): string {
+export function heatText(text: string, ms: number | undefined, theme: Theme, settle = 0, recede = 0, fade?: SettleFade): string {
+  const heat = heatColor(ms, theme);
+  // A final duration lands in the emphasis colour and settles to its heat as `settle` falls from SETTLE_STEPS to 0.
+  if (settle > 0) return paintRuns([{ text, fg: blend(heat, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);
+  if (fade && fade.amount < 1) return paintRuns([{ text, fg: blend(fade.from, heat, fade.amount) }], theme);
+  return theme.style(text, { fg: recede > 0 ? recededColor(heat, recede, theme) : heat });
+}
+
+/** The colour of a duration by how slow it is: dim, through warning, to error. */
+function heatColor(ms: number | undefined, theme: Theme): Color {
   let colors = heatColors.get(theme);
   if (!colors) {
     const [cool, warm, hot] = GRADIENTS.heat.tokens.map((token) => theme.colors[token]);
@@ -67,10 +82,7 @@ export function heatText(text: string, ms: number | undefined, theme: Theme, set
     heatColors.set(theme, colors);
   }
   const { coolMs, warmMs, hotMs } = GRADIENTS.heat;
-  const heat = colors[Math.round(durationHeat(ms, coolMs, warmMs, hotMs) * HEAT_STEPS)];
-  // A final duration lands in the emphasis colour and settles to its heat as `settle` falls from SETTLE_STEPS to 0.
-  if (settle > 0) return paintRuns([{ text, fg: blend(heat, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);
-  return theme.style(text, { fg: recede > 0 ? recededColor(heat, recede, theme) : heat });
+  return colors[Math.round(durationHeat(ms, coolMs, warmMs, hotMs) * HEAT_STEPS)];
 }
 
 /** How far a row from an earlier turn moves toward the dim colour. */
@@ -270,11 +282,7 @@ function warmColor(warmth: number, theme: Theme): Color {
 export function runningTimer(text: string, ms: number | undefined, theme: Theme, usualMs?: number): string {
   if (timerSettings.heat === "smooth" || ms === undefined) return heatText(text, ms, theme);
   const { tier, from, toward, usual } = timerHeat(ms, usualMs);
-  const { dim, warning, error } = theme.colors;
-  // A tier at rest is a theme token, drawn as theme.fg draws it, or today's mix of dim and warning.
-  const tiers: { token?: ThemeColor; color: Color }[] = usual
-    ? [{ token: "dim", color: dim }, { token: "warning", color: warning }, { token: "error", color: error }]
-    : [{ token: "dim", color: dim }, { color: blend(dim, warning, 0.6, "srgb") }, { token: "warning", color: warning }];
+  const tiers = timerTiers(usual, theme);
   const rest = ({ token, color }: { token?: ThemeColor; color: Color }) => (token ? theme.fg(token, text) : theme.style(text, { fg: color }));
   if (toward >= 1) return rest(tiers[tier]);
   const eased = blend(tiers[from].color, tiers[tier].color, toward, "srgb");
@@ -282,6 +290,22 @@ export function runningTimer(text: string, ms: number | undefined, theme: Theme,
   if (eased === tiers[from].color) return rest(tiers[from]);
   if (eased === tiers[tier].color) return rest(tiers[tier]);
   return paintRuns([{ text, fg: eased }], theme);
+}
+
+/** A running timer's colours by tier. A tier at rest is a theme token, drawn as theme.fg draws it, or today's mix of dim and warning. */
+function timerTiers(usual: boolean, theme: Theme): { token?: ThemeColor; color: Color }[] {
+  const { dim, warning, error } = theme.colors;
+  return usual
+    ? [{ token: "dim", color: dim }, { token: "warning", color: warning }, { token: "error", color: error }]
+    : [{ token: "dim", color: dim }, { color: blend(dim, warning, 0.6, "srgb") }, { token: "warning", color: warning }];
+}
+
+/** The colour runningTimer draws `ms` in: what a timer fades from as its call ends. */
+export function runningTimerColor(ms: number | undefined, theme: Theme, usualMs?: number): Color {
+  if (timerSettings.heat === "smooth" || ms === undefined) return heatColor(ms, theme);
+  const { tier, from, toward, usual } = timerHeat(ms, usualMs);
+  const tiers = timerTiers(usual, theme);
+  return toward >= 1 ? tiers[tier].color : blend(tiers[from].color, tiers[tier].color, toward, "srgb");
 }
 
 /**
@@ -516,12 +540,15 @@ export function statusGlyph(state: StatusState, theme: Theme, variant = 0): stri
 /**
  * The glyph of a state that is not running. Just after a call finishes it starts in the emphasis
  * colour, bold, and eases to its own colour as `settle` falls from SETTLE_STEPS to 0. In a row from
- * an earlier turn it moves toward dim by `recede`.
+ * an earlier turn it moves toward dim by `recede`. With `fade`, a tool row's mark instead fades from
+ * the colour its loader had to its own.
  */
-export function settledGlyph(state: StatusState, theme: Theme, settle = 0, recede = 0): string {
+export function settledGlyph(state: StatusState, theme: Theme, settle = 0, recede = 0, fade?: SettleFade): string {
   const { glyph, color } = STATUS_GLYPH[state];
-  if (settle <= 0 && recede <= 0) return theme.fg(color, glyph);
+  const fading = fade !== undefined && fade.amount < 1;
+  if (settle <= 0 && recede <= 0 && !fading) return theme.fg(color, glyph);
   const own = theme.colors[color];
+  if (fading) return paintRuns([{ text: glyph, fg: blend(fade.from, own, fade.amount) }], theme);
   // A call that has just ended shows one full braille cell first, so the moving spinner does not jump to the mark.
   if ((state === "done" || state === "failed") && settle / SETTLE_STEPS > GLYPH_FILL_ABOVE) return paintRuns([{ text: "⣿", fg: emphasisColor(theme), bold: true }], theme);
   if (settle > 0) return paintRuns([{ text: glyph, fg: blend(own, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);
@@ -570,9 +597,11 @@ const rgbOf = (color: Color): Rgb => {
   return [Math.round(r), Math.round(g), Math.round(b)];
 };
 
-/** A wave's cells, each in the ink of its level by how high it reaches (`crest`, 0 to 1), or all in `token` as the theme writes it. */
-export function waveCellsText(cells: readonly { glyph: string; crest: number }[], theme: Theme, token: ThemeColor): string {
-  const inks = waveInks(theme, token);
+/**
+ * A wave's cells, each in the ink of its level by how high it reaches (`crest`, 0 to 1), or all in
+ * `token` as the theme writes it. `inks` replaces the token's ramp, as while it fades to another.
+ */
+export function waveCellsText(cells: readonly { glyph: string; crest: number }[], theme: Theme, token: ThemeColor, inks = waveInks(theme, token)): string {
   if (!inks) return wavesTheme(theme).fg(token, cells.map(({ glyph }) => glyph).join(""));
   return cells.map(({ glyph, crest }) => theme.style(glyph, { fg: inks[waveLevel(crest)] })).join("");
 }
@@ -589,8 +618,9 @@ export function wideStatusGlyph(
   settle = 0,
   recede = 0,
   wave?: { shape: number; reverse?: boolean },
+  fade?: SettleFade,
 ): string {
-  if (state !== "running") return " ".repeat(WIDE_GLYPH_COLUMNS - 1) + settledGlyph(state, theme, settle, recede);
+  if (state !== "running") return " ".repeat(WIDE_GLYPH_COLUMNS - 1) + settledGlyph(state, theme, settle, recede, fade);
   // A call that prints nothing moves at a quarter of the speed: slow motion reads as waiting.
   return waveText(slow ? Date.now() / SILENT_SLOWDOWN : Date.now(), theme, wave);
 }

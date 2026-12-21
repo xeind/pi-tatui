@@ -96,11 +96,11 @@ finish("e", "ok", false, { diff: "-old\n+new" });
 let lines = show();
 console.log(lines.join("\n"));
 assert.equal(views.get("b").render(100).length, 0, "later calls of a run draw nothing");
-assert.match(lines[0], /^   ⣿ run    3 commands · seq · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and for its first frames a full cell where the cross will be; its verb where the running verb was");
+assert.match(lines[0], /^   ✗ run    3 commands · seq · 1 failed {2,}/, "a group that just failed has no gutter mark, no band, no exit code, and its cross at once (its colour fades in: check_colour_fades.ts); its verb where the running verb was");
 assert.match(lines[1], /└ false · exit 1/, "the failed call says why under its group");
-// A call that has just ended shows a full cell for its first frames, then its mark.
-assert.match(lines[2], /⣿ read   notes.txt  /);
-assert.match(lines[3], /⣿ edit   auth.ts \+1 −1 +\d+ms/, "an edit row shows its diff counts and no bar");
+// A call that has just ended shows its mark at once; the mark's colour fades from the loader's.
+assert.match(lines[2], /✓ read   notes.txt  /);
+assert.match(lines[3], /✓ edit   auth.ts \+1 −1 +\d+ms/, "an edit row shows its diff counts and no bar");
 assert.equal(lines.length, 4);
 
 const mouse = (type: string, y: number, extra = {}) => leader.handleMouse({ type, button: type === "click" ? "left" : "none", y, x: 5, ...extra });
