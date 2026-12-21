@@ -14,6 +14,7 @@ import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { countWorkingAgents } from "./agent-activity.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
+import { toastFinished, toastQuestion, toastWorkflowEnded } from "./toasts.ts";
 import {
   blend,
   PANEL_ROWS,
@@ -226,11 +227,13 @@ const ended = (state: AgentState): state is "done" | "failed" => state === "done
 
 /**
  * Take one poll of a workflow: note each agent's state and activity, and what each working agent
- * does now. Returns the calls seen to end since the last poll. An agent seen for the first time is
- * a baseline, so a call already over when its tree is restored or reloaded is not among them.
+ * does now. Returns the calls seen to end, and those seen to start asking, since the last poll. An
+ * agent seen for the first time is a baseline, so a call already over or asking when its tree is
+ * restored or reloaded is not among them.
  */
-function watch(wid: string, workflow: Workflow): FinishRecord[] {
+function watch(wid: string, workflow: Workflow): { finished: FinishRecord[]; asked: AgentCall[] } {
   const finished: FinishRecord[] = [];
+  const asked: AgentCall[] = [];
   const now = Date.now();
   const home = process.env.DSA_HOME || `${homedir()}/.pi/durable-subagents`;
   const before = watched.get(wid);
@@ -240,6 +243,7 @@ function watch(wid: string, workflow: Workflow): FinishRecord[] {
     const pulse = observeAgent(seen?.pulse, call, now);
     const state = agentState(call, workflow);
     if (seen && !ended(seen.state) && ended(state)) finished.push(finishRecord(call, state));
+    if (seen && seen.state !== "asking" && state === "asking") asked.push(call);
     const working = state === "working";
     const { action, tail } = working ? sessionAction(sessionPath(home, wid, call.key, call.gen), seen) : { action: undefined, tail: undefined };
     // The first sight of an agent is a baseline, so a tree that was reloaded or restored does not flash.
@@ -263,7 +267,7 @@ function watch(wid: string, workflow: Workflow): FinishRecord[] {
     }
   }
   counted.set(wid, { counts, changedAt });
-  return finished;
+  return { finished, asked };
 }
 
 function refresh(wid: string): void {
@@ -282,11 +286,25 @@ function refresh(wid: string): void {
       if (error) throw error;
       const workflow = JSON.parse(stdout) as Workflow;
       if (!Array.isArray(workflow.calls)) throw new Error("no calls");
+      // Seen live before and over now: it ended between two polls, so it is told once.
+      const endedNow = tracked.workflow !== undefined && isLive(tracked.workflow) && !isLive(workflow);
       tracked.workflow = workflow;
       tracked.failed = false;
-      const finished = watch(wid, workflow);
+      const { finished, asked } = watch(wid, workflow);
       // A reply that lands after the session has shut down adds nothing to its transcript.
-      if (active) for (const record of finished) appendFinish(record);
+      if (active) {
+        for (const record of finished) {
+          appendFinish(record);
+          toastFinished(record);
+        }
+        for (const call of asked) toastQuestion(call.key, call.agent, questionOf(call, workflow));
+        const calls = latestCalls(workflow.calls);
+        // A workflow of one call ends with that call, whose own toast says so.
+        if (endedNow && calls.length > 1) {
+          const ranMs = workflow.startedAt === undefined || workflow.endedAt === undefined ? undefined : workflow.endedAt - workflow.startedAt;
+          toastWorkflowEnded(workflowName(wid, workflow, calls), calls.map((call) => agentState(call, workflow)), ranMs);
+        }
+      }
     } catch {
       // A pruned workflow or a busy orchestrator: keep what is known; the row falls back to the package's text.
       tracked.failed = true;

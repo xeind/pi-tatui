@@ -23,6 +23,7 @@ export const PLUGINS: readonly Plugin[] = [
   { name: "fullscreenHover", description: "Hover and clicks on rows in pi's full screen", patches: ["fullscreen hover"] },
   { name: "chatAnimations", description: "The show_animation tool and its animations in the chat" },
   { name: "overlays", description: "Layers drawn over pi's whole screen: toasts, confetti, other extensions' notes", patches: ["screen fx"] },
+  { name: "toasts", description: "Cards at the top right as a subagent ends or asks, a workflow ends, a slow tool call fails" },
   { name: "confetti", description: "/confetti, thrown over the whole screen" },
   { name: "sessionDashboard", description: "/tatui-session, a dashboard of this session" },
 ];

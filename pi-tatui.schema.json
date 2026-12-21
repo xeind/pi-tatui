@@ -86,6 +86,11 @@
           "type": "boolean",
           "default": true
         },
+        "toasts": {
+          "description": "Cards at the top right as a subagent ends or asks, a workflow ends, a slow tool call fails",
+          "type": "boolean",
+          "default": true
+        },
         "confetti": {
           "description": "/confetti, thrown over the whole screen",
           "type": "boolean",
@@ -105,6 +110,33 @@
       "description": "false removes the show_animation tool.",
       "type": "boolean",
       "default": true
+    },
+    "toasts": {
+      "description": "Which events raise a toast while the toasts plugin is on; false turns one off from the next /reload.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callFinished": {
+          "description": "A subagent call finished, ok or failed",
+          "type": "boolean",
+          "default": true
+        },
+        "question": {
+          "description": "A subagent asks a question",
+          "type": "boolean",
+          "default": true
+        },
+        "workflowEnded": {
+          "description": "A workflow of more than one call ended",
+          "type": "boolean",
+          "default": true
+        },
+        "toolFailed": {
+          "description": "A tool call failed after running more than 10 s",
+          "type": "boolean",
+          "default": true
+        }
+      }
     },
     "colors": {
       "description": "A theme token mapped to another token or to \"#rrggbb\" wherever pi-tatui draws; under a part's name, in that part alone.",

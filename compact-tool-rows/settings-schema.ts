@@ -5,6 +5,7 @@ import { Compile } from "typebox/compile";
 import { COLOR_SCOPES, type ColorScope } from "./color-settings-format.ts";
 import { PICKER_SETTINGS, settingName, type SettingSpec } from "./settings-picker-format.ts";
 import { PLUGINS } from "./plugin-format.ts";
+import { TOAST_EVENTS } from "./toast-format.ts";
 
 /** The names of pi's theme colours, as pi 1.10 lists them in THEME_TOKENS. check_settings_schema compares the two. */
 export const THEME_COLOR_NAMES = [
@@ -90,6 +91,12 @@ function buildSchema(): Schema {
       additionalProperties: { type: "boolean" },
     },
     chatAnimations: { description: "false removes the show_animation tool.", type: "boolean", default: true },
+    toasts: {
+      description: "Which events raise a toast while the toasts plugin is on; false turns one off from the next /reload.",
+      type: "object",
+      additionalProperties: false,
+      properties: Object.fromEntries(Object.entries(TOAST_EVENTS).map(([event, description]) => [event, { description, type: "boolean", default: true }])),
+    },
     colors: {
       description: 'A theme token mapped to another token or to "#rrggbb" wherever pi-tatui draws; under a part\'s name, in that part alone.',
       type: "object",

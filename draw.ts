@@ -63,6 +63,9 @@ export {
   screenLayer,
   screenLayerAvailable,
 } from "./compact-tool-rows/chat-animation/screen-layer.ts";
+/** A toast at the top right of pi's screen: slides in, holds 4 s, fades out, closes on a click on its ✕. False when no screen layer can draw it. */
+export { toast } from "./compact-tool-rows/toasts.ts";
+export type { ToastSpec, ToastTone } from "./compact-tool-rows/toast-format.ts";
 /** The shared frame clock: one timer for every animation, stopped when nothing plays. */
 export { FRAME_MS, runFrames, stopFrames } from "./tui-bridge/frame-clock.ts";
 /** The user's motion setting, "full", "reduced" or "off": draw a still frame under reduced or off. */
