@@ -7,7 +7,7 @@ import type { TerminalColorMode } from "@earendil-works/pi-tui";
 import { type Run, tuiRuns } from "../tui-bridge/settle-line.ts";
 export type { Run };
 import { tuiSweep } from "../tui-bridge/sweep-line.ts";
-import { loopMs, setMotion } from "../tui-bridge/frame-clock.ts";
+import { loopMs, setHoldWhenHidden, setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
 import { edgeCell, thumbRows } from "./box-format.ts";
 import { settingsText } from "./themes.ts";
@@ -189,10 +189,11 @@ export function applyRowSettings(settings: RowSettings): void {
   rowSettings = settings;
 }
 
-/** Read `"motion"` from the same file and set it on the shared clock. Returns what is wrong with it. */
+/** Read `"motion"` and `"holdWhenHidden"` from the same file and set them on the shared clock. Returns what is wrong with them. */
 export function loadMotionSettings(): string[] {
-  const { motion, problems } = parseMotionSettings(settingsText() ?? "{}");
+  const { motion, holdWhenHidden, problems } = parseMotionSettings(settingsText() ?? "{}");
   setMotion(motion);
+  setHoldWhenHidden(holdWhenHidden);
   return problems;
 }
 

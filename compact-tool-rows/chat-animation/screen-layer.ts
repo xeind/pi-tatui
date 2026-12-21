@@ -187,10 +187,15 @@ function syncClock(): void {
     stopFrames(registry.owner);
     return;
   }
-  runFrames(registry.owner, (now) => {
-    registry.requestRender?.();
-    return moving(now);
-  });
+  // Layers draw above pi's overlays, where the user sees them: they keep moving while the clock is held.
+  runFrames(
+    registry.owner,
+    (now) => {
+      registry.requestRender?.();
+      return moving(now);
+    },
+    { whileHeld: true },
+  );
 }
 
 function changed(): void {

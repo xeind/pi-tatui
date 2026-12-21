@@ -23,6 +23,8 @@ type Schema = Record<string, unknown>;
 const DESCRIPTIONS: Record<string, string> = {
   patches: "false switches off the patches of pi's internals, as PI_TATUI_SAFE=1 does. Read after /reload.",
   motion: "How much the screen may move: full, reduced (no sweeps or waves) or off.",
+  holdWhenHidden:
+    "When the terminal loses focus, timers step once a second and nothing glides; while a pi overlay covers the whole transcript, nothing moves but pi-tatui's layers above it. Needs pi's full screen and the patches.",
   loaders: "What marks a working agent and a running row: a braille dot-matrix loader by what it does (matrix), or a wave.",
   loaderPack:
     'Which loaders "loaders": "matrix" draws: one for each job (semantic), seeded fields only, one per agent (generative), or the slowest fields at half speed (calm).',

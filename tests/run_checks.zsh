@@ -91,6 +91,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_screen_layer.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_toasts.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_toasts.ts plugins | tail -1)
+(cd $harness && node --import ./register.mjs check_motion_hold.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_copy_under_layers.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_dashboard.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_dashboard_select.ts | tail -1)

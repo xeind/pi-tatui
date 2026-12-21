@@ -11,7 +11,7 @@
 // pi and stops every layer. /confetti is one layer; with the patch off it appends its in-chat entry.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
-import { FRAME_MS, landsAtOnce } from "../frame-clock.ts";
+import { FRAME_MS, landsAtOnce, setFocusLost, setTranscriptCovered } from "../frame-clock.ts";
 import { patchMethod } from "../pi-patches.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import { type LayerEntry, type ScreenBox, type ScreenLayerHandle, anchorBox, drawTime, layerRegistry, screenLayer, screenLayerAvailable, stopScreenLayers } from "./screen-layer.ts";
@@ -31,7 +31,11 @@ type Screen = {
   terminal: { columns: number; rows: number };
   altScreenActive?: boolean;
   overlayStack?: { bounds?: { row: number; col: number; width: number; height: number } }[];
+  /** TuiAltScreen's layout of the frame before this one: where the transcript's scroll view sits. */
+  currentLayout?: { root?: LayoutBox; primaryScrollView?: unknown };
 };
+/** What the wrapper reads of pi-tui's layout (layout.d.ts, not exported by pi-tui). */
+type LayoutBox = { rect?: { x: number; y: number; width: number; height: number }; children?: LayoutBox[]; scrollView?: unknown };
 
 const ORIGINAL = Symbol.for("pi-tatui.screen-fx");
 const ORIGINAL_INPUT = Symbol.for("pi-tatui.screen-fx.input");
@@ -155,6 +159,29 @@ function overlayBoxes(screen: Screen): ScreenBox[] {
 
 const inside = (box: ScreenBox, x: number, y: number) => x >= box.x && x < box.x + box.columns && y >= box.y && y < box.y + box.rows;
 
+/**
+ * Whether `overlays` cover every cell of the transcript's box in pi's last layout. False on the
+ * main screen, before pi's first full-screen frame, and when the transcript has no box.
+ */
+export function transcriptCovered(screen: Screen, overlays: readonly ScreenBox[]): boolean {
+  if (!overlays.length || !screen.altScreenActive) return false;
+  const layout = screen.currentLayout;
+  const view = layout?.primaryScrollView;
+  if (!layout?.root || !view) return false;
+  const find = (box: LayoutBox): LayoutBox | undefined => (box.scrollView === view ? box : box.children?.reduce<LayoutBox | undefined>((hit, child) => hit ?? find(child), undefined));
+  const rect = find(layout.root)?.rect;
+  if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    // Walk the row left to right, each step to the far edge of an overlay over the cell reached.
+    for (let x = rect.x; x < rect.x + rect.width; ) {
+      const reach = Math.max(...overlays.filter((box) => inside(box, x, y)).map((box) => box.x + box.columns));
+      if (!(reach > x)) return false;
+      x = reach;
+    }
+  }
+  return true;
+}
+
 /** The layer's cells for this frame: drawn again unless it is still and nothing about it changed. */
 function drawLayer(entry: LayerEntry, box: ScreenBox, now: number, theme: Theme): Stage {
   const at = drawTime(entry, now);
@@ -207,6 +234,12 @@ const wrap = (original: ApplyLineResets): ApplyLineResets =>
   function (this: unknown, lines: string[]): string[] {
     const screen = this as Screen;
     const theme = layerRegistry().theme;
+    // The frame clock holds while nothing of the transcript shows; reading it must never cost pi the frame.
+    try {
+      setTranscriptCovered(transcriptCovered(screen, overlayBoxes(screen)));
+    } catch {
+      setTranscriptCovered(false);
+    }
     // Leaving the alt screen, pi-tui prints the document back into the terminal: never with a layer in it.
     piRows.delete(screen);
     if (!layerRegistry().layers.size || !theme || screen.altScreenActive === false) return original.call(this, lines);
@@ -259,6 +292,8 @@ function hoverAt(x: number, y: number): void {
 /** A layer that took a press also takes its release, so pi never sees half a click. */
 let pressed = false;
 const SGR_MOUSE = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/;
+/** The terminal's focus report for losing focus; pi's full screen turns the reports on (CSI ?1004h). */
+const FOCUS_OUT = "\x1b[O";
 
 /**
  * Run `read` with pi's own rows of its last frame in place of the stamped ones it keeps
@@ -284,6 +319,8 @@ function withPiRows<T>(screen: unknown, read: () => T): T {
  */
 const wrapInput = (original: ViewportInput): ViewportInput =>
   function (this: unknown, data: string): unknown {
+    // Focus out slows the frame clock; focus in, or any other input, means the user is here.
+    setFocusLost(data === FOCUS_OUT);
     const toPi = () => withPiRows(this, () => original.call(this, data));
     const mouse = SGR_MOUSE.exec(data);
     if (!mouse) return toPi();
@@ -342,6 +379,8 @@ export function installScreenFx(): { restore(): void } | undefined {
     restore() {
       pressed = false;
       hovered = undefined;
+      setFocusLost(false);
+      setTranscriptCovered(false);
       layerRegistry().clicks = false;
       for (const read of selection) read?.restore();
       input?.restore();

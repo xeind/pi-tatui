@@ -21,11 +21,31 @@ export type Motion = (typeof MOTIONS)[number];
 /** Draws one frame; returns whether it wants the next one. */
 export type Frame = (now: number) => boolean;
 
+/**
+ * Whether the clock runs at the motion setting's pace. slowed: the terminal lost focus; the pane may
+ * still be on screen (Rex sends a focus-out when another pane takes focus), so timers and spinners
+ * step once a second and nothing glides. held: a pi overlay covers the whole transcript; nothing on
+ * the clock draws but the owners that run while held.
+ */
+export type Hold = { state: "running" } | { state: "slowed"; cause: "focus lost" } | { state: "held"; cause: "overlay covers the transcript" };
+
 type Clock = {
   frames: Map<object, Frame>;
   timer: ReturnType<typeof setInterval> | undefined;
+  /** The timer's period; unset on a clock made by an older copy of this module. */
+  timerMs?: number;
   /** Unset on a clock made by an older copy of this module: full. */
   motion?: Motion;
+  /** Unset means on. */
+  holdWhenHidden?: boolean;
+  /** The terminal reported focus out, and no focus in or other input since. */
+  focusLost?: boolean;
+  /** pi's overlays cover every cell of the transcript in the frame it last drew. */
+  covered?: boolean;
+  /** Owners whose frames run while the clock is slowed or held: they draw above pi's overlays. */
+  whileHeld?: WeakSet<object>;
+  /** When the slowed clock last drew the owners that are not in whileHeld. */
+  slowedAt?: number;
   /** Reads pi's screen mode, "regular" or "fullscreen"; unset until an extension has the TUI. */
   readMode?: () => string | undefined;
   /** Reads what pi last wrote in regular mode: every line, and the index of the first one in the window. */
@@ -38,21 +58,51 @@ export type Screen = { lines: readonly string[]; top: number };
 const CLOCK = Symbol.for("pi-animations.frame-clock");
 const clock: Clock = ((globalThis as Record<symbol, Clock | undefined>)[CLOCK] ??= { frames: new Map(), timer: undefined });
 
-function stopIfIdle(): void {
-  if (clock.frames.size > 0 || clock.timer === undefined) return;
-  clearInterval(clock.timer);
-  clock.timer = undefined;
+const runsWhileHeld = (owner: object) => clock.whileHeld?.has(owner) === true;
+
+/** The one decision of whether the clock is slowed or held, and why. */
+export function holdState(): Hold {
+  if (clock.holdWhenHidden === false) return { state: "running" };
+  if (clock.covered) return { state: "held", cause: "overlay covers the transcript" };
+  if (clock.focusLost) return { state: "slowed", cause: "focus lost" };
+  return { state: "running" };
+}
+
+/** The motion animations draw at: the setting, at most reduced while the clock is slowed or held. */
+function drawnMotion(): Motion {
+  const motion = currentMotion();
+  return motion === "full" && holdState().state !== "running" ? "reduced" : motion;
+}
+
+function timerPeriod(): number | undefined {
+  const motion = currentMotion();
+  if (clock.frames.size === 0 || motion === "off") return undefined;
+  const pace = motion === "reduced" ? REDUCED_FRAME_MS : FRAME_MS;
+  const hold = holdState().state;
+  if (hold === "running" || [...clock.frames.keys()].some(runsWhileHeld)) return pace;
+  return hold === "slowed" ? REDUCED_FRAME_MS : undefined;
+}
+
+function syncTimer(): void {
+  const period = timerPeriod();
+  if (clock.timer !== undefined && clock.timerMs === period) return;
+  // A timer of unknown period (an older copy of this module, or a harness that draws by hand) stays until no frame is left.
+  if (clock.timer !== undefined && clock.timerMs === undefined && period !== undefined) return;
+  if (clock.timer !== undefined) clearInterval(clock.timer);
+  clock.timer = period === undefined ? undefined : setInterval(tick, period);
+  clock.timerMs = period;
 }
 
 /**
- * Draw one tick: every frame in `frames`, each dropped when it returns false or throws. A frame
- * that throws does not stop the others; the errors come back so the caller can raise them.
+ * Draw one tick: every frame in `frames` that `skip` does not name, each dropped when it returns
+ * false or throws. A frame that throws does not stop the others; the errors come back so the caller
+ * can raise them.
  */
-export function drawFrames(frames: Map<object, Frame>, now: number): unknown[] {
+export function drawFrames(frames: Map<object, Frame>, now: number, skip?: (owner: object) => boolean): unknown[] {
   const errors: unknown[] = [];
   for (const [owner, frame] of [...frames]) {
     // An owner stopped or replaced by an earlier frame of this tick is skipped.
-    if (frames.get(owner) !== frame) continue;
+    if (frames.get(owner) !== frame || skip?.(owner)) continue;
     let more = false;
     try {
       more = frame(now);
@@ -65,8 +115,16 @@ export function drawFrames(frames: Map<object, Frame>, now: number): unknown[] {
 }
 
 function tick(): void {
-  const errors = drawFrames(clock.frames, Date.now());
-  stopIfIdle();
+  const now = Date.now();
+  const hold = holdState().state;
+  // Slowed at full motion, the owners not in whileHeld draw about once a second, also while
+  // whileHeld owners keep the timer at FRAME_MS; held, they never draw.
+  const throttled = hold === "slowed" && currentMotion() === "full";
+  let skip: ((owner: object) => boolean) | undefined;
+  if (hold === "held" || (throttled && now - (clock.slowedAt ?? -Infinity) < REDUCED_FRAME_MS - FRAME_MS)) skip = (owner) => !runsWhileHeld(owner);
+  else if (throttled) clock.slowedAt = now;
+  const errors = drawFrames(clock.frames, now, skip);
+  syncTimer();
   // A broken frame surfaces as it did on its own interval, after every other frame has drawn.
   if (errors.length > 0) throw errors[0];
 }
@@ -74,18 +132,15 @@ function tick(): void {
 /**
  * Run `frame` on every tick until it returns false or `stopFrames(owner)`. Calling it again for
  * the same owner replaces its frame. The owner is an object made once per extension instance, so
- * one instance never stops another's frames.
+ * one instance never stops another's frames. `whileHeld` keeps the frames at full pace while the
+ * clock is slowed or held: for what draws above pi's overlays, which the user still sees.
  */
-export function runFrames(owner: object, frame: Frame): void {
+export function runFrames(owner: object, frame: Frame, options?: { whileHeld?: boolean }): void {
   clock.frames.set(owner, frame);
-  startClock();
-}
-
-function startClock(): void {
-  const motion = currentMotion();
+  if (options?.whileHeld) (clock.whileHeld ??= new WeakSet()).add(owner);
+  else clock.whileHeld?.delete(owner);
   // Off keeps the frames, without a timer, so they run again if motion comes back.
-  if (clock.timer !== undefined || clock.frames.size === 0 || motion === "off") return;
-  clock.timer = setInterval(tick, motion === "reduced" ? REDUCED_FRAME_MS : FRAME_MS);
+  syncTimer();
 }
 
 /** The motion every animation on this clock follows, in every extension. */
@@ -97,31 +152,48 @@ export function currentMotion(): Motion {
 export function setMotion(motion: Motion): void {
   if (currentMotion() === motion) return;
   clock.motion = motion;
-  if (clock.timer !== undefined) clearInterval(clock.timer);
-  clock.timer = undefined;
-  startClock();
+  syncTimer();
+}
+
+/** Set `holdWhenHidden`: false keeps the clock running whatever the terminal and pi's overlays report. */
+export function setHoldWhenHidden(on: boolean): void {
+  clock.holdWhenHidden = on;
+  syncTimer();
+}
+
+/** Focus out (true) or in (false). Callers pass false on any other input too, so a lost CSI I cannot leave the clock slowed. */
+export function setFocusLost(lost: boolean): void {
+  if ((clock.focusLost ?? false) === lost) return;
+  clock.focusLost = lost;
+  syncTimer();
+}
+
+export function setTranscriptCovered(covered: boolean): void {
+  if ((clock.covered ?? false) === covered) return;
+  clock.covered = covered;
+  syncTimer();
 }
 
 /** The time a looping animation (wave, sweep, breathing) is drawn at: still at 0 unless motion is full. */
 export function loopMs(ms: number): number {
-  return currentMotion() === "full" ? ms : 0;
+  return drawnMotion() === "full" ? ms : 0;
 }
 
 /** The time a spinner is drawn at: it steps at most once a second in reduced motion, and holds in off. */
 export function spinnerMs(ms: number): number {
-  const motion = currentMotion();
+  const motion = drawnMotion();
   return motion === "full" ? ms : motion === "reduced" ? Math.floor(ms / REDUCED_FRAME_MS) * REDUCED_FRAME_MS : 0;
 }
 
 /** Whether a transition (landing, fade, ease, chat animation) draws its last frame at once. */
 export function landsAtOnce(): boolean {
-  return currentMotion() !== "full";
+  return drawnMotion() !== "full";
 }
 
 /** Stop the owner's frames. The clock stops when no owner is left. */
 export function stopFrames(owner: object): void {
   clock.frames.delete(owner);
-  stopIfIdle();
+  syncTimer();
 }
 
 /** Tell the clock how to read pi's screen mode. The mode can change in a session, so it is read on each use. */

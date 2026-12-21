@@ -6,7 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { getAgentDir, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { parseRowSettings, withOwnColors } from "./color-settings-format.ts";
-import { setMotion } from "../tui-bridge/frame-clock.ts";
+import { setHoldWhenHidden, setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
 import { parseLoaderSettings } from "./matrix-loader-format.ts";
 import { applyLoaderSettings, loadLoaderSettings, loaderStyle, loaderText, packedLoader, toolLoader } from "./matrix-loaders.ts";
@@ -56,7 +56,9 @@ export function preview(object: SettingsObject, tokens: readonly string[]): void
   applyPhaseSettings(parsePhaseSettings(text).phase);
   applyPlanSettings(parsePlanSettings(text).plan);
   applyTreeSettings(parseTreeSettings(text).tree);
-  setMotion(parseMotionSettings(text).motion);
+  const { motion, holdWhenHidden } = parseMotionSettings(text);
+  setMotion(motion);
+  setHoldWhenHidden(holdWhenHidden);
   const { loaders, pack } = parseLoaderSettings(text);
   applyLoaderSettings(loaders, pack);
 }

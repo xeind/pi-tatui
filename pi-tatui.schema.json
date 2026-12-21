@@ -372,6 +372,14 @@
       ],
       "default": "full"
     },
+    "holdWhenHidden": {
+      "description": "When the terminal loses focus, timers step once a second and nothing glides; while a pi overlay covers the whole transcript, nothing moves but pi-tatui's layers above it. Needs pi's full screen and the patches.",
+      "enum": [
+        true,
+        false
+      ],
+      "default": true
+    },
     "loaders": {
       "description": "What marks a working agent and a running row: a braille dot-matrix loader by what it does (matrix), or a wave.",
       "enum": [

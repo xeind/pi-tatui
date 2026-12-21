@@ -315,6 +315,7 @@ defaults:
   "patches": true,
   "chatAnimations": true,
   "motion": "full",
+  "holdWhenHidden": true,
   "loaders": "matrix",
   "loaderPack": "semantic",
   "colors": {},
@@ -332,6 +333,11 @@ defaults:
 - `patches: false` switches the patches of pi's internals off, as `PI_TATUI_SAFE=1` does.
 - `motion` is `"full"`, `"reduced"` (no sweeps or waves; the clock ticks once a second) or
   `"off"` (nothing moves). Under both, a finished row lands at once.
+- `holdWhenHidden: true` slows the clock when the terminal loses focus: timers and spinners step
+  once a second, and nothing glides. In Rex or tmux an unfocused pane is often still on screen, so
+  nothing freezes. While a pi overlay covers the whole transcript, the clock stops, and only
+  toasts and other layers above the overlay move. The next frame after either shows the true
+  time. It needs pi's full screen and the patches; `/tatui-status` shows the clock's state.
 - `loaders` is `"matrix"` (a working agent, the board and a running row draw a braille dot-matrix
   loader picked by what the agent or the call does, and an agent's opened panel draws it at 4×2) or `"wave"` (the braille waves).
 - `loaderPack` says which loaders `matrix` draws: `"semantic"` (one for each job: reading,
