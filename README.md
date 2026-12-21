@@ -136,9 +136,9 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   inline code, bold text, links and headings in replies (while the code panel patch holds); and
   in the input box, `@file`, a leading `/command` and the words you list in `"keywords"`.
   `/tatui-words` underlines each in its kind's colour with a legend of counts on the top row;
-  esc closes it. The input box is tagged through pi's `setEditorComponent`, wrapping the editor
-  that was there, another extension's too; an editor set after pi-tatui's is not tagged.
-  `"plugins": { "wordMap": false }` leaves the editor and the command alone.
+  esc closes it. The input box is tagged where pi draws it, pi's own editor or another
+  extension's; pi-tatui never sets or makes an editor, so your prompt history stays.
+  `"plugins": { "wordMap": false }` turns the word map and the command off.
 
 Lines never draw wider than the terminal. In pi's regular mode, rows that have scrolled out of
 view hold still, so the terminal does not redraw its scrollback.

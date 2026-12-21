@@ -18,7 +18,15 @@ export type WordHost = { mode?: string; terminal: { columns: number; rows: numbe
 type ViewWords = { source: string; hints: (lines: readonly string[]) => readonly WordHint[]; lines?: readonly string[] };
 /** Words drawn on a screen layer (a toast): screen cells already, for a screen `columns` x `rows`. */
 type ScreenWords = (columns: number, rows: number) => readonly WordTag[];
-type Registry = { views: WeakMap<object, ViewWords>; screens: Set<ScreenWords>; host: WordHost | undefined; seeThrough: WeakSet<ScreenLayerSpec["draw"]> };
+/** What an input box's words are: its text and the lines it drew. */
+type EditorWords = (text: string, lines: readonly string[]) => readonly WordHint[];
+type Registry = {
+  views: WeakMap<object, ViewWords>;
+  screens: Set<ScreenWords>;
+  host: WordHost | undefined;
+  seeThrough: WeakSet<ScreenLayerSpec["draw"]>;
+  editorWords?: EditorWords;
+};
 
 const REGISTRY = Symbol.for("pi-tatui.word-tags");
 const registry: Registry = ((globalThis as Record<symbol, Registry | undefined>)[REGISTRY] ??= { views: new WeakMap(), screens: new Set(), host: undefined, seeThrough: new WeakSet() });
@@ -58,6 +66,27 @@ export function tagWords(view: Component, source: string, hints: (lines: readonl
     entry.lines = lines;
     return lines;
   };
+}
+
+/**
+ * Tag every input box on screen with `words`, or none (undefined). An input box is any component with
+ * pi's EditorComponent shape (getText, setText, handleInput): pi's own editor or another extension's,
+ * found where it is drawn, so pi-tatui never sets or makes an editor.
+ */
+export function tagEditors(words: EditorWords | undefined): void {
+  registry.editorWords = words;
+}
+
+type EditorShape = { getText(): string; setText(text: string): void; handleInput(data: string): void };
+const isEditor = (component: object): component is EditorShape =>
+  ["getText", "setText", "handleInput"].every((name) => typeof Reflect.get(component, name) === "function");
+
+/** The words `component` tags: its own, or an input box's; undefined for a view with none. */
+function wordsOf(component: object): ViewWords | undefined {
+  const entry = registry.views.get(component);
+  if (entry) return entry;
+  const words = registry.editorWords;
+  return words && isEditor(component) ? { source: "input box", hints: (lines) => words(component.getText(), lines) } : undefined;
 }
 
 /** Tag words a screen layer draws; returns the call that takes them off. */
@@ -101,9 +130,11 @@ function findRows(lines: readonly string[], part: readonly string[], from: numbe
  */
 type Surface = { lines: readonly string[]; x: number; y: number; clip: Rect; right: number };
 
-/** The tags of `view` (on row `row` of the surface), once its rows and column there are confirmed. */
-function placeView(view: object, entry: ViewWords, row: number, surface: Surface, out: WordTag[]): void {
-  const own = entry.lines;
+/**
+ * The tags of a view (on row `row` of the surface), once its rows and column there are confirmed.
+ * `own` is what the view drew this frame: what its parent kept of it, else what its render returned.
+ */
+function placeView(entry: ViewWords, own: readonly string[] | undefined, row: number, surface: Surface, out: WordTag[]): void {
   if (!own?.length) return;
   const { lines, clip } = surface;
   // Rows that are off screen are not searched: the view's words there are not targets.
@@ -134,24 +165,24 @@ function placeView(view: object, entry: ViewWords, row: number, surface: Surface
  * down: a Container's children each on the row it drew them at, a MouseRegion's child, and a child
  * drawn its own way found by its rows (pi's ToolExecutionComponent puts a blank line first).
  */
-function walk(component: unknown, row: number, surface: Surface, out: WordTag[], depth = 0): void {
+function walk(component: unknown, row: number, surface: Surface, out: WordTag[], drawnLines?: readonly string[], depth = 0): void {
   if (!component || typeof component !== "object" || depth > 8) return;
-  const entry = registry.views.get(component);
-  if (entry) placeView(component, entry, row, surface, out);
-  if (component instanceof MouseRegion) walk(Reflect.get(component, "child"), row, surface, out, depth + 1);
+  const entry = wordsOf(component);
+  if (entry) placeView(entry, drawnLines ?? entry.lines, row, surface, out);
+  if (component instanceof MouseRegion) walk(Reflect.get(component, "child"), row, surface, out, drawnLines, depth + 1);
   const children = Reflect.get(component, "children");
   if (!Array.isArray(children)) return;
   const drawn = childLinesOf(component);
   let at = row;
   children.forEach((child, i) => {
     if (drawn && drawn.children[i] === child) {
-      walk(child, at, surface, out, depth + 1);
+      walk(child, at, surface, out, drawn.parts[i], depth + 1);
       at += drawn.parts[i].length;
       return;
     }
     const own = childLinesOf(child)?.lines ?? (child && typeof child === "object" ? registry.views.get(child)?.lines : undefined);
     const found = own?.length ? findRows(surface.lines, own, at) : undefined;
-    walk(child, found ?? at, surface, out, depth + 1);
+    walk(child, found ?? at, surface, out, found === undefined ? undefined : own, depth + 1);
     if (found !== undefined && own) at = found + own.length;
   });
 }
@@ -197,7 +228,7 @@ export function wordTargets(filter?: WordFilter): WordTag[] {
   const found: { component: unknown; surface: Surface }[] = [];
   surfaces(frame.root, found);
   const drawn: WordTag[] = [];
-  for (const { component, surface } of found) walk(component, 0, surface, drawn);
+  for (const { component, surface } of found) walk(component, 0, surface, drawn, surface.lines);
   // pi's own words under a toast or a label are hidden: they are not targets.
   const out = drawn.filter((tag) => !underLayer(tag));
   for (const words of registry.screens) {

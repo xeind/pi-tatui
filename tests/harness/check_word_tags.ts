@@ -63,7 +63,7 @@ const { attachScreenLayers, layerRegistry } = await import("../../compact-tool-r
 const { toggleWordInspector } = await import("../../compact-tool-rows/word-inspector.ts");
 const { toastFinished, clearToasts } = await import("../../compact-tool-rows/toasts.ts");
 const { FINISH_ENTRY } = await import("../../compact-tool-rows/subagent-finish.ts");
-const { inputBoxNote, wordMapEditor } = await import("../../compact-tool-rows/word-map.ts");
+const { inputBoxNote } = await import("../../compact-tool-rows/word-map.ts");
 const { KeybindingsManager } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/core/keybindings.js`);
 const { getEditorTheme } = await import(PI_THEME);
 
@@ -106,14 +106,6 @@ const ui: any = {
   },
   setStatus: () => {},
   setWorkingMessage: () => {},
-  // The editor slot, as pi's setCustomEditorComponent fills it: the factory's editor, with the text carried over.
-  getEditorComponent: () => editorFactory,
-  setEditorComponent: (factory: any) => {
-    const text = editor?.getText() ?? "";
-    editorFactory = factory;
-    editor = factory ? factory(tui, getEditorTheme(), keybindings) : undefined;
-    editor?.setText(text);
-  },
 };
 const keybindings = KeybindingsManager.create();
 /** Another extension's editor, set before pi-tatui's session starts: it types in capitals. */
@@ -122,11 +114,37 @@ class ShoutingEditor extends piModule.CustomEditor {
     super.handleInput(data.length === 1 ? data.toUpperCase() : data);
   }
 }
-let editorFactory: any = (t: any, th: any, kb: any) => new ShoutingEditor(t, th, kb);
+const failures = new Map<string, string[]>();
+const fail = (what: string, why: string) => failures.set(what, [...(failures.get(what) ?? []), why]);
+let factoryCalls = 0;
+let editorFactory: any = (t: any, th: any, kb: any) => (factoryCalls++, new ShoutingEditor(t, th, kb));
 let editor: any = editorFactory(tui, getEditorTheme(), keybindings);
 const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, thinkingLevel: "high", sessionManager: { getBranch: () => [], getEntries: () => [] }, getContextUsage: () => ({}) };
 const emit = (name: string, event: object = {}) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
-emit("session_start");
+/**
+ * pi keeps its editor, and the prompt history ↑ recalls, across /reload, /new, /resume and /fork, which
+ * each start a session: pi-tatui's session start must leave the editor as it found it, never make it
+ * again, and never call another extension's factory a second time.
+ */
+const editorKept = (what: string) => {
+  const before = editor;
+  const calls = factoryCalls;
+  before.addToHistory?.(`earlier prompt ${what}`);
+  emit("session_start");
+  const after = editor;
+  if (after !== before) fail("editor", `${what}: session start replaced the editor (${before?.constructor?.name} → ${after?.constructor?.name})`);
+  if (factoryCalls !== calls) fail("editor", `${what}: session start called the other extension's factory ${factoryCalls - calls} more times`);
+  after.handleInput("\x1b[A");
+  if (after.getText() !== `earlier prompt ${what}`) fail("editor", `${what}: ↑ recalls ${JSON.stringify(after.getText())}, not the earlier prompt`);
+  after.setText("");
+};
+editorKept("another extension's editor");
+editorKept("another extension's editor, after /reload");
+editorFactory = undefined;
+editor = new piModule.CustomEditor(tui, getEditorTheme(), keybindings, { embedWorkingStatus: true });
+editorKept("pi's own editor");
+editorFactory = (t: any, th: any, kb: any) => (factoryCalls++, new ShoutingEditor(t, th, kb));
+editor = editorFactory(tui, getEditorTheme(), keybindings);
 
 const builtIn: Record<string, (cwd: string) => unknown> = {
   bash: piModule.createBashToolDefinition, read: piModule.createReadToolDefinition, edit: piModule.createEditToolDefinition, grep: piModule.createGrepToolDefinition,
@@ -226,9 +244,7 @@ fullScreen.draw();
 viewport.transcript.setScrollbarActive(true);
 attachWordMap(fullScreen as never);
 
-const failures = new Map<string, string[]>();
 let checkedTags = 0;
-const fail = (what: string, why: string) => failures.set(what, [...(failures.get(what) ?? []), why]);
 /** Each tag's text against the cells pi's screen shows at its row and column. */
 function checkTags(what: string, width: number, tags: WordTag[]): void {
   const rows = fullScreen.getScreenLines();
@@ -278,34 +294,31 @@ if (PATCH_OFF) {
   process.exit(0);
 }
 
-// The input box: pi-tatui's factory wrapped the other extension's editor and tagged that same editor.
+// The input box: whatever editor pi draws is tagged where it is drawn, another extension's (it types
+// in capitals) and pi's own alike; typing and the cursor are the editor's own.
 {
   const name = "input box";
-  if (!(editor instanceof ShoutingEditor)) fail(name, `the editor is ${editor?.constructor?.name}, not the other extension's`);
   if (inputBoxNote() !== undefined) fail(name, `inputBoxNote() says ${JSON.stringify(inputBoxNote())}`);
-  dock.editor.addChild(editor);
-  for (const key of "go ") editor.handleInput(key);
-  editor.insertTextAtCursor("deploy @src/app.ts and 日本語");
-  if (editor.getText() !== "GO deploy @src/app.ts and 日本語") fail(name, `typing gave ${JSON.stringify(editor.getText())}`);
-  const cursor = editor.getCursor();
-  if (cursor.col !== editor.getText().length) fail(name, `the cursor is at ${JSON.stringify(cursor)}, not after the text`);
-  for (const key of "!") editor.handleInput(key);
-  let seen: string[] = [];
-  for (let width = 8; width <= 160; width++) {
-    terminal.columns = width;
-    fullScreen.draw();
-    const tags = wordTargets((tag) => tag.source === "input box");
-    checkTags(name, width, tags);
-    if (width === 100) seen = tags.map((tag) => tag.text);
-  }
-  if (seen.join(" ") !== "deploy @src/app.ts 日本語") fail(name, `at 100: tags ${JSON.stringify(seen)}`);
-  // pi's own editor, when no extension set one: a CustomEditor that keeps the working status on its border.
-  const own = wordMapEditor(undefined)(tui, getEditorTheme(), keybindings) as any;
-  if (own.constructor !== piModule.CustomEditor || own.embedWorkingStatus !== true) fail(name, `with no editor set, the factory made ${own.constructor?.name} (embedWorkingStatus ${own.embedWorkingStatus})`);
-  // A factory of ours wraps the editor it found, never itself: a /reload does not wrap twice.
-  const again = wordMapEditor(ui.getEditorComponent())(tui, getEditorTheme(), keybindings);
-  if (!(again instanceof ShoutingEditor)) fail(name, "wrapping pi-tatui's own factory again lost the other extension's editor");
-  dock.editor.removeChild(editor);
+  const typeAndCheck = (box: any, typed: string) => {
+    dock.editor.addChild(box);
+    for (const key of "go ") box.handleInput(key);
+    box.insertTextAtCursor("deploy @src/app.ts and 日本語");
+    if (box.getText() !== `${typed} deploy @src/app.ts and 日本語`) fail(name, `${box.constructor.name}: typing gave ${JSON.stringify(box.getText())}`);
+    const cursor = box.getCursor();
+    if (cursor.col !== box.getText().length) fail(name, `${box.constructor.name}: the cursor is at ${JSON.stringify(cursor)}, not after the text`);
+    let seen: string[] = [];
+    for (let width = 8; width <= 160; width++) {
+      terminal.columns = width;
+      fullScreen.draw();
+      const tags = wordTargets((tag) => tag.source === "input box");
+      checkTags(name, width, tags);
+      if (width === 100) seen = tags.map((tag) => tag.text);
+    }
+    if (seen.join(" ") !== "deploy @src/app.ts 日本語") fail(name, `${box.constructor.name} at 100: tags ${JSON.stringify(seen)}`);
+    dock.editor.removeChild(box);
+  };
+  typeAndCheck(editor, "GO");
+  typeAndCheck(new piModule.CustomEditor(tui, getEditorTheme(), keybindings, { embedWorkingStatus: true }), "go");
 }
 
 // Above the editor: the board, while the workflow is live.
