@@ -2,7 +2,7 @@
 // the footer, by pi-tatui and by any extension (pi-tatui/draw). Each layer draws on a Stage the size
 // of its box; the cells it leaves empty show pi's screen through. The "screen fx" patch
 // (screen-fx.ts) stamps the layers onto pi's rows on every render and routes clicks on a clickable
-// layer's cells to it. Without that patch (PI_TATUI_SAFE=1, "patches": false, the confetti plugin
+// layer's cells to it. Without that patch (PI_TATUI_SAFE=1, "patches": false, the overlays plugin
 // off, or a pi update that broke it) no layer draws, and screenLayerAvailable() says so first.
 //
 // The registry lives on globalThis, so a layer made through another copy of this module (an
@@ -115,7 +115,7 @@ function unavailable(): string | undefined {
 
 /**
  * Whether a layer made now would draw; with `{ clicks: true }`, whether its clicks would reach it
- * too. False with PI_TATUI_SAFE=1, "patches": false, the confetti plugin off, or a patch that pi
+ * too. False with PI_TATUI_SAFE=1, "patches": false, the overlays plugin off, or a patch that pi
  * refused: draw your fallback then (a widget, a notice).
  */
 export function screenLayerAvailable(options: { clicks?: boolean } = {}): boolean {

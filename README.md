@@ -71,8 +71,9 @@ use, a theme it cannot find (and ignores), and any key a theme file gets wrong.
 Each part of pi-tatui is a plugin you can turn off with `"plugins": { "<name>": false }`; it
 goes at the next `/reload`. The plugins are `compactRows`, `subagentTree`, `board`,
 `finishLine`, `planSteps`, `phaseLine`, `codePanel`, `promptBar`, `userBashRows`,
-`thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `confetti` and
-`sessionDashboard`. The ones that patch pi's internals also follow `"patches": false`. An
+`thinkingLine`, `compactionLine`, `fullscreenHover`, `chatAnimations`, `overlays`, `toasts`,
+`confetti` and `sessionDashboard`. `overlays` owns the screen layer every drawing over the whole screen
+needs; with it off, `/confetti` lands in the chat. The ones that patch pi's internals also follow `"patches": false`. An
 extension adds its own entry with `registerPlugin({ name, description })` from `pi-tatui/draw`
 and reads it with `pluginEnabled(name)`.
 
@@ -118,6 +119,13 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   the newest one again. Set `"chatAnimations": false` in `pi-tatui.json` to remove the tool.
 - **Subagents.** With [pi-durable-subagents](https://www.npmjs.com/package/pi-durable-subagents)
   installed, its workflows draw as a tree with one row per agent. Without it, nothing changes.
+- **Toasts.** A small card at the top right says that a subagent call ended (with its
+  `checks:` result), that one asks a question, that a workflow of several calls ended, or that
+  a tool call failed after more than 10 s. Cards stack newest first, three at most, with `+N
+  more` under them. Each slides in, holds 4 s (10 s for a question) and fades; click its ✕ to
+  close it. They keep clear of the last column and the bottom 4 rows, where pi's editor is. The
+  transcript lines stay, so without pi-tatui's screen layer (safe mode, the `overlays` plugin
+  off) nothing is lost; `/tatui-status` says so on its `toasts:` line.
 
 Lines never draw wider than the terminal. In pi's regular mode, rows that have scrolled out of
 view hold still, so the terminal does not redraw its scrollback.
@@ -175,7 +183,7 @@ pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on
 layer draws again only after `update()`; one with `movesUntil` runs on the frame clock until
 then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
 `onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
-click and key goes to pi. The layers need pi-tatui's screen fx patch, so check
+click and key goes to pi. The layers need pi-tatui's screen fx patch (the `overlays` plugin), so check
 `screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
 mid-session, every layer stops and its `onStop` is called once:
 
@@ -190,6 +198,11 @@ if (screenLayerAvailable({ clicks: true })) {
   });
 } else ctx.ui.notify("saved", "info");
 ```
+
+`toast({ title, text, tone })` puts a card in pi-tatui's toast stack, with the same slide, hold,
+fade and ✕ as its own; `tone` is `"info"`, `"success"`, `"warning"` or `"error"`. It returns
+`false` when no screen layer can draw it: show your own notice then. The `toasts` plugin switch
+covers pi-tatui's events only, not yours.
 
 `registerToolRow` draws the compact row of your own tool. It applies to the tools pi-tatui
 draws as compact rows: bash, read, edit, write, grep, find, ls, the `lsp_` tools and
@@ -300,7 +313,8 @@ defaults:
   "tree": { "foldedHeader": "glyphs", "asking": "pill", "heartbeat": "none", "glyph": "wave", "foldFinished": false },
   "plan": { "progress": "pips", "header": false, "window": false, "list": "line" },
   "phase": { "style": "swap" },
-  "rare": { "retry": "row" }
+  "rare": { "retry": "row" },
+  "toasts": { "callFinished": true, "question": true, "workflowEnded": true, "toolFailed": true }
 }
 ```
 
@@ -329,6 +343,8 @@ defaults:
   `"shade"`, `"braille"` or `"none"`. `timer.timeoutNumber` is `"elapsed"` or `"countdown"`.
 - `phase.style` is `"off"`, `"swap"`, `"glyphs"` or `"rail"`. `"off"` gives pi its own spinner
   back.
+- `toasts` turns each toast event off with `false`; `"plugins": { "toasts": false }` turns them
+  all off.
 
 ## Checks
 

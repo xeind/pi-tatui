@@ -79,6 +79,7 @@ import { patchStatusLines, reportPatchesTo } from "./pi-patches.ts";
 import { loadTui } from "../tui-bridge/paint-frame.ts";
 import { registerWorkflowSummary } from "./workflow-summary.ts";
 import { registerChatAnimations } from "./chat-animation/entry.ts";
+import { registerToasts, toastStatusLine } from "./toasts.ts";
 import { registerChatAnimationTool } from "./chat-animation/tool.ts";
 import { registerSessionDashboard } from "./chat-animation/session.ts";
 import {
@@ -1273,6 +1274,7 @@ export default function (pi: ExtensionAPI) {
   registerSetupWizard(pi);
   registerWorkflowSummary(pi);
   registerChatAnimations(pi);
+  registerToasts(pi);
   registerChatAnimationTool(pi);
   registerSessionDashboard(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));
@@ -1411,7 +1413,7 @@ export default function (pi: ExtensionAPI) {
     description: "List pi-tatui's patches of pi's internals (held, fell back or off), whether tui loaded, and what it knows of the terminal",
     handler: async (_args, ctx) => {
       const tui = (await loadTui()) ? "loaded" : "did not load; waves and sweeps draw by hand";
-      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine()].join("\n"), "info");
+      ctx.ui.notify([...patchStatusLines(`tui ${tuiVersion()}: ${tui}`), ...terminalStatusLines(ctx.ui.theme), settingsStatusLine(), themeStatusLine(), pluginStatusLine(), toastStatusLine()].join("\n"), "info");
     },
   });
   pi.registerCommand("tool-calls", {
