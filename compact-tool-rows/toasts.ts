@@ -125,7 +125,7 @@ function sync(now = Date.now()): void {
   const moving = currentMotion() === "full" ? registry.toasts.filter((toast) => toastMoving(toast.bornAt, toast.holdMs, now)) : [];
   // Until the first change after now that is not a moving card's: those the frames draw.
   const changes = registry.toasts.flatMap((toast) => toastBoundaries(toast.bornAt, toast.holdMs)).filter((at) => at > now);
-  const movesUntil = moving.length ? Math.min(...moving.map((toast) => toastBoundaries(toast.bornAt, toast.holdMs).find((at) => at > now)!)) : undefined;
+  const movesUntil = moving.length ? Math.min(...moving.flatMap((toast) => toastBoundaries(toast.bornAt, toast.holdMs).filter((at) => at > now))) : undefined;
   if (registry.layer?.active) registry.layer.update({ movesUntil });
   else {
     registry.layer = screenLayer({
