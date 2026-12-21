@@ -61,7 +61,8 @@ const { default: compactToolRows } = await import("../../compact-tool-rows/index
 const { installScreenFx } = await import("../../compact-tool-rows/chat-animation/screen-fx.ts");
 const { attachScreenLayers, layerRegistry } = await import("../../compact-tool-rows/chat-animation/screen-layer.ts");
 const { toggleWordInspector } = await import("../../compact-tool-rows/word-inspector.ts");
-const { toastFinished, clearToasts } = await import("../../compact-tool-rows/toasts.ts");
+const { toast, toastFinished, clearToasts } = await import("../../compact-tool-rows/toasts.ts");
+const { finishToast } = await import("../../compact-tool-rows/toast-format.ts");
 const { FINISH_ENTRY } = await import("../../compact-tool-rows/subagent-finish.ts");
 const { inputBoxNote } = await import("../../compact-tool-rows/word-map.ts");
 const { KeybindingsManager } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/core/keybindings.js`);
@@ -371,6 +372,35 @@ if (PATCH_OFF) {
   for (const kind of ["agent", "state", "duration", "checks"]) if (!seen.has(kind)) fail(name, `at 100: no ${kind} tag from the toast`);
   clearToasts();
   documentRows.removeChild(cases[0].component);
+}
+
+// While nobody asks, a toast's words cost nothing: sliding in, a finish toast draws with no more
+// work than a plain toast with the same title and text.
+{
+  const name = "toast, unasked";
+  const record = { key: "panel-note", agent: "implementer", state: "done" as const, ranMs: 250_000, checks: "pass" as const };
+  const segment = Intl.Segmenter.prototype.segment;
+  const work = (raise: () => void) => {
+    clearToasts();
+    terminal.columns = 100;
+    fullScreen.draw();
+    raise();
+    let calls = 0;
+    Intl.Segmenter.prototype.segment = function (this: Intl.Segmenter, text: string) {
+      calls++;
+      return segment.call(this, text);
+    };
+    for (let frame = 0; frame < 5; frame++) {
+      clock += 40;
+      fullScreen.draw();
+    }
+    Intl.Segmenter.prototype.segment = segment;
+    clearToasts();
+    return calls;
+  };
+  const plainCalls = work(() => toast(finishToast(record)));
+  const finishCalls = work(() => toastFinished(record));
+  if (finishCalls > plainCalls) fail(name, `5 sliding frames: ${finishCalls} grapheme passes for a finish toast, ${plainCalls} for a plain one`);
 }
 
 // The cost of asking: wordTargets() over a screen of every view at once, per screen row, at p95 of
