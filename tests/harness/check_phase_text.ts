@@ -3,7 +3,8 @@
 // push, a make: every one draws the comet), waiting with three reasons, back to tools, a plan step and
 // back, and a stop, on a fake clock. Each style is drawn every 20 ms at widths 8-160 and checked:
 //   - thinking, writing, tools and a plan step draw no row; pi's spinner is hidden and the working
-//     message is the state's 6-cell wave, its word and the timer, the wave as stateWave() draws it;
+//     message is the state's 6-cell wave, its word and the timer, the wave as stateWave() draws it,
+//     in the state's colours once FADE_MS has passed since the colour changed;
 //   - while waiting the working message is empty, and after the turn pi's spinner and message are back;
 //   - waiting and stopped keep their row: no line wider than its width, no split style code, no style
 //     code shown as text, and the same words as the phase-line.ts at git HEAD after the mark. Stopped
@@ -25,6 +26,7 @@ import { THINKING_WAVES } from "../../compact-tool-rows/breathing-waves.ts";
 import { type BorderState, stateToken, stateWave, stateWaveToken } from "../../compact-tool-rows/phase-format.ts";
 import { EKG, stateGlyphs } from "../../compact-tool-rows/state-waves.ts";
 import { rowTheme, waveCellsText } from "../../compact-tool-rows/drawing.ts";
+import { FADE_MS } from "../../compact-tool-rows/colour-fade.ts";
 import * as current from "../../compact-tool-rows/phase-line.ts";
 import { drawFrames } from "../../compact-tool-rows/frame-clock.ts";
 import { PI_THEME } from "./pi-release.mjs";
@@ -215,14 +217,16 @@ function run(style: Style, tuiReady: boolean): void {
       if (wave !== glyphs) failures.push(`${where}: border wave ${wave}, want ${glyphs}`);
       if (!rest.join(" ").startsWith(want.word)) failures.push(`${where}: border word ${JSON.stringify(rest.join(" "))}, want ${want.word}`);
       if (codesProblem(message)) failures.push(`${where}: ${codesProblem(message)} on the border`);
-      // The wave is the state colour's ramp, cell by cell (check_wave_colours.ts checks the ramp itself).
+      // Once its colour has faded in (check_colour_fades.ts checks the fade), the wave is the state
+      // colour's ramp, cell by cell (check_wave_colours.ts checks the ramp itself).
+      const wordChanged = Math.max(...[0, 400, 900, 3_400, 3_600].filter((at) => at <= ms));
+      const faded = wordChanged === 0 || ms - wordChanged >= FADE_MS;
       const waveToken = stateWaveToken(want.state, LEVEL) as Parameters<typeof waveCellsText>[2];
       const cells = stateGlyphs(stateWave(want.state, LEVEL), clock / 1000).map(({ glyph, level }) => ({ glyph, crest: level }));
-      if (!message.startsWith(waveCellsText(cells, rowTheme(theme), waveToken))) failures.push(`${where}: the border wave is not in the ${waveToken} ramp`);
+      if (faded && !message.startsWith(waveCellsText(cells, rowTheme(theme), waveToken))) failures.push(`${where}: the border wave is not in the ${waveToken} ramp`);
       // At rest the word has the theme's own codes for its token (text is the terminal's default colour).
-      const wordChanged = Math.max(...[0, 400, 900, 3_400, 3_600].filter((at) => at <= ms));
       const token = stateToken(want.state, LEVEL) as Parameters<typeof theme.fg>[0];
-      if (ms - wordChanged >= 240 && !message.includes(theme.fg(token, want.word))) failures.push(`${where}: the resting word is not in the theme's ${stateToken(want.state, LEVEL)} codes`);
+      if (faded && ms - wordChanged >= 240 && !message.includes(theme.fg(token, want.word))) failures.push(`${where}: the resting word is not in the theme's ${stateToken(want.state, LEVEL)} codes`);
       borders++;
     } else if (want === "waiting" && (mine.working.message !== "" || !mine.working.hidden)) {
       failures.push(`${where}: the border shows ${JSON.stringify(plain(message))} while waiting`);
@@ -303,7 +307,9 @@ const swap = show("swap");
 const marks = (label: string) => swap[swap.findIndex((l) => l.includes(label)) + 1] ?? "";
 const after = (label: string) => swap[swap.findIndex((l) => l.includes(label))] ?? "";
 const easedText = (label: string) => [...after(label).slice(after(label).indexOf("|") + 1)].filter((_, i) => marks(label).slice(34)[i] === "^").join("");
-if (easedText("tools: npm test") !== "Runningtools") failures.push(`swap: tools eased "${easedText("tools: npm test")}", want "Runningtools"`);
+// The wave's braille cells fade to the new state's ramp as well (check_colour_fades.ts); only the word is compared here.
+const easedWord = easedText("tools: npm test").replace(/[⠀-⣿]/g, "");
+if (easedWord !== "Runningtools") failures.push(`swap: tools eased "${easedWord}", want "Runningtools"`);
 if (easedText("Run npm build?") !== "build?") failures.push(`swap: the reason eased "${easedText("Run npm build?")}", want "build?"`);
 if (print) for (const width of [80, 40]) console.log(`-- swap, rows at ${width} columns\n${show("swap", width).join("\n")}`);
 

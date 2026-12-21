@@ -32,8 +32,9 @@ const ui = {
   setWorkingMessage: () => {},
   setWorkingIndicator: () => {},
   setStatus: () => {},
+  setTitle: () => {},
 };
-const ctx = { hasUI: true, ui, cwd, sessionManager: { getBranch: () => [] }, thinkingLevel: "medium" };
+const ctx = { hasUI: true, ui, cwd, sessionManager: { getBranch: () => [], getSessionName: () => undefined }, thinkingLevel: "medium" };
 for (const extension of extensions) for (const handler of extension.handlers.get("session_start") ?? []) await handler({ type: "session_start" }, ctx as never);
 
 const command = extensions.map((extension) => extension.commands.get("tatui-status")).find(Boolean);

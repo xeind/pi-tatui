@@ -19,7 +19,7 @@ import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 
 /** The features that patch pi, one name each, in the order /tatui-status lists them. */
-const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"] as const;
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx", "terminal title"] as const;
 export type PatchFeature = (typeof FEATURES)[number];
 
 /** What became of a patch: in place, given back to pi's own method after a problem, or switched off by the user. */

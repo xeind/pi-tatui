@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AssistantMessageComponent, BashExecutionComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
-import { Markdown, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
+import { Markdown, ProcessTerminal, TruncatedText, TuiAltScreen } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import rows from "../../compact-tool-rows/index.ts";
 import userMessageBar from "../../user-message-bar.ts";
@@ -47,6 +47,7 @@ const SLOTS: Slot[] = [
   slot("screen fx", TuiAltScreen.prototype, "handleViewportInput"),
   slot("screen fx", TuiAltScreen.prototype, "hasActiveSelection"),
   slot("screen fx", TuiAltScreen.prototype, "copyActiveSelectionToClipboard"),
+  slot("terminal title", ProcessTerminal.prototype, "setTitle"),
 ];
 const pristine = new Map(SLOTS.map((s) => [s, s.proto[s.method]]));
 if (MODE === "status") {
@@ -79,8 +80,9 @@ function run(): { patched: string[]; renderers: number; status: () => Promise<st
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: () => {},
   };
-  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+  const ctx = { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
@@ -146,7 +148,7 @@ else process.env.PI_CODING_AGENT_DIR = home;
 
 result = run();
 const status = await result.status();
-const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx"];
+const FEATURES = ["prompt bar", "queued messages", "user bash rows", "compaction line", "thinking line", "fullscreen hover", "code panel", "code copy", "screen fx", "terminal title"];
 for (const feature of FEATURES) if (!status?.includes(feature)) failures.push(`/tatui-status does not name the ${feature}`);
 if ((status?.match(/ held$/gm) ?? []).length !== FEATURES.length) failures.push(`/tatui-status with the layer on: ${JSON.stringify(status)}`);
 if (!/^tui 0\.2\.0: loaded$/m.test(status ?? "")) failures.push(`/tatui-status does not say tui loaded: ${JSON.stringify(status)}`);
@@ -183,6 +185,7 @@ function breakableUi() {
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: () => {},
   };
   return { state, ui };
 }
@@ -203,7 +206,7 @@ function loadOn(ui: object) {
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
-  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } });
+  for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } });
 }
 
 /** A prototype as a plain record: the check reads and writes its methods by name. */

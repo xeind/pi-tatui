@@ -47,8 +47,9 @@ const pi: any = {
 extension(pi);
 const ctx: any = {
   hasUI: true,
-  ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {} },
-  sessionManager: { getBranch: () => [] },
+  cwd: "/tmp",
+  ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget: () => {}, notify: () => {}, setTitle: () => {} },
+  sessionManager: { getBranch: () => [], getSessionName: () => undefined },
 };
 handlers.get("session_start")?.forEach((fn) => fn({}, ctx));
 const text = (value: string) => ({ render: () => value.split("\n"), invalidate() {} });

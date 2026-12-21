@@ -46,7 +46,7 @@ const setWidget = (key: string, factory: ((tui: unknown, theme: unknown) => { re
   if (factory) widgets.set(key, factory(piTui, piTheme));
   else widgets.delete(key);
 };
-const ctx = { hasUI: true, ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget, notify: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui: { theme: piTheme, onTerminalInput: () => () => {}, setWidget, notify: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (name: string, event: unknown) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});
 const settings: RowSettings = { ...DEFAULT_ROW_SETTINGS, groupCommands: true, running: "sweep" };

@@ -161,7 +161,7 @@ const pi: any = {
   registerToolRenderer: (fn: any) => resolvers.push(fn),
 };
 extension(pi);
-const ctx: any = { hasUI: true, ui: { onTerminalInput: () => () => {}, setWidget: () => {}, theme, notify: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx: any = { hasUI: true, cwd: "/tmp", ui: { onTerminalInput: () => () => {}, setWidget: () => {}, theme, notify: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (name: string, event: any) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});
 const text = (value: string) => ({ render: () => [value], invalidate() {} });

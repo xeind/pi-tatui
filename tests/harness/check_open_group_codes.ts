@@ -24,7 +24,7 @@ const handlers = new Map<string, Function[]>();
 const resolvers: any[] = [];
 const pi: any = { on: (n: string, f: Function) => handlers.set(n, [...(handlers.get(n) ?? []), f]), events: { on: () => () => {} }, registerCommand: () => {}, registerTool: () => {}, registerEntryRenderer: () => {}, registerToolRenderer: (f: any) => resolvers.push(f) };
 extension(pi);
-const ctx: any = { hasUI: true, ui: { onTerminalInput: () => () => {}, setWidget: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx: any = { hasUI: true, cwd: "/tmp", ui: { onTerminalInput: () => () => {}, setWidget: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (n: string, e: any) => handlers.get(n)?.forEach((f) => f(e, ctx));
 emit("session_start", {});
 applyRowSettings({ ...DEFAULT_ROW_SETTINGS, groupCommands: true, running: "sweep" });

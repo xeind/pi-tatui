@@ -42,9 +42,10 @@ async function start(load: number, sessions: number): Promise<void> {
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: () => {},
   };
   rows(pi);
-  for (let i = 0; i < sessions; i++) for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } });
+  for (let i = 0; i < sessions; i++) for (const fn of handlers.get("session_start") ?? []) fn({}, { hasUI: true, cwd: "/tmp", ui, sessionManager: { getBranch: () => [], getSessionName: () => undefined } });
   for (const fn of handlers.get("session_shutdown") ?? []) fn({}, {});
 }
 const hints = () => notices.filter((notice) => notice.message === FIRST_RUN_HINT);

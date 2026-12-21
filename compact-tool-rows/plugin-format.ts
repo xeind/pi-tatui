@@ -15,6 +15,7 @@ export const PLUGINS: readonly Plugin[] = [
   { name: "finishLine", description: "One line in the transcript as each subagent call ends" },
   { name: "planSteps", description: "The plan tool and its checklist above the editor" },
   { name: "phaseLine", description: "The activity line under the transcript" },
+  { name: "titleState", description: "The terminal title shows a spinner while pi works, > on your turn, ! when pi waits on you", patches: ["terminal title"] },
   { name: "codePanel", description: "Code blocks in replies as a tinted panel; copying leaves out its padding", patches: ["code panel", "code copy"] },
   { name: "promptBar", description: "Your messages and queued messages drawn as a bar", patches: ["prompt bar", "queued messages"] },
   { name: "userBashRows", description: "Your ! commands drawn as compact rows", patches: ["user bash rows"] },

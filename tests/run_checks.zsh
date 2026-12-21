@@ -49,6 +49,8 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_call_key_names.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_running_text_change.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_phase_text.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_colour_fades.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_title_state.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_live_tail.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_timer_counts.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_wave_colours.ts | tail -1)

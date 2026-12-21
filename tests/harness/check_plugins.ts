@@ -4,6 +4,7 @@
 //   - compactRows and subagentTree: pi's own renderer draws bash and subagents calls;
 //   - planSteps, chatAnimations: no plan or show_animation tool; sessionDashboard, confetti: no
 //     /tatui-session or /confetti; overlays: no screen fx patch (confetti keeps it); phaseLine: no phase line widget when pi waits on a prompt;
+//     titleState: no ! in the terminal title then;
 //   - a plugin that patches pi: each of its patches is off, named as "plugins.<name>": false;
 //   - /tatui-status lists the plugins that are off;
 //   - an extension's registerPlugin entry is listed, and its switch reads off when set false.
@@ -29,7 +30,7 @@ const { PLUGINS } = await import("../../compact-tool-rows/plugin-format.ts");
 const { pluginEnabled, registerPlugin } = await import("../../draw.ts");
 const { listPlugins } = await import("../../compact-tool-rows/plugins.ts");
 
-type Loaded = { tools: Set<string>; commands: Set<string>; drawsOwn: (tool: string) => boolean; widgets: Set<string>; status: () => Promise<string>; shutdown: () => void };
+type Loaded = { tools: Set<string>; commands: Set<string>; drawsOwn: (tool: string) => boolean; widgets: Set<string>; titles: string[]; status: () => Promise<string>; shutdown: () => void };
 
 /** Load pi-tatui's extensions on a fake pi, start a session and an agent turn, and say what they registered. */
 function load(): Loaded {
@@ -38,6 +39,7 @@ function load(): Loaded {
   const tools = new Set<string>();
   const renderers: Function[] = [];
   const widgets = new Set<string>();
+  const titles: string[] = [];
   const notices: string[] = [];
   const pi: any = {
     on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
@@ -58,8 +60,9 @@ function load(): Loaded {
     setWorkingMessage: () => {},
     setWorkingIndicator: () => {},
     setStatus: () => {},
+    setTitle: (title: string) => titles.push(title),
   };
-  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+  const ctx = { hasUI: true, ui, cwd: agentDir, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
   rows(pi);
   userMessageBar(pi);
   rareStates(pi);
@@ -74,6 +77,7 @@ function load(): Loaded {
     tools,
     commands: new Set(commands.keys()),
     widgets,
+    titles,
     drawsOwn: (tool) => renderers.some((fn) => fn(tool, () => INNER) !== INNER),
     status: async () => {
       notices.length = 0;
@@ -90,6 +94,8 @@ const PRESENT: Record<string, (loaded: Loaded) => boolean> = {
   subagentTree: (loaded) => loaded.drawsOwn("subagents"),
   planSteps: (loaded) => loaded.tools.has("update_plan"),
   phaseLine: (loaded) => loaded.widgets.has("phase-line"),
+  // The turn waits on a prompt, so the last title has the ! mark.
+  titleState: (loaded) => / ! /.test(loaded.titles.at(-1) ?? ""),
   chatAnimations: (loaded) => loaded.tools.has("show_animation"),
   // overlays owns the screen layer; confetti is only /confetti, which falls back to a chat entry without it.
   overlays: () => patchStates().get("screen fx")?.state === "held",

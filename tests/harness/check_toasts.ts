@@ -55,8 +55,8 @@ if (process.argv[2] === "plugins") {
       appendEntry: () => {},
       getThinkingLevel: () => "medium",
     };
-    const ui = { theme, setWidget: () => {}, notify: (message: string) => notices.push(message), onTerminalInput: () => () => {}, setWorkingMessage: () => {}, setWorkingIndicator: () => {}, setStatus: () => {} };
-    const ctx = { hasUI: true, ui, cwd: "/tmp", sessionManager: { getBranch: () => [] } };
+    const ui = { theme, setWidget: () => {}, notify: (message: string) => notices.push(message), onTerminalInput: () => () => {}, setWorkingMessage: () => {}, setWorkingIndicator: () => {}, setStatus: () => {}, setTitle: () => {} };
+    const ctx = { hasUI: true, ui, cwd: "/tmp", sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
     const fire = (name: string, event: object = {}) => {
       for (const fn of handlers.get(name) ?? []) fn(event, ctx);
     };

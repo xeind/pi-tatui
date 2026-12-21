@@ -29,7 +29,7 @@ extension({
   registerEntryRenderer: () => {},
   registerToolRenderer: (fn: (tool: string, next: () => unknown) => unknown) => resolvers.push(fn),
 } as never);
-const ctx = { hasUI: true, ui: { onTerminalInput: () => () => {}, setWidget: () => {} }, sessionManager: { getBranch: () => [] } };
+const ctx = { hasUI: true, cwd: "/tmp", ui: { onTerminalInput: () => () => {}, setWidget: () => {}, setTitle: () => {} }, sessionManager: { getBranch: () => [], getSessionName: () => undefined } };
 const emit = (name: string, event: unknown) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start", {});
 applyRowSettings({ ...rowOptions(), output: "count" });

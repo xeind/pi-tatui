@@ -48,8 +48,8 @@ const pi: any = {
 compactToolRows(pi);
 const tui: any = { requestRender: () => {}, terminal: { rows: 60 }, mode: "fullscreen" };
 const notices: string[] = [];
-const ui: any = { theme, notify: (message: string) => notices.push(message), onTerminalInput: () => () => {}, setWidget: () => {}, setStatus: () => {}, setWorkingMessage: () => {} };
-const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, sessionManager: { getBranch: () => [], getEntries: () => [] }, getContextUsage: () => undefined };
+const ui: any = { theme, notify: (message: string) => notices.push(message), onTerminalInput: () => () => {}, setWidget: () => {}, setStatus: () => {}, setWorkingMessage: () => {}, setTitle: () => {} };
+const ctx: any = { hasUI: true, ui, cwd: "/repo", model: { id: "m" }, sessionManager: { getBranch: () => [], getEntries: () => [], getSessionName: () => undefined }, getContextUsage: () => undefined };
 const emit = (name: string, event: object = {}) => handlers.get(name)?.forEach((fn) => fn(event, ctx));
 emit("session_start");
 
