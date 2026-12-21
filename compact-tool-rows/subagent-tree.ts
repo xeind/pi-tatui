@@ -74,6 +74,7 @@ import {
 } from "./subagent-format.ts";
 import { FINISH_ENTRY, finishLine, finishRecord, type FinishRecord } from "./subagent-finish.ts";
 import { boardLines, type BoardItem } from "./subagent-board.ts";
+import { markComponent } from "./scrollbar-map.ts";
 
 const TOOL = "subagents";
 const ACTIVITY_CHANNEL = "durable-subagents:activity";
@@ -752,6 +753,12 @@ class TreeView implements Component {
   constructor(id: string, theme: Theme) {
     this.id = id;
     this.theme = theme;
+    // The scrollbar map marks a tree with an agent that asks the user something.
+    markComponent(this, () => {
+      const wid = records.get(id)?.wid;
+      const workflow = wid === undefined ? undefined : workflows.get(wid)?.workflow;
+      return workflow && latestCalls(workflow.calls).some((call) => agentState(call, workflow) === "asking") ? "question" : undefined;
+    });
   }
 
   render(fullWidth: number): string[] {
@@ -925,10 +932,14 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
   boardOn = pluginEnabled("board");
   const treeOn = pluginEnabled("subagentTree");
   // A finish line holds still: it never asks for a frame.
-  pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => ({
-    render: (width) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme, "finishLine"))] : []),
-    invalidate() {},
-  }));
+  pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => {
+    const view = {
+      render: (width: number) => (entry.data ? [finishLine(entry.data, width, rowTheme(theme, "finishLine"))] : []),
+      invalidate() {},
+    };
+    markComponent(view, () => (entry.data?.state === "failed" ? "error" : entry.data ? "finished" : undefined));
+    return view;
+  });
   // Runs of another session or branch are not drawn here: drop them and stop polling their workflows.
   const prune = (ctx: ExtensionContext) => {
     const drawn = new Set<string>();

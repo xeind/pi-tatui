@@ -117,6 +117,10 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   it to draw a short card, chart or progress animation in the chat, at most 2 a turn. Each plays
   for up to 3 s, then holds still, and a tall one folds to one line 4 s later. `/replay` plays
   the newest one again. Set `"chatAnimations": false` in `pi-tatui.json` to remove the tool.
+- **Scrollbar map.** In pi's fullscreen mode, the scrollbar column marks where the transcript
+  holds a failed call (red), a subagent's question, a finished subagent call, a file edit, your
+  messages and compactions, each in its own colour. Point at a mark for its label; click it to
+  scroll there. `"plugins": { "scrollbarMap": false }` turns it off.
 - **Subagents.** With [pi-durable-subagents](https://www.npmjs.com/package/pi-durable-subagents)
   installed, its workflows draw as a tree with one row per agent. Without it, nothing changes.
 - **Toasts.** A small card at the top right says that a subagent call ended (with its
@@ -180,10 +184,13 @@ strip.remove(); // take it away; no timer stays behind
 `screenLayer` draws over pi's whole screen: a corner, a row, the scrollbar column or all of it,
 above the transcript, the editor and the footer. Cells you leave empty show pi's screen, and
 pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on top. A still
-layer draws again only after `update()`; one with `movesUntil` runs on the frame clock until
+layer draws again only after `update()`, or when what its `redrawKey()` returns changes (read on
+every frame pi draws); one with `movesUntil` runs on the frame clock until
 then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
 `onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
-click and key goes to pi. The layers need pi-tatui's screen fx patch (the `overlays` plugin), so check
+click and key goes to pi. With `onHover`, the layer hears the pointer move onto its cells and
+off them; pi hears the moves too. The layers need pi-tatui's screen fx patch (the `overlays`
+plugin), so check
 `screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
 mid-session, every layer stops and its `onStop` is called once:
 
@@ -235,8 +242,8 @@ methods while pi runs; it does not edit pi's files. The nine are:
 - the compaction line, and the colour of bold text in replies (the thinking line);
 - the fullscreen hover (the highlight under the mouse);
 - code panels, and code copy (a copied panel row holds only the code);
-- the screen fx (screen layers: `/confetti` and `screenLayer` drawing over the whole screen, and
-  clicks on them).
+- the screen fx (screen layers: `/confetti`, the scrollbar map and `screenLayer` drawing over the
+  whole screen, and clicks on them).
 
 A pi update can change those methods. At start-up each wrapper checks that the method and the
 parts it reads are still there; if not, it stays off. If a wrapper fails later, pi's own drawing

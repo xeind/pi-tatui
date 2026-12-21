@@ -149,7 +149,7 @@ const inside = (box: ScreenBox, x: number, y: number) => x >= box.x && x < box.x
 function drawLayer(entry: LayerEntry, box: ScreenBox, now: number, theme: Theme): Stage {
   const at = drawTime(entry, now);
   const still = (entry.spec.movesUntil ?? 0) <= at || at !== now;
-  const key = `${box.x},${box.y},${box.columns},${box.rows},${entry.version},${still ? "still" : at}`;
+  const key = `${box.x},${box.y},${box.columns},${box.rows},${entry.version},${still ? "still" : at},${entry.spec.redrawKey?.() ?? ""}`;
   if (entry.drawn?.key === key) return entry.drawn.stage;
   const stage = new Stage(box.columns, box.rows);
   try {
@@ -219,10 +219,28 @@ const wrap = (original: ApplyLineResets): ApplyLineResets =>
     }
   };
 
-/** The topmost clickable layer with a drawn cell at screen column `x`, row `y`. */
-function layerAt(x: number, y: number): LayerEntry | undefined {
+/** The topmost layer that takes `event` with a drawn cell at screen column `x`, row `y`. */
+function layerAt(x: number, y: number, event: "onClick" | "onHover" = "onClick"): LayerEntry | undefined {
   const layers = [...layerRegistry().layers].sort((a, b) => (b.spec.z ?? 0) - (a.spec.z ?? 0) || b.seq - a.seq);
-  return layers.find(({ spec, drawn }) => spec.onClick && drawn && inside(drawn.box, x, y) && !drawn.hidden.some((o) => inside(o, x, y)) && drawn.stage.covers(x - drawn.box.x, y - drawn.box.y));
+  return layers.find(({ spec, drawn }) => spec[event] && drawn && inside(drawn.box, x, y) && !drawn.hidden.some((o) => inside(o, x, y)) && drawn.stage.covers(x - drawn.box.x, y - drawn.box.y));
+}
+
+/** The layer and cell the pointer is on, as last told to that layer's onHover. */
+let hovered: { entry: LayerEntry; x: number; y: number } | undefined;
+
+/** Tell the layer under the pointer, and the one it left, where it is now. */
+function hoverAt(x: number, y: number): void {
+  const hit = layerAt(x, y, "onHover");
+  const cell = hit?.drawn ? { x: x - hit.drawn.box.x, y: y - hit.drawn.box.y } : undefined;
+  if (hovered && hovered.entry === hit && hovered.x === cell?.x && hovered.y === cell?.y) return;
+  const left = hovered?.entry;
+  hovered = hit && cell ? { entry: hit, ...cell } : undefined;
+  try {
+    if (left && left !== hit) left.spec.onHover?.(undefined);
+    if (hit && cell) hit.spec.onHover?.(cell);
+  } catch {
+    // A broken hover handler is that layer's own fault; pi still gets the move.
+  }
 }
 
 /** A layer that took a press also takes its release, so pi never sees half a click. */
@@ -242,9 +260,11 @@ const wrapInput = (original: ViewportInput): ViewportInput =>
       pressed = false;
       return { consume: true };
     }
-    if (code & (32 | 64 | 128) || button === 3) return original.call(this, data);
     const x = Number(mouse[2]) - 1;
     const y = Number(mouse[3]) - 1;
+    // A move with no button held: the layers that take hovers hear it, and so does pi.
+    if (code & 32 && !(code & (64 | 128)) && button === 3) hoverAt(x, y);
+    if (code & (32 | 64 | 128) || button === 3) return original.call(this, data);
     const hit = layerAt(x, y);
     if (!hit?.drawn) return original.call(this, data);
     pressed = true;
@@ -271,6 +291,7 @@ export function installScreenFx(): { restore(): void } | undefined {
   return {
     restore() {
       pressed = false;
+      hovered = undefined;
       layerRegistry().clicks = false;
       input?.restore();
       drawing.restore();

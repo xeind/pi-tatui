@@ -113,6 +113,7 @@ What these mean when you write code:
 | Confetti | `chat-animation/particles.ts`, `screen-fx.ts`, `entry.ts` | `check_confetti.ts`, `check_screen_fx.ts` |
 | Screen layers (`screenLayer`: cells over the whole screen, corners, the scrollbar column; clicks on them) | `chat-animation/screen-layer.ts` (API, anchors, frame clock), `screen-fx.ts` (the patch: stamping, overlays, click routing) | `check_screen_layer.ts`, `check_draw_sdk.ts` (corner-note example) |
 | Toasts (cards at the top right on the screen layer; `toast()` in `pi-tatui/draw`) | `toasts.ts` (stack, layer, events), `toast-format.ts` (texts, timing), raised from `subagent-tree.ts` (`refresh`) | `check_toasts.ts`, `check_toasts.ts plugins` |
+| Scrollbar map (marks in pi's scrollbar column, their hover label, click to scroll) | `scrollbar-map.ts` (reads pi's viewport, tags: `markComponent`), `scrollbar-map-format.ts` (positions, merge, thumb) | `check_scrollbar_map.ts`, `tests/scrollbar-map-format.test.ts` |
 | `/tatui-session` dashboard, row selection by click and ↑ ↓ | `chat-animation/session.ts`, `dashboard.ts` (`tableRowAt`, `selectTableRow`), `entry.ts` | `check_session_dashboard.ts`, `check_dashboard_select.ts` |
 | Widgets (`tuiWidget`, `pi-tatui/draw`) | `chat-animation/tui-widget.ts`, `tui-bridge/widget.ts`, `draw.ts` | `check_tui_widget.ts`, `check_draw_sdk.ts`, `check_external_import.ts`, `check_debug_marks.ts`, `tui-bridge/tests/widget.test.ts` |
 | `/tatui` settings picker | `settings-picker.ts`, `settings-picker-format.ts` | `check_settings_picker.ts` |
