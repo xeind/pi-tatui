@@ -5,7 +5,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import type { Color, TerminalColorMode } from "@earendil-works/pi-tui";
 import { type Glyph, glyphsToLine } from "../../tui-bridge/line.ts";
 
-export type Ink = { fg?: Color; bg?: Color; bold?: boolean };
+export type Ink = { fg?: Color; bg?: Color; bold?: boolean; underline?: boolean };
 /** A glyph's first column (width 1 or 2), or the second column of a wide glyph (width 0). */
 type Cell = { char: string; width: 0 | 1 | 2; ink: Ink };
 
@@ -141,7 +141,7 @@ export class Stage {
       // A wide glyph whose other half lies under a higher layer's cell would show only in part: a space instead.
       const whole = cell.width === 2 ? top[x + 1]?.layer === layer : cell.width === 0 ? top[x - 1]?.layer === layer && top[x - 1]?.cell.width === 2 : true;
       if (cell.width === 0 && whole) continue;
-      glyphs.push({ x, glyph: { char: whole ? cell.char : " ", fg: cell.ink.fg, bg, bold: cell.ink.bold } });
+      glyphs.push({ x, glyph: { char: whole ? cell.char : " ", fg: cell.ink.fg, bg, bold: cell.ink.bold, underline: cell.ink.underline } });
     }
     return glyphs;
   }

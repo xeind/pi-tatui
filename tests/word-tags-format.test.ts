@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnOffset, findHints, holdsAt, keepTag, lineCells, type WordTag } from "../compact-tool-rows/word-tags-format.ts";
+import { columnOffset, countsText, findHints, holdsAt, keepTag, lineCells, type WordTag } from "../compact-tool-rows/word-tags-format.ts";
+import { glyphsToLine } from "../tui-bridge/line.ts";
 
 test("a line's cells skip styles and links, and a wide glyph takes two", () => {
   assert.deepEqual(lineCells("\x1b[1ma\x1b[0m日b"), ["a", "日", "", "b"]);
@@ -48,6 +49,17 @@ test("a tag holds at its column only when the cells there are its text", () => {
   const cells = lineCells("ab cd");
   assert.equal(holdsAt(cells, 3, "cd"), true);
   assert.equal(holdsAt(cells, 2, "cd"), false);
+});
+
+test("the plain list counts each kind on screen in the kinds' order", () => {
+  const tag = (kind: WordTag["kind"]): WordTag => ({ kind, text: "x", row: 0, col: 0, width: 1, source: "s" });
+  assert.equal(countsText([tag("code"), tag("path"), tag("code")]), "path 1 · code 2");
+  assert.equal(countsText([]), "no tagged words on screen");
+});
+
+test("an underlined glyph ends its line with underline reset too; a line without one keeps the old reset", () => {
+  assert.equal(glyphsToLine([{ char: "a", underline: true }, { char: "b" }], "truecolor"), "\x1b[4m\x1b[39m\x1b[49ma\x1b[24mb\x1b[22;24;39;49m");
+  assert.equal(glyphsToLine([{ char: "a" }], "truecolor"), "\x1b[39m\x1b[49ma\x1b[22;39;49m");
 });
 
 test("a filter keeps a kind, kinds, or what a test passes", () => {

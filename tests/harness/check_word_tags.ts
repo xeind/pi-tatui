@@ -59,7 +59,8 @@ const { createChatViewport } = await import(`${PI_MODULES}@earendil-works/pi-cod
 const { default: compactToolRows } = await import("../../compact-tool-rows/index.ts");
 
 const { installScreenFx } = await import("../../compact-tool-rows/chat-animation/screen-fx.ts");
-const { attachScreenLayers } = await import("../../compact-tool-rows/chat-animation/screen-layer.ts");
+const { attachScreenLayers, layerRegistry } = await import("../../compact-tool-rows/chat-animation/screen-layer.ts");
+const { toggleWordInspector } = await import("../../compact-tool-rows/word-inspector.ts");
 const { toastFinished, clearToasts } = await import("../../compact-tool-rows/toasts.ts");
 const { FINISH_ENTRY } = await import("../../compact-tool-rows/subagent-finish.ts");
 const { inputBoxNote, wordMapEditor } = await import("../../compact-tool-rows/word-map.ts");
@@ -260,6 +261,12 @@ for (const { name, component, kinds, also = [] } of cases) {
 }
 
 if (PATCH_OFF) {
+  // No screen layer either: /tatui-words prints the kinds and their counts.
+  const notes: string[] = [];
+  documentRows.addChild(cases[0].component);
+  fullScreen.draw();
+  toggleWordInspector({ notify: (message: string) => notes.push(message), onTerminalInput: () => () => {} } as any);
+  if (!/^words: .*\d.*\(not drawn: /.test(notes[0] ?? "") || layerRegistry().layers.size) fail("inspector", `with no screen layer it said ${JSON.stringify(notes)} and left ${layerRegistry().layers.size} layers`);
   fullScreen.stop();
   emit("session_shutdown");
   rmSync(agentDir, { recursive: true, force: true });
@@ -267,7 +274,7 @@ if (PATCH_OFF) {
     for (const [what, lines] of failures) console.log(`FAIL ${what}: ${lines.length} faults, first ${lines[0]}`);
     process.exit(1);
   }
-  console.log(`ok · with the code panel patch off, a reply has no tags at widths 8-160 (${checkedTags} tags checked)`);
+  console.log(`ok · with the code panel patch off, a reply has no tags at widths 8-160 (${checkedTags} tags checked); with no screen layer /tatui-words prints the counts`);
   process.exit(0);
 }
 
@@ -362,6 +369,54 @@ let costMs = Infinity;
   if (costMs >= BUDGET_MS) fail("cost", `wordTargets() takes ${costMs.toFixed(3)} ms a screen row at p95, over ${BUDGET_MS} ms`);
 }
 
+// /tatui-words over the same screen: its marks layer covers every tag's cells and no other cell, at
+// the bottom and scrolled up; the text under the marks is still each tag's; esc closes it and leaves
+// no layer and no frame owner; the command twice opens and closes it.
+let inspected = 0;
+{
+  const name = "inspector";
+  const clockFrames = () => (globalThis as Record<symbol, { frames: Map<object, unknown> } | undefined>)[Symbol.for("pi-animations.frame-clock")]?.frames.size ?? 0;
+  const keys: ((data: string) => { consume?: boolean } | undefined)[] = [];
+  const notes: string[] = [];
+  const inspectorUi: any = { notify: (message: string) => notes.push(message), onTerminalInput: (handler: any) => (keys.push(handler), () => keys.splice(keys.indexOf(handler), 1)) };
+  const ours = () => [...layerRegistry().layers].filter((entry) => entry.spec.z === 40 || entry.spec.z === 41);
+  terminal.columns = 100;
+  const covered = (at: string) => {
+    fullScreen.draw();
+    fullScreen.draw();
+    const tags = wordTargets();
+    checkTags(name, 100, tags);
+    const marks = ours().find((entry) => entry.spec.z === 40)?.drawn;
+    if (!marks) return fail(name, `${at}: no marks layer drawn`);
+    const want = new Set(tags.flatMap((tag) => Array.from({ length: tag.width }, (_, i) => `${tag.row}:${tag.col + i}`)));
+    for (let y = 0; y < terminal.rows; y++) {
+      for (let x = 0; x < terminal.columns; x++) {
+        const cell = `${y}:${x}`;
+        const drawn = marks.stage.covers(x - marks.box.x, y - marks.box.y);
+        if (drawn !== want.has(cell)) fail(name, `${at}: cell ${cell} ${drawn ? "marked with no tag" : "of a tag not marked"}`);
+      }
+    }
+    inspected += tags.length;
+    if (!tags.length) fail(name, `${at}: no tags on screen`);
+  };
+  // Running rows and working agents keep their own frame owners; the inspector adds none.
+  const owners = clockFrames();
+  toggleWordInspector(inspectorUi);
+  if (clockFrames() !== owners) fail(name, `open: ${clockFrames()} frame owners, ${owners} before`);
+  if (ours().length !== 2) fail(name, `opening made ${ours().length} layers, not the marks and the legend`);
+  covered("at the end");
+  viewport.transcript.scrollTo(Math.max(0, viewport.transcript.scrollTop - 7), { disableFollow: true });
+  covered("scrolled up 7 rows");
+  const consumed = keys[0]?.("\x1b");
+  if (!consumed?.consume) fail(name, "esc was not taken");
+  fullScreen.draw();
+  if (ours().length || keys.length || clockFrames() !== owners) fail(name, `after esc: ${ours().length} layers, ${keys.length} key handlers, ${clockFrames()} frame owners (${owners} before)`);
+  toggleWordInspector(inspectorUi);
+  toggleWordInspector(inspectorUi);
+  if (ours().length || keys.length) fail(name, "the command twice left the inspector open");
+  if (notes.length) fail(name, `notices: ${JSON.stringify(notes)}`);
+}
+
 fullScreen.stop();
 emit("session_shutdown");
 rmSync(agentDir, { recursive: true, force: true });
@@ -370,5 +425,5 @@ if (failures.size > 0) {
   for (const [what, lines] of failures) console.log(`FAIL ${what}: ${lines.length} faults, first ${lines[0]}`);
   process.exit(1);
 }
-console.log(`ok · ${checkedTags} tags of ${cases.length + 2} views, widths 8-160, stand at their cells and stop short of the scrollbar; ${costMs.toFixed(4)} ms a screen row at p95`);
+console.log(`ok · ${checkedTags} tags of ${cases.length + 2} views, widths 8-160, stand at their cells and stop short of the scrollbar; ${costMs.toFixed(4)} ms a screen row at p95; /tatui-words marks ${inspected} tags and no other cell, esc closes it`);
 process.exit(0);

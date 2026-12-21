@@ -86,6 +86,7 @@ import { type RowMark, markComponent, registerScrollbarMap, scrollbarMapStatusLi
 import type { MarkKind } from "./scrollbar-map-format.ts";
 import { tagWords } from "./word-tags.ts";
 import { registerWordMap } from "./word-map.ts";
+import { registerWordInspector } from "./word-inspector.ts";
 import type { WordHint } from "./word-tags-format.ts";
 import {
   COMPACT_TOOLS,
@@ -1339,6 +1340,7 @@ export default function (pi: ExtensionAPI) {
   registerToasts(pi);
   registerScrollbarMap(pi);
   registerWordMap(pi);
+  registerWordInspector(pi);
   registerChatAnimationTool(pi);
   registerSessionDashboard(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));

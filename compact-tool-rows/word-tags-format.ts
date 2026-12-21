@@ -143,6 +143,34 @@ export function holdsAt(cells: readonly string[], col: number, text: string): bo
   return word.length > 0 && findCells(cells, word, col) === col;
 }
 
+/** The theme token /tatui-words marks each kind in. */
+export const KIND_TOKENS = {
+  path: "mdLink",
+  command: "bashMode",
+  tool: "toolTitle",
+  exitCode: "error",
+  duration: "syntaxNumber",
+  agent: "accent",
+  state: "success",
+  checks: "warning",
+  code: "mdCode",
+  bold: "syntaxKeyword",
+  link: "mdLinkUrl",
+  heading: "mdHeading",
+  keyword: "syntaxFunction",
+} as const satisfies Record<WordKind, string>;
+
+/** How many tags of each kind, in WORD_KINDS order, kinds with none left out. */
+export function kindCounts(tags: readonly WordTag[]): { kind: WordKind; count: number }[] {
+  return WORD_KINDS.map((kind) => ({ kind, count: tags.filter((tag) => tag.kind === kind).length })).filter(({ count }) => count > 0);
+}
+
+/** The plain list /tatui-words prints when it cannot draw: "path 3 · command 2", or that there are none. */
+export function countsText(tags: readonly WordTag[]): string {
+  const counts = kindCounts(tags);
+  return counts.length ? counts.map(({ kind, count }) => `${kind} ${count}`).join(" · ") : "no tagged words on screen";
+}
+
 /** The tags `filter` keeps: by kind, by kinds, or by a test. */
 export type WordFilter = WordKind | readonly WordKind[] | ((tag: WordTag) => boolean);
 
