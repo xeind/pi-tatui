@@ -41,7 +41,14 @@ if (!command) failures.push("no /tatui-status among the loaded extensions");
 notices.length = 0;
 await command?.handler("", ctx as never);
 const status = notices.join("\n");
-const lines = status.split("\n").filter((line) => /^ {2}\S/.test(line));
+// The patch rows are the indented rows under the "pi-tatui patches of pi …:" heading, up to the next
+// unindented line (the tui line); the terminal's rows sit under their own "terminal:" heading.
+const all = status.split("\n");
+const heading = all.findIndex((line) => line.startsWith("pi-tatui patches of pi "));
+if (heading < 0) failures.push(`/tatui-status has no "pi-tatui patches of pi" heading: ${JSON.stringify(status)}`);
+const after = all.slice(heading + 1);
+const end = after.findIndex((line) => !/^ {2}\S/.test(line));
+const lines = heading < 0 ? [] : after.slice(0, end < 0 ? after.length : end);
 const notHeld = lines.filter((line) => !/ held$/.test(line));
 if (lines.length < 8) failures.push(`/tatui-status lists ${lines.length} patches: ${JSON.stringify(status)}`);
 for (const line of notHeld) failures.push(`/tatui-status: ${line.trim()}`);
