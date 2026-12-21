@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseColorSettings, parseRowSettings, parseScopedColorSettings } from "../compact-tool-rows/color-settings-format.ts";
+import { parseColorSettings, parseRowSettings, parseScopedColorSettings, withOwnColors } from "../compact-tool-rows/color-settings-format.ts";
 
 test("commands share a row only when the settings ask for it, and a running row sweeps unless told to breathe", () => {
   const quiet = { groupCommands: false, running: "sweep", output: "none", finish: "quiet", tail: false, strip: false, tests: "counts" };
@@ -39,6 +39,16 @@ test("a file with no colours, or a broken file, changes nothing", () => {
   assert.deepEqual(parseColorSettings("null", TOKENS), { colors: {}, problems: [] });
   assert.deepEqual(parseColorSettings("{", TOKENS), { colors: {}, problems: ["the file is not valid JSON"] });
   assert.deepEqual(parseColorSettings('{"colors": []}', TOKENS), { colors: {}, problems: ['"colors" must be an object'] });
+});
+
+test("only colours that change something are kept: a token mapped to itself or to the theme's own value is left out", () => {
+  const file = { rows: { tail: true }, colors: { accent: "accent", text: "text", muted: "muted", error: "#C34043", success: "#39ff14", tree: { dim: "dim" }, board: { accent: "#000000" } }, theme: "neon" };
+  const neon = { colors: { accent: "#ff2bd6", success: "#39ff14" } };
+  assert.deepEqual(withOwnColors(file, neon), { rows: { tail: true }, colors: { error: "#C34043", board: { accent: "#000000" } }, theme: "neon" });
+  assert.deepEqual(Object.keys(withOwnColors(file, neon)), ["rows", "colors", "theme"]);
+  assert.deepEqual(withOwnColors({ colors: { accent: "accent", tree: { dim: "dim" } }, motion: "off" }, {}), { motion: "off" });
+  assert.deepEqual(withOwnColors({ colors: [] }, {}), { colors: [] });
+  assert.deepEqual(withOwnColors({ motion: "off" }, neon), { motion: "off" });
 });
 
 test("a part's colours apply in that part; the top-level reader leaves them to the scoped one", () => {

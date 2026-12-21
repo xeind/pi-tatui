@@ -1,6 +1,7 @@
 // Themes: a JSON file that holds a name, a description and any part of pi-tatui.json's settings.
 // `"theme": "<name>"` in pi-tatui.json draws with that theme's settings under the file's own, so a
 // setting written in pi-tatui.json wins. Pure but for the schema's typebox/compile.
+import { withOwnColors } from "./color-settings-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
 import { type SettingsObject, settingsObject } from "./settings-picker-format.ts";
 
@@ -42,7 +43,8 @@ export function parseTheme(fileName: string, text: string, source: ThemeEntry["s
 /**
  * The settings in force: pi-tatui.json's text drawn over the theme it names. The text comes back
  * as it was when it names no theme, names one `find` does not know, or is not a JSON object, so
- * each reader reports its own faults as before.
+ * each reader reports its own faults as before. A colour the file maps to itself counts as unset,
+ * so the theme's colour for that token applies.
  */
 export function themedSettings(text: string, find: (name: string) => ThemeEntry | undefined): { text: string; theme: string | undefined; problems: string[] } {
   const object = settingsObject(text);
@@ -51,5 +53,5 @@ export function themedSettings(text: string, find: (name: string) => ThemeEntry 
   if (typeof name !== "string") return { text, theme: undefined, problems: [`"theme" must be a theme's name`] };
   const theme = find(name);
   if (!theme) return { text, theme: undefined, problems: [`unknown theme "${name}", ignored`] };
-  return { text: JSON.stringify(mergeSettings(theme.settings, object!)), theme: name, problems: theme.problems.map((problem) => `theme "${name}": ${problem}`) };
+  return { text: JSON.stringify(mergeSettings(theme.settings, withOwnColors(object!, theme.settings))), theme: name, problems: theme.problems.map((problem) => `theme "${name}": ${problem}`) };
 }

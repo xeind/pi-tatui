@@ -21,6 +21,12 @@ test("pi-tatui.json is drawn over the theme it names", () => {
   assert.deepEqual(problems, []);
 });
 
+test("a colour the file maps to itself counts as unset: the theme's colour for that token applies", () => {
+  const neon: ThemeEntry = { name: "neon", description: "", source: "built-in", settings: { colors: { accent: "#ff2bd6" } }, problems: [] };
+  const { text } = themedSettings(JSON.stringify({ theme: "neon", colors: { accent: "accent", text: "text", error: "#C34043" } }), () => neon);
+  assert.deepEqual(JSON.parse(text).colors, { accent: "#ff2bd6", error: "#C34043" });
+});
+
 test("no theme, an unknown theme or a broken file leaves the text as it was", () => {
   for (const source of ['{"rows":{"tail":true}}', '{"theme":"nope","motion":"off"}', "{ broken"]) assert.equal(themedSettings(source, find).text, source);
   assert.deepEqual(themedSettings('{"theme":"nope"}', find).problems, ['unknown theme "nope", ignored']);

@@ -3,25 +3,29 @@
 //   - → on a setting draws the new value at once (the row settings in force change);
 //   - Escape gives back the session's values and writes nothing;
 //   - Enter writes pi-tatui.json with the change and keeps every other key of the file it read,
-//     here an older compact-tool-rows.json;
+//     here an older compact-tool-rows.json; of its colours only the one that changes something is
+//     written, never a token mapped to itself;
+//   - saving a file with no colours writes no "colors" key, and after a save a theme's colours still
+//     apply over the identity entries a file held;
 //   - after either key, the picker's frames stop;
 //   - a settings file that is not JSON is never opened for editing.
 // Usage, from this folder: node --import ./register.mjs check_settings_picker.ts
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 
 const agentDir = mkdtempSync(join(tmpdir(), "settings-picker-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
-const legacy = { rows: { running: "breathe", tail: true }, colors: { error: "#C34043" }, chatAnimations: false };
+// Every colour mapped to itself but one, as a real user's file held them.
+const legacy = { rows: { running: "breathe", tail: true }, colors: { accent: "accent", text: "text", muted: "muted", error: "#C34043" }, chatAnimations: false };
 writeFileSync(join(agentDir, "compact-tool-rows.json"), JSON.stringify(legacy));
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
 const { default: rows } = await import("../../compact-tool-rows/index.ts");
-const { rowOptions } = await import("../../compact-tool-rows/drawing.ts");
+const { rowOptions, rowTheme } = await import("../../compact-tool-rows/drawing.ts");
 const { PICKER_SETTINGS, settingName } = await import("../../compact-tool-rows/settings-picker-format.ts");
 
 const KEYS: Record<string, string> = { "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r", "tui.select.cancel": "\x1b" };
@@ -117,12 +121,34 @@ component!.handleInput("\x1b[C");
 component!.handleInput(KEYS["tui.select.confirm"]);
 await closed;
 const written = existsSync(join(agentDir, "pi-tatui.json")) ? JSON.parse(readFileSync(join(agentDir, "pi-tatui.json"), "utf8")) : undefined;
-const wanted = { ...legacy, rows: { running: "sweep", tail: true } };
+const wanted = { ...legacy, rows: { running: "sweep", tail: true }, colors: { error: "#C34043" } };
 if (JSON.stringify(written) !== JSON.stringify(wanted)) failures.push(`Enter wrote ${JSON.stringify(written)}, not ${JSON.stringify(wanted)}`);
 if (rowOptions().running !== "sweep") failures.push(`after Enter, running is ${rowOptions().running}`);
 if (!notices.some((notice) => notice.includes("saved to"))) failures.push("Enter gave no notice of where it saved");
 const afterEnter = await framesAfterClose();
 if (afterEnter > 0) failures.push(`the picker asked for ${afterEnter} renders after Enter`);
+
+/** Open /tatui, step rows.running and save; returns the file written. */
+async function changeAndSave(): Promise<Record<string, unknown>> {
+  component = undefined;
+  const { closed } = await open();
+  component!.handleInput("\x1b[C");
+  component!.handleInput(KEYS["tui.select.confirm"]);
+  await closed;
+  return JSON.parse(readFileSync(join(agentDir, "pi-tatui.json"), "utf8"));
+}
+
+// 3b. A file with no colours: saving writes no "colors" key.
+writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ rows: { tail: true } }));
+const noColors = await changeAndSave();
+if ("colors" in noColors) failures.push(`saving a file with no colours wrote ${JSON.stringify(noColors.colors)}`);
+
+// 3c. A theme's colours still apply after a save over a file that maps its tokens to themselves.
+writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ theme: "neon", colors: { accent: "accent", success: "success", text: "text" } }));
+const themed = await changeAndSave();
+if ("colors" in themed) failures.push(`saving over theme neon wrote ${JSON.stringify(themed.colors)}`);
+const neonAccent = theme.style("x", { fg: parseColor("#ff2bd6") });
+if (rowTheme(theme).fg("accent", "x") !== neonAccent) failures.push(`after a save, accent is not neon's #ff2bd6: ${JSON.stringify(rowTheme(theme).fg("accent", "x"))}`);
 
 // 4. A file that is not JSON is never opened.
 writeFileSync(join(agentDir, "pi-tatui.json"), "{ broken");
@@ -137,5 +163,5 @@ if (failures.length) {
   console.log(failures.slice(0, 20).join("\n"));
   process.exit(1);
 }
-console.log(`ok · /tatui lists ${PICKER_SETTINGS.length} settings in ${widest} lines or fewer, none too wide at 8-160; → draws at once; Escape keeps and writes nothing; Enter saves to pi-tatui.json keeping the older file's other keys; no frames after either`);
+console.log(`ok · /tatui lists ${PICKER_SETTINGS.length} settings in ${widest} lines or fewer, none too wide at 8-160; → draws at once; Escape keeps and writes nothing; Enter saves to pi-tatui.json keeping the older file's other keys and only colours that change something; a theme's colours apply after a save; no frames after either`);
 process.exit(0);

@@ -8,7 +8,9 @@
 //   - each loader pack applies at once with matrix, and the sample's loaders differ between packs;
 //   - Escape writes nothing and gives back the settings in force; Enter on the last step writes
 //     exactly the chosen values (with $schema, and every other key kept) and, as the plugins
-//     changed, asks pi to reload;
+//     changed, asks pi to reload; of the file's colours only the one that changes something is
+//     written, never a token mapped to itself, and the chosen theme's colours apply after it;
+//   - saving a file with no colours writes no "colors" key;
 //   - after either key the frame clock holds 0 owners.
 // Usage, from this folder: node --import ./register.mjs check_setup_wizard.ts
 //   With "print" it prints each step at 100 and 44 columns, styles stripped, and checks nothing.
@@ -16,20 +18,21 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 
 const agentDir = mkdtempSync(join(tmpdir(), "setup-wizard-"));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 const settingsFile = join(agentDir, "pi-tatui.json");
-const start = { rows: { tail: true }, colors: { error: "#C34043" } };
+// Every colour mapped to itself but one, as a real user's file held them.
+const start = { rows: { tail: true }, colors: { accent: "accent", text: "text", success: "success", error: "#C34043" } };
 const startText = JSON.stringify(start);
 writeFileSync(settingsFile, startText);
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("dark");
 const { default: rows } = await import("../../compact-tool-rows/index.ts");
-const { rowOptions } = await import("../../compact-tool-rows/drawing.ts");
+const { rowOptions, rowTheme } = await import("../../compact-tool-rows/drawing.ts");
 const { currentMotion } = await import("../../tui-bridge/frame-clock.ts");
 const { listThemes } = await import("../../compact-tool-rows/themes.ts");
 const { PLUGINS } = await import("../../compact-tool-rows/plugin-format.ts");
@@ -224,7 +227,7 @@ await closed;
 const written = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, "utf8")) : undefined;
 const schema = written?.$schema;
 if (typeof schema !== "string" || !existsSync(resolve(agentDir, schema))) failures.push(`$schema ${schema} does not lead to the schema file`);
-const wanted = { $schema: schema, theme: "neon", ...start, motion: "off", loaders: "wave", plugins: { board: false, confetti: false } };
+const wanted = { $schema: schema, theme: "neon", ...start, colors: { error: "#C34043" }, motion: "off", loaders: "wave", plugins: { board: false, confetti: false } };
 try {
   assert.deepStrictEqual(written, wanted);
 } catch {
@@ -232,6 +235,16 @@ try {
 }
 if (reloads !== 1) failures.push(`the plugins changed and pi was asked to reload ${reloads} times`);
 if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Enter`);
+const neonAccent = theme.style("x", { fg: parseColor("#ff2bd6") });
+if (rowTheme(theme).fg("accent", "x") !== neonAccent) failures.push(`after the save, accent is not neon's #ff2bd6: ${JSON.stringify(rowTheme(theme).fg("accent", "x"))}`);
+
+// 3. A file with no colours: Enter through every step writes no "colors" key.
+writeFileSync(settingsFile, JSON.stringify({ rows: { tail: true } }));
+({ closed } = await open());
+for (const _step of ["theme", "motion", "loaders", "plugins", "save"]) component!.handleInput(ENTER);
+await closed;
+const plainWrite = JSON.parse(readFileSync(settingsFile, "utf8"));
+if ("colors" in plainWrite) failures.push(`saving a file with no colours wrote ${JSON.stringify(plainWrite.colors)}`);
 if (names.length < 10) failures.push(`only ${names.length} plugins listed`);
 
 for (const fn of handlers.get("session_shutdown") ?? []) fn({}, ctx);
@@ -240,5 +253,5 @@ if (failures.length) {
   console.log(failures.slice(0, 20).map((failure) => `FAIL ${failure}`).join("\n"));
   process.exit(1);
 }
-console.log(`ok · /tatui-setup: 5 steps fit 8-160 with the scrollbar cell blank and no cut code; the sample shows a row, a 2-agent tree, the board and a code panel; a theme, motion or loader style applies as the cursor moves; the agent row differs between matrix and wave; Escape writes nothing; Enter writes exactly the choices with $schema and reloads for plugins; 0 frame owners after`);
+console.log(`ok · /tatui-setup: 5 steps fit 8-160 with the scrollbar cell blank and no cut code; the sample shows a row, a 2-agent tree, the board and a code panel; a theme, motion or loader style applies as the cursor moves; the agent row differs between matrix and wave; Escape writes nothing; Enter writes exactly the choices with $schema, only colours that change something, and reloads for plugins; the theme's colours apply after; 0 frame owners after`);
 process.exit(0);

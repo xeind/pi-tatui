@@ -15,6 +15,39 @@ export type ScopedColorSettings = Partial<Record<ColorScope, ColorSettings>>;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * `entries` without the colours that change nothing: a token mapped to itself, and a token mapped
+ * to what `theme` (the same place in the theme's `colors`) already gives it. A token mapped to
+ * itself counts as unset, so it never pins a colour over the theme's. Scopes are pruned the same
+ * way against the theme's scope; an empty scope is left out. Anything else is kept for the readers
+ * to report. Undefined when nothing is left.
+ */
+function ownEntries(entries: Record<string, unknown>, theme: unknown, scoped: boolean): Record<string, unknown> | undefined {
+  const given = isRecord(theme) ? theme : {};
+  const own: Record<string, unknown> = {};
+  for (const [token, value] of Object.entries(entries)) {
+    if (!scoped && COLOR_SCOPES.includes(token as ColorScope) && isRecord(value)) {
+      const scope = ownEntries(value, given[token], true);
+      if (scope) own[token] = scope;
+    } else if (value !== token && value !== given[token]) own[token] = value;
+  }
+  return Object.keys(own).length ? own : undefined;
+}
+
+/**
+ * `settings` (pi-tatui.json as an object) with only the colours that differ from what
+ * `themeSettings` (the named theme's settings, or {} for pi's theme alone) gives. With nothing
+ * left, the `colors` key is left out. A `colors` that is not an object is kept as it was. Keys
+ * keep their order.
+ */
+export function withOwnColors(settings: Record<string, unknown>, themeSettings: Record<string, unknown>): Record<string, unknown> {
+  if (!isRecord(settings.colors)) return settings;
+  const own = ownEntries(settings.colors, themeSettings.colors, false);
+  return Object.fromEntries(Object.entries(settings).flatMap(([key, value]) => (key !== "colors" ? [[key, value]] : own ? [[key, own]] : [])));
+}
+
 /**
  * Read the scopes of the settings file's `colors`: `{ "colors": { "tree": { "accent": "#7E9CD8" } } }`
  * maps a token in that part alone. parseColorSettings reads the top-level entries and leaves these

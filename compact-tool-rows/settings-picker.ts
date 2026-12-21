@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { getAgentDir, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { parseRowSettings } from "./color-settings-format.ts";
+import { parseRowSettings, withOwnColors } from "./color-settings-format.ts";
 import { setMotion } from "../tui-bridge/frame-clock.ts";
 import { parseMotionSettings } from "./motion-format.ts";
 import { parseLoaderSettings } from "./matrix-loader-format.ts";
@@ -73,11 +73,15 @@ export function reload(tokens: readonly string[]): void {
   loadLoaderSettings();
 }
 
-/** Write pi-tatui.json in one step, so no reader sees half a file. */
+/**
+ * Write pi-tatui.json in one step, so no reader sees half a file. Colours that give what the named
+ * theme (or pi's theme) already gives are left out, so they never pin a colour over the theme's.
+ */
 export function save(object: SettingsObject): string {
   const path = `${getAgentDir()}/${SETTINGS_FILE}`;
   const partial = `${path}.${process.pid}.partial`;
-  writeFileSync(partial, `${JSON.stringify(object, null, 2)}\n`);
+  const theme = typeof object.theme === "string" ? findTheme(object.theme) : undefined;
+  writeFileSync(partial, `${JSON.stringify(withOwnColors(object, theme?.settings ?? {}), null, 2)}\n`);
   renameSync(partial, path);
   return path;
 }
