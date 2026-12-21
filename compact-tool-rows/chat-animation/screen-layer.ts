@@ -52,8 +52,18 @@ export type ScreenLayerSpec = {
   movesUntil?: number;
   /** Draw over pi's own overlays (selectors, dialogs) too. Off by default: they stay readable. */
   overOverlays?: boolean;
+  /**
+   * Read on every frame pi draws: when what it returns changes, a still layer is drawn again. For a
+   * layer that follows pi's state (a scroll position), without update() calls or frames of its own.
+   */
+  redrawKey?(): string;
   /** Makes the layer clickable: a click on a cell it drew comes here, and pi never sees it. */
   onClick?(click: LayerClick): void;
+  /**
+   * The pointer moved onto a cell the layer drew (the cell inside its box), or off its cells
+   * (undefined). pi sees the move too.
+   */
+  onHover?(cell: { x: number; y: number } | undefined): void;
   /** Called once if the layer stops before remove(): the patch failed, or pi-tatui's session ended. */
   onStop?(reason: string): void;
 };

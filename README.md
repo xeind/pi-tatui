@@ -172,10 +172,12 @@ strip.remove(); // take it away; no timer stays behind
 `screenLayer` draws over pi's whole screen: a corner, a row, the scrollbar column or all of it,
 above the transcript, the editor and the footer. Cells you leave empty show pi's screen, and
 pi's own overlays stay on top unless you set `overOverlays`. Higher `z` draws on top. A still
-layer draws again only after `update()`; one with `movesUntil` runs on the frame clock until
+layer draws again only after `update()`, or when what its `redrawKey()` returns changes (read on
+every frame pi draws); one with `movesUntil` runs on the frame clock until
 then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil` instead. With
 `onClick`, a click on a cell the layer drew goes to it and pi never sees it; every other
-click and key goes to pi. The layers need pi-tatui's screen fx patch, so check
+click and key goes to pi. With `onHover`, the layer hears the pointer move onto its cells and
+off them; pi hears the moves too. The layers need pi-tatui's screen fx patch, so check
 `screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
 mid-session, every layer stops and its `onStop` is called once:
 
