@@ -7,6 +7,7 @@
 //     way to success or error at 200 ms (✗ a mixed colour; success is a palette index, so ✓ steps)
 //     and at rest at 400 ms; its timer starts in the running timer's colour, is between at 200 ms
 //     and at rest by 400 ms.
+//   - A command with a timeout (8 s of 10 s) fades its timer from the timeout timer's colour.
 //   - Under reduced motion both land at once: the 0 ms frame is the resting one.
 //   - A fade adds no frame owner: one (the phase line's) during a border fade, none once the turn
 //     and the rows are still.
@@ -175,9 +176,12 @@ function charCodes(line: string): string[] {
 const codeOf = (color: Color) => charCodes(theme.style("x", { fg: color }))[0];
 const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m/g, "");
 
-/** Run a 15 s command to its end, well or failed; returns its row's mark and timer codes at each `after` ms. */
-function rowRun(id: string, isError = false): Record<number, { glyph: string; timer: string }> {
-  const args = { command: `make check-${id}` };
+/**
+ * Run a command for `runMs` to its end, well or failed, with a timeout in seconds or none; returns its
+ * row's mark and timer codes at each `after` ms, and at -1 the timer's code just before the end.
+ */
+function rowRun(id: string, isError = false, timeout?: number, runMs = 15_000): Record<number, { glyph: string; timer: string }> {
+  const args = { command: `make check-${id}`, ...(timeout === undefined ? {} : { timeout }) };
   const content = [{ type: "toolCall", id, name: "bash", arguments: args }];
   // A user message between runs, so each command has its own row and is not grouped with the last.
   emit("message_start", { message: { role: "user", content: [{ type: "text", text: "again" }] } });
@@ -187,22 +191,25 @@ function rowRun(id: string, isError = false): Record<number, { glyph: string; ti
   let result: unknown;
   let view: View | undefined;
   let resultView: View | undefined;
-  const context = (last: unknown) => ({ toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: isError && result !== undefined, durationMs: result ? 15_000 : undefined, lastComponent: last, invalidate: () => update() });
+  const context = (last: unknown) => ({ toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: isError && result !== undefined, durationMs: result ? runMs : undefined, lastComponent: last, invalidate: () => update() });
   const update = () => {
     view = renderer.renderCall(args, theme, context(view));
     if (result) resultView = renderer.renderResult(result, { expanded: false, isPartial: false }, theme, context(resultView));
   };
   update();
   emit("tool_execution_start", { toolCallId: id, toolName: "bash", args });
-  clock += 15_000;
+  clock += runMs;
   tick();
-  result = { content: [{ type: "text", text: "done" }] };
-  update();
-  emit("tool_execution_end", { toolCallId: id, isError });
-  const endedAt = clock;
   const out: Record<number, { glyph: string; timer: string }> = {};
-  for (const after of [0, 200, 400, 800]) {
-    clock = endedAt + after;
+  let endedAt = clock;
+  for (const after of [-1, 0, 200, 400, 800]) {
+    if (after === 0) {
+      result = { content: [{ type: "text", text: "done" }] };
+      update();
+      emit("tool_execution_end", { toolCallId: id, isError });
+      endedAt = clock;
+    }
+    if (after >= 0) clock = endedAt + after;
     tick();
     const line = [...(view?.render(100) ?? []), ...(resultView?.render(100) ?? [])].find((l) => plain(l).includes(args.command)) ?? "";
     if (!line) failures.push(`row ${id}: no row shows ${args.command} at ${after} ms`);
@@ -235,6 +242,13 @@ for (const [label, failed] of [
   expect(seen[400].timer === seen[800].timer, `row ${label}: at 400 ms the timer is ${seen[400].timer}, not at rest ${seen[800].timer}`);
   expect(FRAMES.size === 0, `row ${label}: ${FRAMES.size} frame owners once the row is still`);
 }
+// A command with a timeout runs with the timeout's timer, warmed by the share used: 8 s of 10 s.
+{
+  const seen = rowRun("fade-timeout", false, 10, 8_000);
+  expect(seen[-1].timer !== seen[800].timer, `row with a timeout: its running timer is already in its resting colour ${seen[800].timer}`);
+  expect(seen[0].timer === seen[-1].timer, `row with a timeout: at 0 ms the timer is ${seen[0].timer}, want the timeout timer's ${seen[-1].timer}`);
+  expect(seen[400].timer === seen[800].timer, `row with a timeout: at 400 ms the timer is ${seen[400].timer}, not at rest ${seen[800].timer}`);
+}
 setMotion("reduced");
 {
   const seen = rowRun("reduced");
@@ -247,6 +261,6 @@ const count = failures.length;
 console.log(
   count
     ? `FAIL ${count}`
-    : "ok · border wave at 0/200/400 ms is start/half/end in truecolor and 256 colours, a second change starts from the colour shown, rows fade ✓/✗ and timer over 400 ms, reduced lands at once, no frame owner left",
+    : "ok · border wave at 0/200/400 ms is start/half/end in truecolor and 256 colours, a second change starts from the colour shown, rows fade ✓/✗ and timer over 400 ms, a timeout timer from its own colour, reduced lands at once, no frame owner left",
 );
 process.exit(count ? 1 : 0);

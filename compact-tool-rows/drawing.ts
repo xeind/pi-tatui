@@ -234,8 +234,9 @@ export function sweepText(text: string, at: number, theme: Theme, lift?: Lift): 
 
 const inkModes = new WeakMap<object, TerminalColorMode | undefined>();
 /**
- * The colour mode tui paints in, or undefined when its codes would differ from the theme's:
- * a faint or terminal-default dim, as pi's `system` theme draws greys.
+ * The colour mode tui paints in, the theme's own, or undefined when its codes would differ from the
+ * theme's: a faint or terminal-default dim, as pi's `system` theme draws greys. Probing the two
+ * tokens alone cannot tell the mode: a palette index has the same code in both.
  */
 function tuiInkMode(theme: Theme): TerminalColorMode | undefined {
   if (inkModes.has(theme.colors)) return inkModes.get(theme.colors);
@@ -243,9 +244,20 @@ function tuiInkMode(theme: Theme): TerminalColorMode | undefined {
   const { dim, accent } = theme.colors;
   const rest = opening(theme.fg("dim", "\0"));
   const band = opening(theme.style("\0", { fg: accent }));
-  const mode = (["truecolor", "256color"] as const).find((m) => rest === foregroundAnsi(dim, m) && band === foregroundAnsi(accent, m));
+  const own = theme.getColorMode();
+  const mode = rest === foregroundAnsi(dim, own) && band === foregroundAnsi(accent, own) ? own : undefined;
   inkModes.set(theme.colors, mode);
   return mode;
+}
+
+/**
+ * Whether pi writes `token` as its colour's own code in the theme's colour mode. A faint grey or the
+ * terminal's default colour is written otherwise, and its colour in theme.colors is a guess.
+ */
+export function writesOwnColour(theme: Theme, token: ThemeColor): boolean {
+  const color = (theme.colors as Record<string, Color | undefined>)[token];
+  const styled = theme.fg(token, "\0");
+  return color !== undefined && styled.slice(0, styled.indexOf("\0")) === foregroundAnsi(color, theme.getColorMode());
 }
 
 /** Text that is settling, painted through tui-bridge once tui has loaded, with theme.style() until then: the same ink. */
@@ -338,7 +350,7 @@ export function landedParts(parts: { text: string; token?: ThemeColor }[], chang
 /** The timer of a running call that has a timeout: a gauge of the share used, then elapsed over the limit or the time left. */
 export function timeoutTimer(elapsedMs: number, timeoutSeconds: number, theme: Theme): string {
   const used = timeoutUsed(elapsedMs, timeoutSeconds);
-  const number = theme.style(timeoutNumber(timerSettings.timeoutNumber, elapsedMs, timeoutSeconds), { fg: warmColor(timeoutWarmth(used, NUMBER_WARMS_FROM), theme) });
+  const number = theme.style(timeoutNumber(timerSettings.timeoutNumber, elapsedMs, timeoutSeconds), { fg: timeoutTimerColor(elapsedMs, timeoutSeconds, theme) });
   const kind = timerSettings.timeoutGauge;
   if (kind === "none") return number;
   const lit = warmColor(timeoutWarmth(used, GAUGE_WARMS_FROM[kind]), theme);
@@ -346,6 +358,11 @@ export function timeoutTimer(elapsedMs: number, timeoutSeconds: number, theme: T
     .map((cell) => theme.style(cell.glyph, { fg: cell.lit ? lit : theme.colors.border }))
     .join("");
   return `${gauge} ${number}`;
+}
+
+/** The colour timeoutTimer draws its number in: what a timer with a timeout fades from as its call ends. */
+export function timeoutTimerColor(elapsedMs: number, timeoutSeconds: number, theme: Theme): Color {
+  return warmColor(timeoutWarmth(timeoutUsed(elapsedMs, timeoutSeconds), NUMBER_WARMS_FROM), theme);
 }
 
 /** The timer of a running command whose usual duration is known: a bar with a mark at the usual time, the timer, and the usual time. */
@@ -548,7 +565,10 @@ export function settledGlyph(state: StatusState, theme: Theme, settle = 0, reced
   const fading = fade !== undefined && fade.amount < 1;
   if (settle <= 0 && recede <= 0 && !fading) return theme.fg(color, glyph);
   const own = theme.colors[color];
-  if (fading) return paintRuns([{ text: glyph, fg: blend(fade.from, own, fade.amount) }], theme);
+  const eased = fading ? blend(fade.from, own, fade.amount) : own;
+  // A palette or faint colour is not mixed: blend steps to one end, and the mark's own is drawn as at rest.
+  if (fading && eased === own && settle <= 0 && recede <= 0) return theme.fg(color, glyph);
+  if (fading) return paintRuns([{ text: glyph, fg: eased }], theme);
   // A call that has just ended shows one full braille cell first, so the moving spinner does not jump to the mark.
   if ((state === "done" || state === "failed") && settle / SETTLE_STEPS > GLYPH_FILL_ABOVE) return paintRuns([{ text: "⣿", fg: emphasisColor(theme), bold: true }], theme);
   if (settle > 0) return paintRuns([{ text: glyph, fg: blend(own, emphasisColor(theme), settle / SETTLE_STEPS), bold: settle >= SETTLE_STEPS / 2 }], theme);

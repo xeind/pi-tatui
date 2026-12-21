@@ -8,7 +8,7 @@ import type { Color, Component } from "@earendil-works/pi-tui";
 import { pluginEnabled } from "./plugins.ts";
 import { setRunState } from "./title-state.ts";
 import { settingsText } from "./themes.ts";
-import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks } from "./drawing.ts";
+import { blend, emphasisColor, rowTheme, tuiPaintRuns, waveCellsText, waveInks, writesOwnColour } from "./drawing.ts";
 import { type Fade, fadeColour, fadeToward } from "./colour-fade.ts";
 import { waveLevel } from "./wave-colour.ts";
 import { SETTLE_STEPS, formatDuration, formatRunningDuration, settleLevel } from "./format.ts";
@@ -100,6 +100,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   /** The state colour of the border's word and of its wave's ramp, each fading to the next state's. */
   let inkFade: Fade<Color> | undefined;
   let rampFade: Fade<Color[]> | undefined;
+  /** Whether pi writes the word's colour as its own code; the terminal's default text and a faint grey are guesses. */
+  let inkExact = false;
 
   /** The working status for now: wave, word and timer; empty while waiting; undefined to leave pi's own. */
   const borderLine = (now: number): string | undefined => {
@@ -111,7 +113,10 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const token = stateToken(state, level);
     const target = (theme.colors as Record<string, Color | undefined>)[token];
     if (!target) return undefined;
-    inkFade = fadeToward(inkFade, target, now, blend);
+    // A guessed colour is never mixed: to or from one, the word takes its colour at once, as the wave does.
+    const exact = writesOwnColour(theme, token as ThemeColor);
+    inkFade = fadeToward(exact && inkExact ? inkFade : undefined, target, now, blend);
+    inkExact = exact;
     const ink = fadeColour(inkFade, now, blend);
     const waveIn = stateWaveToken(state, level) as ThemeColor;
     const ramp = waveInks(theme, waveIn);

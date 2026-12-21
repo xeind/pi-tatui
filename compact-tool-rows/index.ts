@@ -38,6 +38,7 @@ import {
   type SettleFade,
   landedParts,
   timeoutTimer,
+  timeoutTimerColor,
   usualTimer,
   showsUsualDuration,
   loadTimerSettings,
@@ -1048,10 +1049,14 @@ class CallView implements Component {
       // A group from an earlier turn is drawn one step dimmer, so the current turn's work stands out.
       const recede = running || failed > 0 ? 0 : recedeAmount(records, now);
       const landedFor = landed.length ? now - Math.max(...landed.map((r) => r.settleUntil - SETTLE_MS)) : 0;
-      // The mark and the timer fade from their running colours: the loader's accent, the timer's ink.
-      const fades = landed.length
-        ? settleFades(now - landedFor + SETTLE_MS, wavesTheme(theme).colors.accent, runningTimerColor(durationMs, theme, only?.toolName === "bash" ? usualOf(only) : undefined), now)
-        : undefined;
+      // The mark and the timer fade from their running colours: the loader's accent, the timer's ink,
+      // which for a command with a timeout is the timeout timer's.
+      const ranTimeout = only?.toolName === "bash" && typeof only.args.timeout === "number" && only.args.timeout > 0 ? only.args.timeout : undefined;
+      const timerFrom =
+        ranTimeout !== undefined && durationMs !== undefined
+          ? timeoutTimerColor(durationMs, ranTimeout, theme)
+          : runningTimerColor(durationMs, theme, only?.toolName === "bash" ? usualOf(only) : undefined);
+      const fades = landed.length ? settleFades(now - landedFor + SETTLE_MS, wavesTheme(theme).colors.accent, timerFrom, now) : undefined;
       // A call that ended well also gets one green pass across its line, left to right, for the full SETTLE_MS.
       const sweep = !quiet && landed.length > 0 && failed === 0 && !stopped ? landedFor / SETTLE_MS : undefined;
       const summaryText = summary ? theme.style(summary, { fg: blend(theme.colors.borderMuted, theme.colors.dim, 1 - level / SETTLE_STEPS, "srgb") }) : "";

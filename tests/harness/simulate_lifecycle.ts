@@ -199,6 +199,7 @@ setTimeout(() => console.log(JSON.stringify(state.workflow)), state.delayMs ?? 0
     fg: (_token: string, text: string) => text,
     bg: (_token: string, text: string) => text,
     bold: (text: string) => text,
+    getColorMode: () => "truecolor",
     style: (text: string) => text,
     appearance: "dark",
   };

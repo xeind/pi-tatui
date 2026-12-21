@@ -25,6 +25,7 @@ const theme = {
   style: (text: string, style: { fg?: { r?: number; g?: number; b?: number } }) => `\x1b[38;2;${style.fg?.r};${style.fg?.g};${style.fg?.b}m${text}\x1b[39m`,
   fg: (_token: string, text: string) => text,
   bold: (text: string) => text,
+  getColorMode: () => "truecolor",
 } as never;
 
 const CASES = [

@@ -15,6 +15,7 @@ const theme: any = {
   fg: (_c: string, t: string) => t,
   bg: (c: string, t: string) => `<${c}>${t}`,
   bold: (t: string) => t,
+  getColorMode: () => "truecolor",
   style: (t: string) => t,
   colors: { muted: rgbColor(120, 120, 120), dim: rgbColor(90, 90, 90), accent: rgbColor(0, 200, 255), warning: rgbColor(255, 158, 59), error: rgbColor(232, 36, 36), toolErrorBg: rgbColor(67, 36, 43), success: rgbColor(152, 187, 108), border: rgbColor(88, 88, 88), selectedBg: rgbColor(45, 79, 103), syntaxString: rgbColor(152, 187, 108), syntaxKeyword: rgbColor(149, 127, 184), syntaxType: rgbColor(122, 168, 159), syntaxFunction: rgbColor(126, 156, 216), text: rgbColor(200, 192, 147) },
 };

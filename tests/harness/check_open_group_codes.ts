@@ -19,6 +19,7 @@ const theme: any = {
   bg: (_t: string, s: string) => `\x1b[48;5;3m${s}\x1b[49m`,
   bold: (s: string) => `\x1b[1m${s}\x1b[22m`,
   style: (s: string) => `\x1b[38;2;1;2;3m${s}\x1b[39m`,
+  getColorMode: () => "truecolor",
 };
 const handlers = new Map<string, Function[]>();
 const resolvers: any[] = [];

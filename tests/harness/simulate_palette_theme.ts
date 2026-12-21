@@ -55,6 +55,7 @@ const theme: any = {
   bold: (text: string) => text,
   style: (text: string, options: any) => (record(options?.fg), record(options?.bg), text),
   appearance: "dark",
+  getColorMode: () => "truecolor",
 };
 const rows = rowTheme(theme);
 

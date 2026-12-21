@@ -13,6 +13,7 @@ const theme: any = {
   bg: (_t: string, s: string) => s,
   bold: (s: string) => s,
   style: (s: string) => s,
+  getColorMode: () => "truecolor",
 };
 const handlers = new Map<string, Function[]>();
 const resolvers: any[] = [];

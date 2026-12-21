@@ -133,6 +133,7 @@ const theme: any = {
   fg: (_c: string, t: string) => code(t),
   bg: (c: string, t: string) => `<${c}>${t}`,
   bold: (t: string) => (coded ? `\x1b[1m${t}\x1b[22m` : t),
+  getColorMode: () => "truecolor",
   style: (t: string, style?: { bold?: boolean }) => (marking && style && "bold" in style ? `\x1b[7m${t}\x1b[27m` : code(t)),
   colors: { muted: rgbColor(120, 120, 120), dim: rgbColor(90, 90, 90), accent: rgbColor(0, 200, 255), warning: rgbColor(255, 158, 59), error: rgbColor(232, 36, 36), toolErrorBg: rgbColor(67, 36, 43), success: rgbColor(152, 187, 108), border: rgbColor(88, 88, 88), selectedBg: rgbColor(45, 79, 103), syntaxString: rgbColor(152, 187, 108), syntaxKeyword: rgbColor(149, 127, 184), syntaxType: rgbColor(122, 168, 159), syntaxFunction: rgbColor(126, 156, 216), text: rgbColor(200, 192, 147) },
 };
