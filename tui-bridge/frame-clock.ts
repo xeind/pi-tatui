@@ -46,6 +46,8 @@ type Clock = {
   whileHeld?: WeakSet<object>;
   /** When the slowed clock last drew the owners that are not in whileHeld. */
   slowedAt?: number;
+  /** Told after each motion change: for views that left the clock under one motion and move again under another. */
+  motionListeners?: Set<() => void>;
   /** Reads pi's screen mode, "regular" or "fullscreen"; unset until an extension has the TUI. */
   readMode?: () => string | undefined;
   /** Reads what pi last wrote in regular mode: every line, and the index of the first one in the window. */
@@ -148,11 +150,35 @@ export function currentMotion(): Motion {
   return clock.motion ?? "full";
 }
 
-/** Set the motion; a running clock restarts at the new pace, or stops for off. */
+/**
+ * Set the motion. Every owner draws once at the new motion, so none keeps a moving frame under off
+ * and one that stops for it leaves the clock; then every motion listener hears it, and the clock
+ * restarts at the new pace, or stops for off.
+ */
 export function setMotion(motion: Motion): void {
   if (currentMotion() === motion) return;
   clock.motion = motion;
+  const held = holdState().state === "held";
+  const errors = drawFrames(clock.frames, Date.now(), held ? (owner) => !runsWhileHeld(owner) : undefined);
+  for (const listener of [...(clock.motionListeners ?? [])]) {
+    try {
+      listener();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
   syncTimer();
+  if (errors.length > 0) throw errors[0];
+}
+
+/**
+ * Hear each motion change, after every owner on the clock has drawn at the new motion: for a view
+ * that is off the clock because the old motion held it still. Returns the function that stops it.
+ */
+export function onMotionChange(listener: () => void): () => void {
+  const listeners = (clock.motionListeners ??= new Set());
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 /** Set `holdWhenHidden`: false keeps the clock running whatever the terminal and pi's overlays report. */

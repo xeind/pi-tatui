@@ -9,7 +9,7 @@
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ProcessTerminal, visibleWidth } from "@earendil-works/pi-tui";
-import { currentMotion, runFrames, stopFrames } from "./frame-clock.ts";
+import { currentMotion, onMotionChange, runFrames, stopFrames } from "./frame-clock.ts";
 import { patchMethod } from "./pi-patches.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { type RunState, TITLE_PREFIX, piTitle, titleMark, withoutControls } from "./title-format.ts";
@@ -27,6 +27,8 @@ let lastTitle: string | undefined;
 let writing = false;
 /** True once someone other than pi or this module set the title: it is theirs until pi writes its own. */
 let yielded = false;
+/** Stops hearing motion changes: a turn begun under reduced or off motion starts the spinner when it is full again. */
+let unlistenMotion: (() => void) | undefined;
 
 /** `text` cut to `width` columns with an ellipsis. Plain: truncateToWidth adds reset codes, which a title must not hold. */
 function fitted(text: string, width: number): string {
@@ -96,6 +98,8 @@ export function registerTitleState(pi: ExtensionAPI): void {
       : undefined;
     lastTitle = undefined;
     yielded = false;
+    unlistenMotion?.();
+    unlistenMotion = onMotionChange(show);
     show();
   });
   // Without the patch (patches off) nothing sees pi write its title on a rename: put the mark back here.
@@ -106,6 +110,8 @@ export function registerTitleState(pi: ExtensionAPI): void {
   });
   // Leave the title as pi would: its own, never a spinner frame; a title someone else set stays.
   pi.on("session_shutdown", () => {
+    unlistenMotion?.();
+    unlistenMotion = undefined;
     stopFrames(owner);
     if (target && lastTitle !== undefined && !yielded) write(target.piTitle());
     target = lastTitle = undefined;

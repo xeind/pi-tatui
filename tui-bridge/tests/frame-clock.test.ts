@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FRAME_MS, drawFrames, historyIsStill, probeLine, runFrames, runsFrames, scrolledAway, setScreenModeSource, setScreenSource, stopFrames } from "../frame-clock.ts";
+import { FRAME_MS, currentMotion, drawFrames, historyIsStill, onMotionChange, probeLine, runFrames, runsFrames, scrolledAway, setMotion, setScreenModeSource, setScreenSource, stopFrames } from "../frame-clock.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
@@ -93,6 +93,31 @@ test("importers of the old compact-tool-rows path share the clock", async () => 
   assert.equal(runsFrames(owner), true);
   stopFrames(owner);
   assert.equal(old.runsFrames(owner), false);
+});
+
+test("a motion change draws every owner at the new motion at once, then tells the listeners", () => {
+  const before = timers();
+  const seen: string[] = [];
+  const spinner = {};
+  const wave = {};
+  // The spinner leaves the clock under off; the wave stays, still, until motion comes back.
+  runFrames(spinner, () => (seen.push(`spinner ${currentMotion()}`), currentMotion() === "full"));
+  runFrames(wave, () => (seen.push(`wave ${currentMotion()}`), true));
+  const stop = onMotionChange(() => seen.push(`listener ${currentMotion()}`));
+  setMotion("off");
+  assert.deepEqual(seen, ["spinner off", "wave off", "listener off"]);
+  assert.equal(runsFrames(spinner), false, "an owner that stops under off leaves the clock");
+  assert.equal(timers(), before, "off runs no timer");
+  seen.length = 0;
+  setMotion("full");
+  assert.deepEqual(seen, ["wave full", "listener full"]);
+  assert.equal(timers(), before + 1);
+  stop();
+  stopFrames(wave);
+  setMotion("reduced");
+  setMotion("full");
+  assert.deepEqual(seen, ["wave full", "listener full"], "a stopped listener hears nothing");
+  assert.equal(timers(), before);
 });
 
 test("history stays still in regular mode alone, and the mode is read on each use", () => {

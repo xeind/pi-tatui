@@ -7,6 +7,7 @@
 //     subagent asks, the spinner again after, > once the turn ends.
 //   - The spinner steps every 250 ms and only then: ticks every 40 ms over 1 s set 4 titles.
 //   - Under reduced and off motion the mark is a still `:`, nothing ticks and there is no owner.
+//   - Motion changed mid-turn: off stills the mark at once, full starts the spinner at once.
 //   - The user's turn has no owner. A renamed session shows its new name.
 //   - Shutdown sets pi's own title once, and nothing after.
 //   - At 20 columns, with a session name holding escape codes and wide characters, the title fits
@@ -136,6 +137,19 @@ for (const motion of ["reduced", "off"] as const) {
   send("agent_settled", { aborted: false });
 }
 setMotion("full");
+
+// 5b. Motion changed mid-turn: off stills the spinner at once and leaves no owner; full brings it back.
+send("agent_start");
+setMotion("off");
+expect(mark() === ":" && FRAMES.size === 0, `off mid-turn: mark ${mark()}, ${FRAMES.size} frame owners, want : and 0`);
+setMotion("full");
+expect(TITLE_SPINNER.includes(mark()) && FRAMES.size === 1, `full again mid-turn: mark ${mark()}, ${FRAMES.size} frame owners, want a spinner frame and 1`);
+send("agent_settled", { aborted: false });
+setMotion("reduced");
+send("agent_start");
+setMotion("full");
+expect(TITLE_SPINNER.includes(mark()) && FRAMES.size === 1, `a turn begun under reduced, then full: mark ${mark()}, ${FRAMES.size} frame owners, want a spinner frame and 1`);
+send("agent_settled", { aborted: false });
 
 // 6. Shutdown mid-turn sets pi's own title once; nothing after.
 send("agent_start");
