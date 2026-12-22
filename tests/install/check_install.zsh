@@ -68,7 +68,9 @@ run_pi() {
   local shot=$tmp/$name
   local safe=0
   [[ $mode == safe ]] && safe=1
-  tmux -L $socket -f $tmp/tmux.conf new-session -d -s $name -x $cols -y 30 -c $tmp/work \
+  # 40 rows: pi's full screen keeps no scrollback, and /tatui-status with pi's editor and footer
+  # takes 31; the header it is known by must stay on screen.
+  tmux -L $socket -f $tmp/tmux.conf new-session -d -s $name -x $cols -y 40 -c $tmp/work \
     "env PI_CODING_AGENT_DIR=$tmp/agent PI_OFFLINE=1 PI_TATUI_SAFE=$safe pi --model stub/canned"
   # The visible screen and its scrollback, wrapped lines joined.
   screen() { tmux -L $socket capture-pane -p -J -S - -t $name }
