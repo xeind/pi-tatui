@@ -5,7 +5,7 @@ import { formatDuration } from "./format.ts";
 import type { BoardItem } from "./subagent-board.ts";
 import type { FinishRecord } from "./subagent-finish.ts";
 import { type AgentCall, type AgentState, isExplicitKey } from "./subagent-format.ts";
-import { type WordHint, type WordKind, findHints, lineCells } from "./word-tags-format.ts";
+import { type WordHint, type WordKind, lineCells } from "./word-tags-format.ts";
 
 /** A finish line's words, or a finish toast's: key, agent, state, duration, checks. */
 export function finishWords(record: FinishRecord, row = 0): WordHint[] {
@@ -88,34 +88,52 @@ export function markdownWords(tokens: readonly MarkdownToken[]): WordHint[] {
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * The keywords in what the user typed, in the order they stand: each word of `keywords` standing
- * alone, an `@file`, and a `/command` the text starts with.
- */
-export function inputKeywords(text: string, keywords: readonly string[]): { text: string; shape: "keyword" | "file" | "command" }[] {
-  const found: { at: number; text: string; shape: "keyword" | "file" | "command" }[] = [];
-  const command = /^\/[\w:-]+/.exec(text);
-  if (command) found.push({ at: 0, text: command[0], shape: "command" });
-  for (const match of text.matchAll(/(?<!\S)@\S+/g)) found.push({ at: match.index, text: match[0], shape: "file" });
-  const words = keywords.filter((word) => word.trim());
-  if (words.length) {
-    const pattern = new RegExp(`(?<![\\w])(?:${words.map(escapeRegExp).join("|")})(?![\\w])`, "g");
-    for (const match of text.matchAll(pattern)) found.push({ at: match.index, text: match[0], shape: "keyword" });
-  }
-  return found.sort((a, b) => a.at - b.at).map(({ text, shape }) => ({ text, shape }));
+/** pi-tui's editor border rows: dashes, with "↑ N more" or "↓ N more" when it scrolls, or dots when narrow. */
+const BORDER = /^(?=.)─*(?: ?[↑↓] \d+ more ?)?─*$|^\.{1,3}$/;
+type Shape = "keyword" | "file" | "command";
+
+/** A row's text with the column each of its characters starts at. */
+function rowText(line: string): { text: string; cols: number[] } {
+  let text = "";
+  const cols: number[] = [];
+  lineCells(line).forEach((cell, col) => {
+    if (!cell) return;
+    for (let i = 0; i < cell.length; i++) cols.push(col);
+    text += cell;
+  });
+  return { text, cols };
 }
 
 /**
- * The keywords of the editor's text on its lines: searched between its top border (row 0) and the
- * next border row, so neither the working status on the border nor the autocomplete list below is
- * taken for the text.
+ * The keywords the editor shows, row by row: between its top border (row 0) and its bottom border,
+ * the last border row from the bottom (the autocomplete list is below it, and a typed line of dashes
+ * above). On each row: an `@file`, the words of `keywords` standing alone, and on the first row a
+ * `/command` the text starts with while nothing is scrolled off above. A word inside another (the
+ * "deploy" of "/deploy") is the outer one's.
  */
 export function inputWords(text: string, lines: readonly string[], keywords: readonly string[]): WordHint[] {
-  const border = (line: string) => lineCells(line).filter((cell) => cell === "─").length >= 3;
-  const end = lines.findIndex((line, row) => row > 0 && border(line));
-  const body = lines.slice(1, end < 0 ? lines.length : end);
-  const flowing = inputKeywords(text, keywords).map((word) => ({ kind: "keyword" as const, text: word.text, meta: { shape: word.shape } }));
-  return findHints(body, flowing).map((word) => ({ kind: word.kind, row: word.row + 1, text: word.text, from: word.col, meta: word.meta }));
+  let end = lines.length - 1;
+  while (end > 0 && !BORDER.test(rowText(lines[end]).text)) end--;
+  const words = keywords.filter((word) => word.trim());
+  const keyword = words.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_])`, "gu") : undefined;
+  const scrolled = rowText(lines[0] ?? "").text.includes("↑");
+  const hints: WordHint[] = [];
+  for (let row = 1; row < end; row++) {
+    const { text: shown, cols } = rowText(lines[row]);
+    const found: { at: number; text: string; shape: Shape }[] = [];
+    const command = row === 1 && !scrolled ? /^\s*(\/[\w:-]+)/.exec(shown) : null;
+    if (command && text.startsWith(command[1])) found.push({ at: shown.indexOf(command[1]), text: command[1], shape: "command" });
+    for (const match of shown.matchAll(/(?<!\S)@\S+/g)) found.push({ at: match.index, text: match[0], shape: "file" });
+    if (keyword) for (const match of shown.matchAll(keyword)) found.push({ at: match.index, text: match[0], shape: "keyword" });
+    found.sort((a, b) => a.at - b.at || b.text.length - a.text.length);
+    let after = 0;
+    for (const word of found) {
+      if (word.at < after) continue;
+      after = word.at + word.text.length;
+      hints.push({ kind: "keyword", row, text: word.text, from: cols[word.at], meta: { shape: word.shape } });
+    }
+  }
+  return hints;
 }
 
 /** A toast's words by its two rows: the title's on row 0, the text's on row 1. */
