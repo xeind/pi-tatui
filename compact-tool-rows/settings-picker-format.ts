@@ -1,7 +1,7 @@
 // What /tatui offers: each setting in pi-tatui.json that takes one of a few values, its choices
 // and its default. Pure: no pi imports, so node:test can load it.
 import { MOTIONS } from "../tui-bridge/frame-clock.ts";
-import { DEFAULT_MOTION } from "./motion-format.ts";
+import { DEFAULT_HOLD_WHEN_HIDDEN, DEFAULT_MOTION } from "./motion-format.ts";
 import { DEFAULT_LOADER_PACK, DEFAULT_LOADER_STYLE, LOADER_PACKS, LOADER_STYLES } from "./matrix-loader-format.ts";
 import { DEFAULT_ROW_SETTINGS, FINISH_KINDS, OUTPUT_KINDS, RUNNING_KINDS, TEST_KINDS } from "./color-settings-format.ts";
 import { DEFAULT_PHASE_SETTINGS, PHASE_STYLES } from "./phase-format.ts";
@@ -26,6 +26,7 @@ const section = <T extends Record<string, SettingValue>>(name: string, defaults:
 export const PICKER_SETTINGS: readonly SettingSpec[] = [
   { key: "patches", choices: [true, false], fallback: true, afterReload: true },
   { key: "motion", choices: MOTIONS, fallback: DEFAULT_MOTION },
+  { key: "holdWhenHidden", choices: [true, false], fallback: DEFAULT_HOLD_WHEN_HIDDEN },
   { key: "loaders", choices: LOADER_STYLES, fallback: DEFAULT_LOADER_STYLE },
   { key: "loaderPack", choices: LOADER_PACKS, fallback: DEFAULT_LOADER_PACK },
   ...section("rows", DEFAULT_ROW_SETTINGS, {

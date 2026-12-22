@@ -14,7 +14,7 @@ import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendi
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
-import { FRAME_MS, currentMotion, historyIsStill, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
+import { FRAME_MS, currentMotion, historyIsStill, holdState, landsAtOnce, probeLine, runFrames, scrolledAway, stopFrames } from "./frame-clock.ts";
 import {
   PANEL_ROWS,
   blend,
@@ -612,8 +612,15 @@ function terminalStatusLines(theme: Theme | undefined): string[] {
     `  TERM_PROGRAM  ${process.env.TERM_PROGRAM || "unset"}`,
     "  braille       assumed: waves, gauges and spinners draw braille cells",
     `  motion        ${currentMotion()}`,
+    `  hold          ${holdStatus()}`,
     `  preset        ${preset}`,
   ];
+}
+
+/** The frame clock's hold for /tatui-status: running, slowed or held, and why. */
+function holdStatus(): string {
+  const hold = holdState();
+  return hold.state === "running" ? "running" : `${hold.state} (${hold.cause})`;
 }
 
 /** One line for /tatui-status: the plugins turned off. */

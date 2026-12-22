@@ -35,6 +35,7 @@ Each rule is quoted from the check that enforces it. No rule here lacks a check.
 | "On pi's full screen, with the transcript scrollbar showing, no finish line reaches the scrollbar column at any width from 8 to 160" | `check_finish_lines.ts` (step 8b) |
 | "the rows of an opened group of running commands hold no broken style code" | `check_open_group_codes.ts` |
 | "owners on the clock draw in the same tick, and the clock stops when the last one is done"; "two copies of the module share one clock" | `tui-bridge/tests/frame-clock.test.ts` |
+| Motion nobody sees: "an overlay over the whole transcript, then a focus out (CSI O), gives 0 frames to an owner on the clock and no clock timer at all; toasts … still move"; "focus lost alone slows the clock". Layers above pi's overlays run with `runFrames(owner, frame, { whileHeld: true })` | `check_motion_hold.ts` |
 | Idle is 0 frames: "once eased it holds still with 0 frame owners and the clock stopped"; "Once nothing is live it is removed, the tree leaves the frame clock … and nothing asks pi for a render"; "the shared frame clock runs for it only while it plays" | `check_tui_widget.ts`, `check_subagent_board.ts`, `check_chat_animations.ts`, `check_finish_lines.ts` ("idle leaves no frame owner") |
 | "The timer is one colour, and it holds still between changes: a tick changes digits, never colour" | `check_timer_counts.ts` |
 | Theme tokens only: "every colour drawn must be one of the theme's own" (pi's `system` theme, palette indices) | `simulate_palette_theme.ts` |

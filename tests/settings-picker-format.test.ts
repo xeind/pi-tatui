@@ -33,12 +33,15 @@ test("every choice /tatui offers is one the settings readers accept without a pr
     }
     assert.ok(setting.choices.includes(setting.fallback), `${settingName(setting)}'s default is a choice`);
   }
-  for (const choice of spec("motion").choices) assert.deepEqual(parseMotionSettings(JSON.stringify({ motion: choice })), { motion: choice, problems: [] });
+  for (const choice of spec("motion").choices) assert.deepEqual(parseMotionSettings(JSON.stringify({ motion: choice })), { motion: choice, holdWhenHidden: true, problems: [] });
   assert.deepEqual(parseMotionSettings('{"motion":"slow"}').motion, "full");
   assert.match(parseMotionSettings('{"motion":"slow"}').problems[0], /"motion" must be one of/);
+  for (const choice of spec("holdWhenHidden").choices) assert.deepEqual(parseMotionSettings(JSON.stringify({ holdWhenHidden: choice })), { motion: "full", holdWhenHidden: choice, problems: [] });
+  assert.deepEqual(parseMotionSettings('{"holdWhenHidden":"no"}').holdWhenHidden, true);
+  assert.match(parseMotionSettings('{"holdWhenHidden":"no"}').problems[0], /"holdWhenHidden" must be true or false/);
   for (const choice of spec("loaders").choices) assert.deepEqual(parseLoaderSettings(JSON.stringify({ loaders: choice })), { loaders: choice, pack: "semantic", problems: [] });
   for (const choice of spec("loaderPack").choices) assert.deepEqual(parseLoaderSettings(JSON.stringify({ loaderPack: choice })), { loaders: "matrix", pack: choice, problems: [] });
-  assert.equal(PICKER_SETTINGS.length, 26);
+  assert.equal(PICKER_SETTINGS.length, 27);
 });
 
 test("a value shows as written when it is a choice, else as the default", () => {
