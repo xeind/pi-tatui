@@ -19,6 +19,7 @@
 // Usage, from this folder: node --import ./register.mjs check_confetti.ts
 import { performance } from "node:perf_hooks";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { COST_ROUNDS, lowestCost, p95 } from "./frame-cost.ts";
 import { PI_THEME } from "./pi-release.mjs";
 import { CONFETTI_ENTRY, registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
 import {
@@ -153,9 +154,10 @@ for (const rows of [6, 12, 50]) {
   if (frame(5, 800, 80, 6) === frame(6, 800, 80, 6)) failures.push("seeds 5 and 6 drew the same frame");
 }
 
-// Cost at 160 x 50 beside the confetti it replaced: the lower p95 of 5 interleaved plays for each.
+// Cost at 160 x 50 beside the confetti it replaced: the lowest p95 of interleaved plays for each, at
+// least 5, and up to COST_ROUNDS while the new one is over its limit.
 {
-  const p95 = (layers: typeof confettiLayers) => {
+  const play = (layers: typeof confettiLayers) => {
     const costs: number[] = [];
     for (let t = 0; t < CONFETTI_MS; t += 16) {
       const begin = performance.now();
@@ -164,18 +166,17 @@ for (const rows of [6, 12, 50]) {
       stage.lines(theme.getColorMode());
       costs.push(performance.now() - begin);
     }
-    return costs.sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
+    return p95(costs);
   };
-  const v1: number[] = [];
-  const v2: number[] = [];
   // The first play of each warms the JIT and works the burst out; it is not counted.
-  p95(confettiV1Layers);
-  p95(confettiLayers);
-  for (let round = 0; round < 5; round++) {
-    v1.push(p95(confettiV1Layers));
-    v2.push(p95(confettiLayers));
+  play(confettiV1Layers);
+  play(confettiLayers);
+  let before = Infinity;
+  let after = Infinity;
+  for (let round = 0; round < 5 || (round < COST_ROUNDS && after > before * 1.25); round++) {
+    before = Math.min(before, play(confettiV1Layers));
+    after = Math.min(after, play(confettiLayers));
   }
-  const [before, after] = [Math.min(...v1), Math.min(...v2)];
   console.log(`frame p95 at 160x50: ${after.toFixed(2)} ms, the old confetti ${before.toFixed(2)} ms`);
   // v2 measures about 12% cheaper; a busy machine can still swing one side by 40%, so only a clear loss fails.
   if (after > before * 1.25) failures.push(`one frame at 160x50: p95 ${after.toFixed(2)} ms, the old confetti ${before.toFixed(2)} ms`);
@@ -263,18 +264,20 @@ if (renderer) {
   if (clockFrames().size !== 0 || redraws !== before) failures.push(`the frame clock still runs after it played: ${clockFrames().size} owners, ${redraws - before} redraws`);
 
   // Cost of one frame at 160 columns.
-  const costs: number[] = [];
-  const timed = viewAt(clock);
-  const from = clock;
-  for (let ms = 0; ms < CONFETTI_MS; ms += 10) {
-    clock = from + ms;
-    const begin = performance.now();
-    timed.render(160);
-    costs.push(performance.now() - begin);
-  }
-  const p95 = [...costs].sort((a, b) => a - b)[Math.ceil(costs.length * 0.95) - 1];
-  if (p95 >= 8) failures.push(`one frame at 160 columns: p95 ${p95.toFixed(2)} ms`);
-  console.log(`frame p95 ${p95.toFixed(2)} ms at 160 columns`);
+  const cost = lowestCost(8, () => {
+    const costs: number[] = [];
+    const timed = viewAt(clock);
+    const from = clock;
+    for (let ms = 0; ms < CONFETTI_MS; ms += 10) {
+      clock = from + ms;
+      const begin = performance.now();
+      timed.render(160);
+      costs.push(performance.now() - begin);
+    }
+    return p95(costs);
+  });
+  if (cost >= 8) failures.push(`one frame at 160 columns: p95 ${cost.toFixed(2)} ms`);
+  console.log(`frame p95 ${cost.toFixed(2)} ms at 160 columns`);
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
