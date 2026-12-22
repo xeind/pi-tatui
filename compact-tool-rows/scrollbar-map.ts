@@ -67,9 +67,27 @@ const plain = (line: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
+/**
+ * pi 1.11 keeps Container.childLines as entries (a child's rows, or a nested Container's own
+ * childLines) and joins them on joinLines(). Read as ChildLines once per object: pi reuses the
+ * object while nothing changed, so the memo below still holds.
+ */
+type Entry = { kind: "lines"; lines: readonly string[] } | { kind: "nested"; childLines: { joinLines(): readonly string[] } };
+type EntryLines = { width: number; children: readonly unknown[]; entries: readonly Entry[]; joinLines(): readonly string[] };
+const fromEntries = new WeakMap<object, ChildLines>();
+
 const childLinesOf = (component: unknown): ChildLines | undefined => {
-  const value = component && typeof component === "object" ? (Reflect.get(component, "childLines") as ChildLines | undefined) : undefined;
-  return value && Array.isArray(value.parts) && Array.isArray(value.children) && value.parts.length === value.children.length ? value : undefined;
+  const value = component && typeof component === "object" ? (Reflect.get(component, "childLines") as (ChildLines & Partial<EntryLines>) | undefined) : undefined;
+  if (!value || !Array.isArray(value.children)) return undefined;
+  if (Array.isArray(value.parts)) return value.parts.length === value.children.length ? value : undefined;
+  if (!Array.isArray(value.entries) || typeof value.joinLines !== "function" || value.entries.length !== value.children.length) return undefined;
+  let read = fromEntries.get(value);
+  if (!read) {
+    const parts = value.entries.map((entry) => (entry.kind === "nested" ? entry.childLines.joinLines() : entry.lines));
+    read = { width: value.width, children: value.children, parts, lines: value.joinLines() };
+    fromEntries.set(value, read);
+  }
+  return read;
 };
 
 /** Where `part` first lies in `lines` from row `from` on, or undefined. */
