@@ -61,6 +61,7 @@ import {
   expandTabs,
   type Segment,
 } from "./drawing.ts";
+import { cleanValue } from "./control-codes.ts";
 import { boxStatus, exitCodeOf, footerParts, shownSlice } from "./box-format.ts";
 import { loadDurationHistory, recordRun, usualFor } from "./duration-history.ts";
 import { TIMER_EASE_MS } from "./time-format.ts";
@@ -1489,7 +1490,7 @@ export default function (pi: ExtensionAPI) {
       nestedCalls.set(parts[0], siblings);
       siblings.set(event.toolCallId, {
         toolName: event.toolName,
-        args: (event.args ?? {}) as Record<string, unknown>,
+        args: cleanValue((event.args ?? {}) as Record<string, unknown>),
         status: "running",
         startedAt: Date.now(),
         durationMs: undefined,
@@ -1562,7 +1563,7 @@ export default function (pi: ExtensionAPI) {
           };
           calls.set(id, record);
         }
-        record.args = (args ?? {}) as Record<string, unknown>;
+        record.args = cleanValue((args ?? {}) as Record<string, unknown>);
         // A row opened or closed on its own leaves or joins its group, so every view may change.
         if (record.expanded !== context.expanded) version++;
         record.expanded = context.expanded;
@@ -1595,9 +1596,10 @@ export default function (pi: ExtensionAPI) {
               recordRun(commandLine(String(record.args.command ?? "")), context.durationMs ?? record.endedAt - (record.startedAt ?? record.endedAt));
             }
           }
-          record.result = result as ToolResult;
+          record.result = cleanValue(result as ToolResult);
           if (toolName === "bash") {
             const truncation = (result.details as { truncation?: { totalLines?: number } } | undefined)?.truncation;
+            // The raw text: a carriage return says which part of a progress line still shows.
             recordOutput(record.live, outputText(result as ToolResult), truncation?.totalLines, Date.now());
           }
           // A new status can change rows in other runs (a failure counts toward a later call's "· x2").
@@ -1612,7 +1614,7 @@ export default function (pi: ExtensionAPI) {
         const last = context.lastComponent instanceof Indented ? context.lastComponent.inner : undefined;
         const component = inner?.renderResult?.(result, options, theme, { ...context, lastComponent: last });
         if (component) return new Indented(component, context.outputPad);
-        const text = outputText(result as ToolResult);
+        const text = outputText(cleanValue(result as ToolResult));
         return new Indented(
           { render: (w) => text.split("\n").flatMap((l) => wrapTextWithAnsi(theme.fg("toolOutput", l), w)), invalidate() {} },
           context.outputPad,

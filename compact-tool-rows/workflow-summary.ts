@@ -2,6 +2,7 @@
 // Leaves questions, stalls, conflicts, and budget alerts clearly visible; expands to full digest on Ctrl+O.
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { cleanValue } from "./control-codes.ts";
 import { rowTheme } from "./drawing.ts";
 import { type AttentionItem, isWorkflowFinishedOnly, parseWorkflowFinished } from "./workflow-summary-format.ts";
 
@@ -41,7 +42,7 @@ function renderCompactCard(theme: Theme, tone: "accent" | "success" | "warning",
 export function registerWorkflowSummary(pi: ExtensionAPI): void {
   if (typeof pi.registerMessageRenderer !== "function") return;
   pi.registerMessageRenderer("dsa-attention", (message, options, rawTheme) => {
-    const items = (message.details as { items?: AttentionItem[] } | undefined)?.items;
+    const items = cleanValue((message.details as { items?: AttentionItem[] } | undefined)?.items);
     if (!items?.length) return undefined;
     const theme = rowTheme(rawTheme);
     const expanded = Boolean(options?.expanded);

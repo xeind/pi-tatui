@@ -12,6 +12,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { blend, emphasisColor, rowTheme } from "./compact-tool-rows/drawing.ts";
+import { withoutControlCodes } from "./compact-tool-rows/control-codes.ts";
 import { settingsText } from "./compact-tool-rows/themes.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { SETTLE_STEPS, formatDuration, runningGlyph, settleLevel } from "./compact-tool-rows/format.ts";
@@ -374,7 +375,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_compact_failed", (event) => {
     activeCompaction = undefined;
     const info = event as { errorMessage?: string; aborted?: boolean; reason?: string };
-    const detail = info.aborted ? "aborted" : info.errorMessage?.trim() || info.reason || "error";
+    const detail = info.aborted ? "aborted" : withoutControlCodes(info.errorMessage ?? "").trim() || info.reason || "error";
     setState({ kind: "none" });
     addMarker(FAILED_ENTRY, detail);
   });

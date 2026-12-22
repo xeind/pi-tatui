@@ -1,13 +1,14 @@
 // Pure logic for what a running tool line shows about the call's live state: its output so far,
 // how long it has been silent, and what kind of command it is. index.ts draws the results.
 import { landsAtOnce, loopMs } from "../tui-bridge/frame-clock.ts";
+import { withoutControlCodes } from "./control-codes.ts";
 
 /** What is known about a running call's output. Pi sends the output so far as a snapshot, not as pieces. */
 export type LiveOutput = {
   /** When the output last changed; undefined before any output. */
   lastOutputAt: number | undefined;
   lines: number;
-  /** The newest line that is not blank, without colour codes. */
+  /** The newest line that is not blank, without control codes. */
   latestLine: string;
   latestLineAt: number;
   /** The line `latestLine` replaced, and when that one arrived; empty and 0 before a second line. */
@@ -18,7 +19,6 @@ export type LiveOutput = {
 };
 
 const SAMPLE_WINDOW_MS = 30_000;
-const CONTROL_CODES = /\x1b\][^\x07]*\x07|\x1b\[[0-9;?:]*[A-Za-z]/g;
 
 export function newLiveOutput(): LiveOutput {
   return { lastOutputAt: undefined, lines: 0, latestLine: "", latestLineAt: 0, previousLine: "", previousLineAt: 0, samples: [] };
@@ -29,7 +29,7 @@ export function newLiveOutput(): LiveOutput {
  * tail. Returns whether anything changed, which is what counts as "the command printed something".
  */
 export function recordOutput(live: LiveOutput, text: string, totalLines: number | undefined, now: number): boolean {
-  const shown = text.replace(CONTROL_CODES, "").split("\n").map((line) => line.slice(line.lastIndexOf("\r") + 1).trim());
+  const shown = text.split("\n").map((line) => withoutControlCodes(line.slice(line.lastIndexOf("\r") + 1)).trim());
   while (shown.length > 0 && shown[shown.length - 1] === "") shown.pop();
   const lines = totalLines ?? shown.length;
   const latest = shown[shown.length - 1] ?? "";
@@ -181,7 +181,7 @@ const PYTEST_PROGRESS = /^\S+\.py\s+([.FEsxX]+)(\s+\[\s*\d+%\])?$/;
 export function testCounts(text: string): { passed: number; failed: number } {
   let passed = 0;
   let failed = 0;
-  for (const raw of text.replace(CONTROL_CODES, "").split("\n")) {
+  for (const raw of withoutControlCodes(text).split("\n")) {
     const line = raw.trimEnd();
     const progress = PYTEST_PROGRESS.exec(line);
     if (progress) {

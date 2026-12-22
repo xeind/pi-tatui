@@ -37,6 +37,7 @@ print "== row regression checks"
 (cd $harness && node --import ./register.mjs check_compaction_click.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_breathing_waves.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_git_dots.ts | tail -1)
+(cd $harness && node --import ./register.mjs check_control_codes.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_finished_tree_cache.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_finish_lines.ts | tail -1)
 (cd $harness && node --import ./register.mjs check_scrollbar_cell.ts | tail -1)

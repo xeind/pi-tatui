@@ -12,6 +12,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { Color, Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { countWorkingAgents } from "./agent-activity.ts";
+import { cleanValue } from "./control-codes.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
 import { toastFinished, toastQuestion, toastWorkflowEnded } from "./toasts.ts";
@@ -215,7 +216,7 @@ function sessionAction(path: string, seen: Watched | undefined): { action: strin
     const length = Math.min(size, SESSION_TAIL_BYTES);
     const buffer = Buffer.alloc(length);
     readSync(file, buffer, 0, length, size - length);
-    return { action: currentAction(buffer.toString("utf8")), tail: { path, size } };
+    return { action: cleanValue(currentAction(buffer.toString("utf8"))), tail: { path, size } };
   } catch {
     // No session yet, or a layout this code does not know: the row keeps the agent's task.
     return { action: undefined, tail: undefined };
@@ -288,7 +289,7 @@ function refresh(wid: string): void {
     const before = stateKey(tracked.workflow);
     try {
       if (error) throw error;
-      const workflow = JSON.parse(stdout) as Workflow;
+      const workflow = cleanValue(JSON.parse(stdout) as Workflow);
       if (!Array.isArray(workflow.calls)) throw new Error("no calls");
       // Seen live before and over now: it ended between two polls, so it is told once.
       const endedNow = tracked.workflow !== undefined && isLive(tracked.workflow) && !isLive(workflow);
@@ -1028,7 +1029,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
           };
           records.set(id, record);
         }
-        record.args = (args ?? {}) as Record<string, unknown>;
+        record.args = cleanValue((args ?? {}) as Record<string, unknown>);
         record.expanded = context.expanded;
         record.outputPad = context.outputPad;
         record.invalidate = context.invalidate;

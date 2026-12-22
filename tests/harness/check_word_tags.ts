@@ -188,6 +188,7 @@ const add = (name: string, component: Component, kinds: WordKind[], also?: Compo
 add("bash, done", one({ tool: "bash", args: { command: "npm test -- --runInBand" }, result: { text: "PASS src/a.spec.ts" } }), ["tool", "command", "duration"]);
 add("bash, long", one({ tool: "bash", args: { command: `npm test -- --reporter=verbose ${LONG}` }, result: { text: "ok" } }), ["tool", "command", "duration"]);
 add("bash, failed", one({ tool: "bash", args: { command: "cat missing.txt" }, result: { text: "cat: missing.txt: No such file\n\nCommand exited with code 1", isError: true } }), ["tool", "command", "exitCode"]);
+add("bash, control codes", one({ tool: "bash", args: { command: "echo \x1b[2Jcodes\x1b]52;c;QQ==\x07 here" }, result: { text: "ok" } }), ["tool", "command", "duration"]);
 add("read, 日本語 path", one({ tool: "read", args: { path: "/repo/src/日本語/rows.ts" }, result: { text: "export {};" } }), ["tool", "path", "duration"]);
 add("edit", one({ tool: "edit", args: { path: "/repo/src/rows.ts", edits: [{ oldText: "a", newText: "b" }] }, result: { text: "Edited", details: { diff: "+1 b\n-1 a" } } }), ["tool", "path"]);
 const group = runCalls([
