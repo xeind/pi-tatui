@@ -73,3 +73,20 @@ test("a failed agent's note is the one at the right, not a word of its task", ()
   const words = agentRowWords(call({ key: "tasks:0", agent: "worker", phase: "sealed", endedAt: 5_000, result: { status: "failed" } }), "failed", 0, 9_000, { width: 79, pill: false });
   assert.deepEqual(tree(words, line), ["agent:7:worker", "state:63:failed", "duration:74:5.0s"]);
 });
+
+test("the longer of two keywords that start alike wins where both stand", () => {
+  const lines = ["────────────", "go live now ", "────────────"];
+  assert.deepEqual(tagged("go live now", lines, ["go", "go live"]), ["1:0:go live"]);
+});
+
+test("a scroll border cut short with dots, as pi-tui draws it at 4 to 12 columns, ends the text", () => {
+  for (const border of ["─── ↓ 1 m...", "─── ↓...", "─..."]) {
+    const lines = ["─".repeat(border.length), "deploy", border, "deploy"];
+    assert.deepEqual(tagged("deploy\nx", lines, ["deploy"]), ["1:0:deploy"], border);
+  }
+});
+
+test("a board line whose name is cut short still tags its duration at the right edge", () => {
+  const words = drawn({ name: "a-very-long-workflow-name", ranMs: 250_000 }, 20);
+  assert.ok(words.some((word) => word.startsWith("duration:")), JSON.stringify(words));
+});

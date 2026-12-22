@@ -65,9 +65,11 @@ export function boardWords(items: readonly BoardItem[], shown: number, lines: re
     const cells = lineCells(line);
     const name = textCells(boardName(item.name, width));
     const at = findCells(cells, name);
-    if (at < 0) return [];
-    const from = at + name.length;
     const meta = { key: item.key, workflow: item.name };
+    const ran = formatDuration(item.ranMs);
+    // A name cut short to make room for the time: only the time, at the right edge, is sure.
+    if (at < 0) return ran ? [{ kind: "duration", row, text: ran, last: true, meta: { ...meta, ms: item.ranMs ?? 0 } }] : [];
+    const from = at + name.length;
     const shows = boardShows(width);
     const words: WordHint[] = [];
     if (item.state === "asking") words.push({ kind: "state", row, text: "asking", from, meta });
@@ -75,7 +77,6 @@ export function boardWords(items: readonly BoardItem[], shown: number, lines: re
       if (shows.key && isExplicitKey(item.key) && item.key !== item.name) words.push({ kind: "agent", row, text: item.key, from, meta });
       if (shows.agent) words.push({ kind: "agent", row, text: item.agent, from, meta: { ...meta, agent: item.agent } });
     }
-    const ran = formatDuration(item.ranMs);
     if (ran) words.push({ kind: "duration", row, text: ran, from, last: true, meta: { ...meta, ms: item.ranMs ?? 0 } });
     return words;
   });
@@ -112,6 +113,9 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 
 /** pi-tui's editor border rows: dashes, with "↑ N more" or "↓ N more" when it scrolls, or dots when narrow. */
 const BORDER = /^(?=.)─*(?: ?[↑↓] \d+ more ?)?─*$|^\.{1,3}$/;
+/** A scroll border too narrow for its label: "─── ↓ 1 more " cut short, then dots (pi-tui's createScrollBorder). */
+const CUT_BORDER = /^─{1,3}(?: (?:[↑↓](?: (?:\d+(?: (?:m(?:o(?:r(?:e)?)?)?)?)?)?)?)?)?\.{1,3}$/;
+const isBorder = (text: string) => BORDER.test(text) || CUT_BORDER.test(text);
 type Shape = "keyword" | "file" | "command";
 
 /** A row's text with the column each of its characters starts at. */
@@ -135,8 +139,9 @@ function rowText(line: string): { text: string; cols: number[] } {
  */
 export function inputWords(text: string, lines: readonly string[], keywords: readonly string[]): WordHint[] {
   let end = lines.length - 1;
-  while (end > 0 && !BORDER.test(rowText(lines[end]).text)) end--;
-  const words = keywords.filter((word) => word.trim());
+  while (end > 0 && !isBorder(rowText(lines[end]).text)) end--;
+  // Longest first: the alternation takes the first that matches, so "go live" must come before "go".
+  const words = keywords.filter((word) => word.trim()).sort((a, b) => b.length - a.length);
   const keyword = words.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${words.map(escapeRegExp).join("|")})(?![\\p{L}\\p{N}_])`, "gu") : undefined;
   const scrolled = rowText(lines[0] ?? "").text.includes("↑");
   const hints: WordHint[] = [];
