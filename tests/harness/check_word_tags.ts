@@ -326,6 +326,16 @@ if (PATCH_OFF) {
   }
   const kinds = wordTargets((tag) => tag.source === "reply").map((tag) => tag.kind).join(" ");
   if (kinds !== "code bold") fail(name, `tags ${JSON.stringify(kinds)}, not "code bold"`);
+  // Under 12 columns pi draws the block itself, between rows of ```: no tag stands above its closing fence.
+  for (let width = 8; width <= 20; width++) {
+    terminal.columns = width;
+    fullScreen.draw();
+    const shown = fullScreen.getScreenLines().map(plain);
+    const fence = shown.findLastIndex((row: string) => row.trimStart().startsWith("```"));
+    for (const tag of wordTargets((tag) => tag.source === "reply")) {
+      if (tag.row <= fence) fail(name, `at ${width}: ${tag.kind} ${JSON.stringify(tag.text)} tagged on row ${tag.row}, inside the code block that ends on row ${fence}`);
+    }
+  }
   documentRows.removeChild(later);
 }
 
@@ -494,7 +504,7 @@ let inspected = 0;
   const covered = (at: string, frames = 2) => {
     for (let frame = 0; frame < frames; frame++) fullScreen.draw();
     const tags = wordTargets();
-    checkTags(name, 100, tags);
+    checkTags(name, terminal.columns, tags);
     const marks = ours().find((entry) => entry.spec.z === 40)?.drawn;
     if (!marks) return fail(name, `${at}: no marks layer drawn`);
     const want = new Set(tags.flatMap((tag) => Array.from({ length: tag.width }, (_, i) => `${tag.row}:${tag.col + i}`)));
@@ -526,6 +536,14 @@ let inspected = 0;
   widgetRows.removeChild(banner);
   Reflect.set(fullScreen, "contentChanged", true);
   covered("the frame they go", 1);
+  // Only the width changes: no box changes its number of rows, and pi's last layout is still 100 wide.
+  terminal.columns = 90;
+  Reflect.set(fullScreen, "contentChanged", true);
+  covered("the frame the terminal narrows to 90", 1);
+  covered("a frame after that");
+  terminal.columns = 100;
+  Reflect.set(fullScreen, "contentChanged", true);
+  covered("back at 100");
   // A word moves, and esc comes before the frame it asked for: closed, it asks pi for nothing more.
   let renders = 0;
   attachScreenLayers({ requestRender: () => void renders++, theme });
@@ -542,6 +560,22 @@ let inspected = 0;
   toggleWordInspector(inspectorUi);
   toggleWordInspector(inspectorUi);
   if (ours().length || keys.length) fail(name, "the command twice left the inspector open");
+  // Opened on a frame whose layout is a step behind, with no tags before it: it asks pi for the next frame.
+  let asked = 0;
+  attachScreenLayers({ requestRender: () => void asked++, theme });
+  const lines = new Text("four\nfive", 0, 0);
+  widgetRows.addChild(lines);
+  Reflect.set(fullScreen, "contentChanged", true);
+  toggleWordInspector(inspectorUi);
+  // Adding the layers asks for the frame that draws them; the question is whether that frame asks for one more.
+  asked = 0;
+  fullScreen.draw();
+  const blank = wordTargets().length > 0 && !ours().find((entry) => entry.spec.z === 40)?.drawn?.stage.lines(theme.getColorMode()).some((line: string) => line.trim());
+  await new Promise((done) => setTimeout(done, 5));
+  if (blank && !asked) fail(name, "opened on a frame a step behind, it showed no words and asked pi for no frame");
+  toggleWordInspector(inspectorUi);
+  widgetRows.removeChild(lines);
+  attachScreenLayers({ requestRender: () => {}, theme });
   if (notes.length) fail(name, `notices: ${JSON.stringify(notes)}`);
 }
 

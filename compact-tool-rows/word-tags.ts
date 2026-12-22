@@ -115,6 +115,12 @@ type ChildLines = { width: number; children: readonly unknown[]; parts: readonly
 /** pi-tui 1.11 keeps a child's rows as an entry: its own lines, or a nested Container's child lines. */
 type ChildEntry = { kind: "lines"; lines: readonly string[] } | { kind: "nested"; childLines: { joinLines(): readonly string[] } };
 const read = new WeakMap<object, ChildLines>();
+const isKnownEntry = (entry: unknown): entry is ChildEntry =>
+  !!entry &&
+  typeof entry === "object" &&
+  (Reflect.get(entry, "kind") === "lines"
+    ? Array.isArray(Reflect.get(entry, "lines"))
+    : Reflect.get(entry, "kind") === "nested" && typeof Reflect.get(Reflect.get(entry, "childLines") ?? {}, "joinLines") === "function");
 
 /**
  * Container.childLines (private to pi-tui), in either shape pi-tui has given it: `parts` and `lines`
@@ -130,6 +136,8 @@ const childLinesOf = (component: unknown): ChildLines | undefined => {
   if (Array.isArray(value.parts) && Array.isArray(value.lines) && value.parts.length === children.length) found = value as ChildLines;
   else if (Array.isArray(value.entries) && value.entries.length === children.length && typeof value.joinLines === "function") {
     const entries = value.entries as ChildEntry[];
+    // An entry of a kind this does not know: the shape is not read, rather than read wrong.
+    if (!entries.every(isKnownEntry)) return undefined;
     const parts = entries.map((entry) => (entry.kind === "lines" ? entry.lines : entry.childLines.joinLines()));
     found = { width: value.width as number, children, parts, lines: (value.joinLines as () => readonly string[]).call(value) };
   }
@@ -247,7 +255,10 @@ function surfaces(box: LayoutBox, out: { component: unknown; surface: Surface }[
 
 /** Whether this pi-tui's Container keeps child lines the map reads: one probe, when the module loads. */
 const readsChildLines = (() => {
+  // A child and a nested Container: every kind of entry pi-tui gives is read once here.
   const probe = new Container();
+  probe.addChild({ render: () => [""], invalidate() {} });
+  probe.addChild(new Container());
   probe.render(1);
   return childLinesOf(probe) !== undefined;
 })();
@@ -263,6 +274,10 @@ export function wordMapUnavailable(): string | undefined {
   return undefined;
 }
 
+/** Whether the last wordTargets() call found pi's layout a frame behind and placed nothing. */
+let behind = false;
+export const wordMapBehind = (): boolean => behind;
+
 /**
  * The tagged words on pi's screen now, top to bottom and left to right: each with its screen row and
  * column, its text exactly as the cells there show it. `filter` keeps a kind, some kinds, or what a
@@ -270,12 +285,14 @@ export function wordMapUnavailable(): string | undefined {
  */
 export function wordTargets(filter?: WordFilter): WordTag[] {
   const host = registry.host;
+  behind = false;
   if (!host || wordMapUnavailable()) return [];
   const { columns, rows } = host.terminal;
   const frame = Reflect.get(host, "currentLayout") as { root: LayoutBox };
   const found: { component: unknown; surface: Surface }[] = [];
   // A layout a frame behind places nothing: no tag stands where its word is not.
-  if (!surfaces(frame.root, found)) return [];
+  behind = !surfaces(frame.root, found);
+  if (behind) return [];
   const drawn: WordTag[] = [];
   for (const { component, surface } of found) walk(component, 0, surface, drawn, surface.lines);
   // pi's own words under a toast or a label are hidden: they are not targets.

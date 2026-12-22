@@ -11,7 +11,7 @@ import type { Stage } from "./chat-animation/stage.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { inputBoxNote, WORD_MAP_PLUGIN } from "./word-map.ts";
 import { KIND_TOKENS, type WordTag, countsText, kindCounts } from "./word-tags-format.ts";
-import { marksWords, wordMapUnavailable, wordTargets } from "./word-tags.ts";
+import { marksWords, wordMapBehind, wordMapUnavailable, wordTargets } from "./word-tags.ts";
 
 /** Above toasts (10) and the scrollbar map (10), under the map's hover label (50). */
 const MARKS_Z = 40;
@@ -22,6 +22,8 @@ let open: Inspector | undefined;
 /** The tags the marks were last drawn from, read in redrawKey: one read a frame. */
 let shown: WordTag[] = [];
 let lastKey = "";
+/** Whether the last frame found pi's layout a step behind. */
+let wasBehind = false;
 /** The one more frame a moved word asks pi for, until it runs. */
 let again: ReturnType<typeof setTimeout> | undefined;
 
@@ -37,13 +39,16 @@ function marksKey(): string {
   shown = wordTargets();
   const key = shown.map((tag) => `${tag.kind}:${tag.row}:${tag.col}:${tag.text}`).join("|");
   // pi's layout is read from the frame before: a frame whose words moved is drawn once more.
-  if (key !== lastKey && !again) {
+  // A layout a step behind places nothing, which can look like no change: ask once more, once per run of such frames.
+  const stale = wordMapBehind();
+  if ((key !== lastKey || (stale && !wasBehind)) && !again) {
     again = setTimeout(() => {
       again = undefined;
       layerRegistry().requestRender?.();
     }, 0);
   }
   lastKey = key;
+  wasBehind = stale;
   return key;
 }
 
@@ -73,6 +78,7 @@ export function closeWordInspector(): void {
   open = undefined;
   shown = [];
   lastKey = "";
+  wasBehind = false;
   clearTimeout(again);
   again = undefined;
 }

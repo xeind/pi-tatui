@@ -18,7 +18,7 @@ import { patchMethod, patchStates } from "./pi-patches.ts";
 import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
 import { markdownWords } from "./word-hints.ts";
 import { MARKDOWN, tagWords } from "./word-tags.ts";
-import { type WordHint, findHints } from "./word-tags-format.ts";
+import { type WordHint, findHints, lineCells } from "./word-tags-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
 const ORIGINAL_COPY = Symbol.for("code-panel:original-selection-text");
@@ -133,11 +133,19 @@ export function panelRows(text: string, lang: string | undefined, width: number,
 /**
  * `words`, in flowing text, found in `lines` with each code panel's rows (its padded rows, and the
  * label or rule row above and the row below them) left out: a highlighted keyword in a panel is not
- * the prose's inline code. Each comes back on its row and from its column.
+ * the prose's inline code. Under MIN_WIDTH pi draws the block itself, between rows of ```: those
+ * rows are left out too. Each comes back on its row and from its column.
  */
 function proseWords(lines: readonly string[], words: readonly WordHint[]): WordHint[] {
   const panel = lines.map((line) => line.includes(PAD_MARK));
-  const masked = lines.map((line, row) => (panel[row] || panel[row - 1] || panel[row + 1] ? "" : line));
+  let fenced = false;
+  const block = lines.map((line) => {
+    const fence = lineCells(line).join("").trimStart().startsWith("```");
+    const inside = fenced || fence;
+    if (fence) fenced = !fenced;
+    return inside;
+  });
+  const masked = lines.map((line, row) => (block[row] || panel[row] || panel[row - 1] || panel[row + 1] ? "" : line));
   return findHints(masked, words).map((word) => ({ ...word, from: word.col }));
 }
 
