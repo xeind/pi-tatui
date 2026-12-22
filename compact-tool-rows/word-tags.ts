@@ -110,11 +110,31 @@ export function attachWordMap(host: WordHost | undefined): void {
 // What the map reads of pi-tui's layout (layout.d.ts, not exported by pi-tui).
 type Rect = { x: number; y: number; width: number; height: number };
 type LayoutBox = { component: unknown; rect: Rect; clip: Rect; children: LayoutBox[]; lines?: readonly string[]; lineOffset?: number; scrollView?: unknown };
+/** A Container's rows of its last render, as the map reads them: each child, and the rows each drew. */
 type ChildLines = { width: number; children: readonly unknown[]; parts: readonly (readonly string[])[]; lines: readonly string[] };
+/** pi-tui 1.11 keeps a child's rows as an entry: its own lines, or a nested Container's child lines. */
+type ChildEntry = { kind: "lines"; lines: readonly string[] } | { kind: "nested"; childLines: { joinLines(): readonly string[] } };
+const read = new WeakMap<object, ChildLines>();
 
+/**
+ * Container.childLines (private to pi-tui), in either shape pi-tui has given it: `parts` and `lines`
+ * (1.10), or `entries` and `joinLines()` (1.11). Undefined in any other.
+ */
 const childLinesOf = (component: unknown): ChildLines | undefined => {
-  const value = component && typeof component === "object" ? (Reflect.get(component, "childLines") as ChildLines | undefined) : undefined;
-  return value && Array.isArray(value.parts) && Array.isArray(value.children) && value.parts.length === value.children.length ? value : undefined;
+  const value = component && typeof component === "object" ? (Reflect.get(component, "childLines") as Record<string, unknown> | undefined) : undefined;
+  if (!value || typeof value !== "object" || !Array.isArray(value.children)) return undefined;
+  const known = read.get(value);
+  if (known) return known;
+  const children = value.children as unknown[];
+  let found: ChildLines | undefined;
+  if (Array.isArray(value.parts) && Array.isArray(value.lines) && value.parts.length === children.length) found = value as ChildLines;
+  else if (Array.isArray(value.entries) && value.entries.length === children.length && typeof value.joinLines === "function") {
+    const entries = value.entries as ChildEntry[];
+    const parts = entries.map((entry) => (entry.kind === "lines" ? entry.lines : entry.childLines.joinLines()));
+    found = { width: value.width as number, children, parts, lines: (value.joinLines as () => readonly string[]).call(value) };
+  }
+  if (found) read.set(value, found);
+  return found;
 };
 
 /** Where `part` first lies in `lines` from row `from` on, or undefined. */
@@ -225,6 +245,13 @@ function surfaces(box: LayoutBox, out: { component: unknown; surface: Surface }[
   return (box.children ?? []).every((child) => surfaces(child, out));
 }
 
+/** Whether this pi-tui's Container keeps child lines the map reads: one probe, when the module loads. */
+const readsChildLines = (() => {
+  const probe = new Container();
+  probe.render(1);
+  return childLinesOf(probe) !== undefined;
+})();
+
 /** Why wordTargets finds nothing on pi's screen now, or undefined when it reads it. */
 export function wordMapUnavailable(): string | undefined {
   const host = registry.host;
@@ -232,7 +259,7 @@ export function wordMapUnavailable(): string | undefined {
   if (host.mode !== "fullscreen") return "pi is not on its full screen";
   if (!("currentLayout" in host)) return "pi has no TuiAltScreen.currentLayout";
   if (!Reflect.get(host, "currentLayout")) return "pi has not drawn its full screen yet";
-  if (!("childLines" in new Container())) return "pi has no Container.childLines";
+  if (!readsChildLines) return "pi's Container.childLines has a shape the word map does not read";
   return undefined;
 }
 
