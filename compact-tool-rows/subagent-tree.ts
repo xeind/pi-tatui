@@ -73,8 +73,11 @@ import {
   type Workflow,
 } from "./subagent-format.ts";
 import { FINISH_ENTRY, finishLine, finishRecord, type FinishRecord } from "./subagent-finish.ts";
-import { boardLines, type BoardItem } from "./subagent-board.ts";
+import { BOARD_LINES, boardLines, type BoardItem } from "./subagent-board.ts";
 import { markComponent } from "./scrollbar-map.ts";
+import { tagWords } from "./word-tags.ts";
+import type { WordHint } from "./word-tags-format.ts";
+import { TREE_NARROW_WIDTH, agentRowWords, boardWords, finishWords, panelTitleWords } from "./word-hints.ts";
 
 const TOOL = "subagents";
 const ACTIVITY_CHANNEL = "durable-subagents:activity";
@@ -387,7 +390,10 @@ function syncBoard(): void {
     ui?.setWidget(BOARD_WIDGET, (tui, theme) => {
       boardRender = () => tui.requestRender();
       const drawn = rowTheme(theme, "board");
-      return { render: (width: number) => boardLines(boardItems(), width, drawn), invalidate() {} };
+      let items: BoardItem[] = [];
+      const view = { render: (width: number) => boardLines((items = boardItems()), width, drawn), invalidate() {} };
+      tagWords(view, "board", (lines) => boardWords(items, BOARD_LINES, lines));
+      return view;
     });
     boardShown = true;
   } else if (!live && boardShown) {
@@ -589,7 +595,7 @@ function heartbeat(state: AgentState, seen: Watched | undefined, width: number, 
 /** A pane narrower than 70 columns has no room for a heartbeat beside the summary. */
 const HEARTBEAT_MIN_WIDTH = 69;
 /** In a pane narrower than 64 columns an agent's row drops its call count and its column padding. */
-const NARROW_WIDTH = 63;
+const NARROW_WIDTH = TREE_NARROW_WIDTH;
 
 const questionOf = (call: AgentCall, workflow: Workflow): string =>
   (workflow.attention?.find((item) => item.kind === "question" && item.call === call.callId)?.text ?? "").split("\n")[0].trim();
@@ -746,6 +752,8 @@ class TreeView implements Component {
     return probeLine(this.cache);
   }
   private targets: LineTarget[] = [];
+  /** The words the last draw put on its lines, for the word map. */
+  private words: WordHint[] = [];
   private readonly id: string;
   /** Set again on every renderCall, so a view reused across a theme switch draws the new theme. */
   theme: Theme;
@@ -753,6 +761,7 @@ class TreeView implements Component {
   constructor(id: string, theme: Theme) {
     this.id = id;
     this.theme = theme;
+    tagWords(this, "subagent tree", () => this.words);
     // The scrollbar map marks a tree with an agent that asks the user something.
     markComponent(this, () => {
       const wid = records.get(id)?.wid;
@@ -775,6 +784,7 @@ class TreeView implements Component {
     const workflow = record.wid === undefined ? undefined : workflows.get(record.wid)?.workflow;
     const lines: string[] = [];
     const targets: LineTarget[] = [];
+    const words: WordHint[] = [];
 
     const glyph = workflow
       ? theme.fg("muted", record.folded ? "▸" : "▾")
@@ -822,6 +832,7 @@ class TreeView implements Component {
         const question = state === "asking" ? questionOf(call, workflow) : "";
         const wave = roleWave(call.agent);
         const wavePlace = wave ? calls.slice(0, index).filter((other) => roleWave(other.agent) === wave).length : 0;
+        words.push(...agentRowWords(call, state, lines.length, now, { width, pill: treeSettings.asking === "pill" }));
         lines.push(agentRow(call, state, task, index, wavePlace, rail(last, arm, above, theme), seen?.get(call.key), question, record, width, theme, now));
         above = arm;
         targets.push({ kind: "row", key: call.key });
@@ -841,6 +852,7 @@ class TreeView implements Component {
         const note =
           body.length > PANEL_ROWS ? panelNote(body.length, record.panelFull) : "";
         const title = [call.agent ?? "command", state, shortModel(call.model)].filter(Boolean).join(" · ");
+        words.push(...panelTitleWords(call, state, lines.length));
         for (const line of boxLines(title, visible, note, boxWidth, theme)) {
           lines.push(truncateToWidth(" ".repeat(indent) + line, width));
           targets.push({ kind: "panel" });
@@ -860,6 +872,7 @@ class TreeView implements Component {
     this.cacheKey = key;
     this.cache = expandTabs(lines);
     this.targets = targets;
+    this.words = words;
     return this.cache;
   }
 
@@ -938,6 +951,7 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
       invalidate() {},
     };
     markComponent(view, () => (entry.data?.state === "failed" ? "error" : entry.data ? "finished" : undefined));
+    tagWords(view, "finish line", () => (entry.data ? finishWords(entry.data) : []));
     return view;
   });
   // Runs of another session or branch are not drawn here: drop them and stop polling their workflows.

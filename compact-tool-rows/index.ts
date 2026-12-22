@@ -88,6 +88,10 @@ import { registerChatAnimationTool } from "./chat-animation/tool.ts";
 import { registerSessionDashboard } from "./chat-animation/session.ts";
 import { type RowMark, markComponent, registerScrollbarMap, scrollbarMapStatusLines } from "./scrollbar-map.ts";
 import type { MarkKind } from "./scrollbar-map-format.ts";
+import { tagWords } from "./word-tags.ts";
+import { registerWordMap } from "./word-map.ts";
+import { registerWordInspector } from "./word-inspector.ts";
+import type { WordHint } from "./word-tags-format.ts";
 import {
   COMPACT_TOOLS,
   callColumns,
@@ -852,6 +856,8 @@ class CallView implements Component {
     return probeLine(this.cache);
   }
   private targets: LineTarget[] = [];
+  /** The words the last draw put on its lines, for the word map. */
+  private words: WordHint[] = [];
   /** The verb and summary each group last showed while running, by its first call: what a finished line is compared with. */
   private readonly runningText = new Map<string, string>();
   /** The width each group's running text was last cut for: a resize cuts it elsewhere, which is no change. */
@@ -868,6 +874,7 @@ class CallView implements Component {
     this.id = id;
     this.theme = theme;
     markComponent(this, () => this.marks());
+    tagWords(this, "tool row", () => this.words);
   }
 
   /**
@@ -926,6 +933,7 @@ class CallView implements Component {
     const step = steps.get(this.id) ?? RESTING_STEP;
     const lines: string[] = [];
     const targets: LineTarget[] = [];
+    const wordHints: WordHint[] = [];
     const pad = " ".repeat(shown[0]?.record.outputPad ?? 1);
 
     const panel = (id: string, record: CallRecord) => {
@@ -933,7 +941,17 @@ class CallView implements Component {
       const boxWidth = Math.max(4, width - indent - record.outputPad);
       const total = cachedDetailLines(record, Math.max(1, boxWidth - 4), theme).lines.length;
       const note = total > PANEL_ROWS ? panelNote(total, step.panelFull) : "";
-      for (const line of detailBox(record, boxWidth, PANEL_ROWS, step.panelFull, undefined, note, theme, now).lines) {
+      const box = detailBox(record, boxWidth, PANEL_ROWS, step.panelFull, undefined, note, theme, now).lines;
+      // The box's title names the tool; its bottom border says how the call ended and how long it ran.
+      wordHints.push({ kind: "tool", row: lines.length, text: record.toolName, from: indent, meta: { id } });
+      if (record.status !== "running") {
+        const ran = record.durationMs ?? (record.endedAt !== undefined && record.startedAt !== undefined ? record.endedAt - record.startedAt : undefined);
+        const bottom = lines.length + box.length - 1;
+        const code = record.toolName === "bash" ? (record.status === "done" ? 0 : exitCodeOf(outputText(record.result))) : undefined;
+        if (code !== undefined && !record.interrupted) wordHints.push({ kind: "exitCode", row: bottom, text: `exit ${code}`, from: indent, meta: { id, code } });
+        if (ran !== undefined && formatDuration(ran)) wordHints.push({ kind: "duration", row: bottom, text: formatDuration(ran), from: indent, meta: { id, ms: ran } });
+      }
+      for (const line of box) {
         lines.push(truncateToWidth(" ".repeat(indent) + line, width));
         targets.push({ kind: "panel", id });
       }
@@ -1114,6 +1132,19 @@ class CallView implements Component {
       const justLanded = !quiet && failed === 0 && !stopped && landed.some((r) => r.settleUntil - now > SETTLE_MS - FINISH_BAND_MS);
       // A call that shows alone takes the row its tool's extension draws, unless it waits for approval.
       const drawn = only && !awaiting ? drawnRow(only, width, theme, now) : undefined;
+      if (!drawn) {
+        // The verb names the tool; one call's summary is its command or its file; the duration ends the row.
+        const at = lines.length;
+        // A call held at pi's confirm prompt says "Approve?": no tool's name.
+        if (!awaiting) wordHints.push({ kind: "tool", row: at, text: verb.trim(), from: pad.length, meta: { id: group.ids[0], tool: records[0].toolName } });
+        const restKind = only?.toolName === "bash" ? "command" : onePath ? "path" : undefined;
+        const restWord = restText.replace(/^…\/?|…$/g, "").trim();
+        if (only && restKind && restWord) {
+          const full = restKind === "command" ? String(only.args.command ?? "") : String(only.args.path ?? only.args.file_path ?? "");
+          wordHints.push({ kind: restKind, row: at, text: restWord, from: pad.length + verb.length, meta: { id: group.ids[0], [restKind]: full } });
+        }
+        if (!running && duration && right) wordHints.push({ kind: "duration", row: at, text: duration, from: leftWidth, meta: { id: group.ids[0], ms: durationMs ?? 0 } });
+      }
       lines.push(
         drawn ??
           (justLanded
@@ -1153,6 +1184,8 @@ class CallView implements Component {
             const rise = record.endedAt === undefined ? 1 : 1 - settleLevel(now - record.endedAt, FAILURE_RISE_MS) / SETTLE_STEPS;
             const whyText = `└ ${which}${why}`;
             const painted = rise >= 1 ? theme.fg("error", whyText) : theme.style(whyText, { fg: blend(theme.colors.dim, theme.colors.error, rise, "srgb") });
+            const exit = /^exit (\d+)/.exec(why);
+            if (exit) wordHints.push({ kind: "exitCode", row: lines.length, text: exit[0], meta: { id, code: Number(exit[1]) } });
             lines.push(truncateToWidth(`${pad}${" ".repeat(WIDE_GLYPH_COLUMNS + 1)}${opened ? " ".repeat(ROW_INDENT + NAME_COLUMN + 1) : ""}${painted}`, width));
             targets.push({ kind: "row", id });
           }
@@ -1167,6 +1200,7 @@ class CallView implements Component {
     this.cacheKey = key;
     this.cache = expandTabs(lines);
     this.targets = targets;
+    this.words = wordHints;
     return this.cache;
   }
 
@@ -1337,6 +1371,8 @@ export default function (pi: ExtensionAPI) {
   registerChatAnimations(pi);
   registerToasts(pi);
   registerScrollbarMap(pi);
+  registerWordMap(pi);
+  registerWordInspector(pi);
   registerChatAnimationTool(pi);
   registerSessionDashboard(pi);
   pi.on("session_start", (_event, ctx) => rebuild(ctx));

@@ -11,11 +11,14 @@
 // tests/harness/simulate_code_panel.ts fails by name if one goes. Both wraps go through the patch
 // layer (pi-patches.ts): with the layer off, code blocks and copies are pi's own.
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { Markdown, TuiAltScreen, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { type Component, Markdown, TuiAltScreen, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { codePanelRows, trimPanelPad } from "./code-panel-format.ts";
 import { rowTheme } from "./drawing.ts";
-import { patchMethod } from "./pi-patches.ts";
+import { patchMethod, patchStates } from "./pi-patches.ts";
 import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
+import { markdownWords } from "./word-hints.ts";
+import { MARKDOWN, tagWords } from "./word-tags.ts";
+import { type WordHint, findHints } from "./word-tags-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
 const ORIGINAL_COPY = Symbol.for("code-panel:original-selection-text");
@@ -49,6 +52,16 @@ type SelectionScreen = {
   getSelectionSourceLine(point: SelectionPoint): string;
 };
 type SelectionText = (this: SelectionScreen) => string | undefined;
+
+/**
+ * The tokens a Markdown last rendered, for the word map: its private cachedTokens, a WeakRef to
+ * `{ source, tokens }` in pi-tui 1.10. None when pi-tui keeps them otherwise: the reply has no tags.
+ */
+function renderedTokens(markdown: object): Parameters<typeof markdownWords>[0] {
+  const cached = Reflect.get(markdown, "cachedTokens") as { deref?: () => { tokens?: unknown } | undefined } | undefined;
+  const tokens = typeof cached?.deref === "function" ? cached.deref()?.tokens : undefined;
+  return Array.isArray(tokens) ? tokens : [];
+}
 
 /** Pi's copy of the selection, with each panel row's pad and the margin before it dropped. */
 function withoutPads(original: SelectionText): SelectionText {
@@ -117,10 +130,31 @@ export function panelRows(text: string, lang: string | undefined, width: number,
   });
 }
 
+/**
+ * `words`, in flowing text, found in `lines` with each code panel's rows (its padded rows, and the
+ * label or rule row above and the row below them) left out: a highlighted keyword in a panel is not
+ * the prose's inline code. Each comes back on its row and from its column.
+ */
+function proseWords(lines: readonly string[], words: readonly WordHint[]): WordHint[] {
+  const panel = lines.map((line) => line.includes(PAD_MARK));
+  const masked = lines.map((line, row) => (panel[row] || panel[row - 1] || panel[row + 1] ? "" : line));
+  return findHints(masked, words).map((word) => ({ ...word, from: word.col }));
+}
+
+/** The Markdowns already tagged for the word map. */
+const tagged = new WeakSet<object>();
+
 export function registerCodePanel(pi: ExtensionAPI): void {
   let ui: ExtensionContext["ui"] | undefined;
 
   const wrapper = (original: RenderToken): RenderToken => function (token, width, nextTokenType, ...rest) {
+    // The word map reads a reply's inline code, bold text, links and headings only while this patch holds.
+    // Once per Markdown: renderToken runs for every block, and the tags are read only when asked.
+    const markdown = this as unknown as Component;
+    if (!tagged.has(markdown)) {
+      tagged.add(markdown);
+      tagWords(markdown, MARKDOWN, (lines) => (patchStates().get("code panel")?.state === "held" ? proseWords(lines, markdownWords(renderedTokens(markdown))) : []));
+    }
     if (token.type === "blockquote" && ui?.theme && !this.theme[QUOTE_EDGE]) {
       const edge = quoteEdge(rowTheme(ui.theme));
       if (!edge) return original.call(this, token, width, nextTokenType, ...rest);

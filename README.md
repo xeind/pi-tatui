@@ -130,6 +130,16 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   close it. They keep clear of the last column and the bottom 4 rows, where pi's editor is. The
   transcript lines stay, so without pi-tatui's screen layer (safe mode, the `overlays` plugin
   off) nothing is lost; `/tatui-status` says so on its `toasts:` line.
+- **Word map.** pi-tatui knows which words on screen can take an effect, and where: tool
+  names, commands, paths, exit codes and durations in tool rows and bash boxes; agent keys and
+  roles, states, durations and checks in the subagent tree, the board, finish lines and toasts;
+  inline code, bold text, links and headings in replies and your messages (while the code
+  panel patch holds); and
+  in the input box, `@file`, a leading `/command` and the words you list in `"keywords"`.
+  `/tatui-words` underlines each in its kind's colour with a legend of counts on the top row;
+  esc closes it. The input box is tagged where pi draws it, pi's own editor or another
+  extension's; pi-tatui never sets or makes an editor, so your prompt history stays.
+  `"plugins": { "wordMap": false }` turns the word map and the command off.
 
 Lines never draw wider than the terminal. In pi's regular mode, rows that have scrolled out of
 view hold still, so the terminal does not redraw its scrollback.
@@ -147,6 +157,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | `/tatui` | Pick settings: each one with its choices, shown at once on a sample row, saved on Enter. `/tatui theme [name]` lists or switches themes |
 | `/confetti` | Throw confetti over the whole screen for 2.5 s; with the patches off, in the chat |
 | `/replay` | Play the newest chat animation again; in fullscreen a click on one does the same |
+| `/tatui-words` | Underline every word on screen an effect can take, by kind, with counts; esc closes it. Without a screen layer, print the counts |
 
 ## Drawing kit for extensions
 
@@ -226,6 +237,20 @@ const remove = registerToolRow("web_explore", (call, width, theme) =>
   ` ${theme.fg(call.status === "failed" ? "error" : "accent", "◆")} web ${String(call.args.query)}`,
 );
 remove(); // pi-tatui draws its own row again
+```
+
+`wordTargets(filter?)` returns the tagged words on pi's full screen now, each
+`{ kind, text, row, col, width, source, meta? }` in screen cells, its text exactly what those
+cells show; `filter` is a kind, a list of kinds or a test. `kind` is one of `WORD_KINDS`: path,
+command, tool, exitCode, duration, agent, state, checks, code, bold, link, heading, keyword.
+Off the full screen it is empty and `wordMapUnavailable()` says why. A view of yours tags its own
+words with `tagWords(view, source, (lines) => hints)`: each hint names a kind, a text and the
+view's row, and pi-tatui finds the column only when someone asks:
+
+```ts
+import { wordTargets } from "pi-tatui/draw";
+
+for (const { text, row, col } of wordTargets(["path", "code"])) console.log(text, row, col);
 ```
 
 Six examples live in [`examples/draw/`](examples/draw/) in the source repository, not in the
@@ -362,6 +387,8 @@ defaults:
   back.
 - `toasts` turns each toast event off with `false`; `"plugins": { "toasts": false }` turns them
   all off.
+- `keywords` lists words the word map tags in the input box where they stand alone, such as
+  `["deploy", "TODO"]`. Read at session start.
 
 ## Checks
 

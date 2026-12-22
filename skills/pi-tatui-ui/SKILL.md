@@ -41,6 +41,7 @@ Each rule is quoted from the check that enforces it. No rule here lacks a check.
 | Theme tokens only: "every colour drawn must be one of the theme's own" (pi's `system` theme, palette indices) | `simulate_palette_theme.ts` |
 | "every theme token at rest draws as theme.fg draws it, in every built-in theme and colour mode" | `tui-bridge/tests/widget.test.ts` |
 | Chat animations: "The theme tokens an animation may be coloured with: nothing else carries colour" (`chat-animation/spec.ts`); "a refused spec returns one sentence per bad field" | `check_chat_animation_tool.ts` |
+| A view that draws words tags them: "each tag wordTargets() gives has its text in the screen cells at its row and column, and no tag reaches the scrollbar column" (widths 8-160) | `check_word_tags.ts` |
 | "every row ends with its colours and bold reset, in truecolor and in 256-colour mode"; "a wide glyph half covered by a higher layer turns into a space, never half a glyph" | `check_stage_compositor.ts` |
 
 What these mean when you write code:
@@ -114,6 +115,7 @@ What these mean when you write code:
 | Confetti | `chat-animation/particles.ts`, `screen-fx.ts`, `entry.ts` | `check_confetti.ts`, `check_screen_fx.ts` |
 | Screen layers (`screenLayer`: cells over the whole screen, corners, the scrollbar column; clicks on them) | `chat-animation/screen-layer.ts` (API, anchors, frame clock), `screen-fx.ts` (the patch: stamping, overlays, click routing, copy from pi's own rows) | `check_screen_layer.ts`, `check_draw_sdk.ts` (corner-note example), `check_copy_under_layers.ts` |
 | Toasts (cards at the top right on the screen layer; `toast()` in `pi-tatui/draw`) | `toasts.ts` (stack, layer, events), `toast-format.ts` (texts, timing), raised from `subagent-tree.ts` (`refresh`) | `check_toasts.ts`, `check_toasts.ts plugins` |
+| Word map (`wordTargets()` in `pi-tatui/draw`: the words a view tags as it draws, placed in screen cells) and `/tatui-words` (marks and legend on the screen layer) | `word-tags.ts` (registry, `tagWords`, placing through pi's layout), `word-tags-format.ts` (shapes, `findHints`), `word-hints.ts` (what the subagent views, replies and the input box tag), `word-map.ts` (screen, input box keywords), `word-inspector.ts`; hooks in `index.ts`, `subagent-tree.ts`, `toasts.ts`, `code-panel.ts` | `check_word_tags.ts`, `check_word_tags.ts patch-off`, `tests/word-tags-format.test.ts` |
 | Scrollbar map (marks in pi's scrollbar column, their hover label, click to scroll) | `scrollbar-map.ts` (reads pi's viewport, tags: `markComponent`), `scrollbar-map-format.ts` (positions, merge, thumb) | `check_scrollbar_map.ts`, `tests/scrollbar-map-format.test.ts` |
 | `/tatui-session` dashboard, row selection by click and ↑ ↓ | `chat-animation/session.ts`, `dashboard.ts` (`tableRowAt`, `selectTableRow`), `entry.ts` | `check_session_dashboard.ts`, `check_dashboard_select.ts` |
 | Widgets (`tuiWidget`, `pi-tatui/draw`) | `chat-animation/tui-widget.ts`, `tui-bridge/widget.ts`, `draw.ts` | `check_tui_widget.ts`, `check_draw_sdk.ts`, `check_external_import.ts`, `check_debug_marks.ts`, `tui-bridge/tests/widget.test.ts` |

@@ -93,6 +93,12 @@ function buildSchema(): Schema {
       additionalProperties: { type: "boolean" },
     },
     chatAnimations: { description: "false removes the show_animation tool.", type: "boolean", default: true },
+    keywords: {
+      description: "Words the word map tags in the input box when they stand alone, besides @file and a leading /command. Read at session start.",
+      title: "a list of words",
+      type: "array",
+      items: { type: "string" },
+    },
     toasts: {
       description: "Which events raise a toast while the toasts plugin is on; false turns one off from the next /reload.",
       type: "object",
