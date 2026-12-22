@@ -302,10 +302,29 @@ if (PATCH_OFF) {
   terminal.columns = 100;
   const fresh = reply("Run `npm test` and read [the guide](https://example.dev).");
   documentRows.addChild(fresh);
+  Reflect.set(fullScreen, "contentChanged", true);
   fullScreen.draw();
   const kinds = wordTargets((tag) => tag.source === "reply").map((tag) => tag.kind).join(" ");
   if (kinds !== "code link") fail(name, `after one frame the reply's tags are ${JSON.stringify(kinds)}, not "code link"`);
   documentRows.removeChild(fresh);
+}
+
+// A code block before prose: its highlighted keywords are the panel's, not the prose's inline code.
+{
+  const name = "reply, code block first";
+  terminal.columns = 100;
+  const later = reply("```ts\nconst skipped = 1;\n```\n\nUse `const` here, and **const** too.");
+  documentRows.addChild(later);
+  // pi marks its content changed when an entry is added; a frame at the same width reuses no render then.
+  Reflect.set(fullScreen, "contentChanged", true);
+  fullScreen.draw();
+  const rows = fullScreen.getScreenLines().map(plain);
+  for (const tag of wordTargets((tag) => tag.source === "reply")) {
+    if (!rows[tag.row]?.includes("Use ")) fail(name, `${tag.kind} ${JSON.stringify(tag.text)} tagged on ${JSON.stringify(rows[tag.row]?.trim())}, not the prose`);
+  }
+  const kinds = wordTargets((tag) => tag.source === "reply").map((tag) => tag.kind).join(" ");
+  if (kinds !== "code bold") fail(name, `tags ${JSON.stringify(kinds)}, not "code bold"`);
+  documentRows.removeChild(later);
 }
 
 // The input box: whatever editor pi draws is tagged where it is drawn, another extension's (it types

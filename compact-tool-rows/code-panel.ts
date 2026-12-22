@@ -18,6 +18,7 @@ import { patchMethod, patchStates } from "./pi-patches.ts";
 import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
 import { markdownWords } from "./word-hints.ts";
 import { tagWords } from "./word-tags.ts";
+import { type WordHint, findHints } from "./word-tags-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
 const ORIGINAL_COPY = Symbol.for("code-panel:original-selection-text");
@@ -129,6 +130,17 @@ export function panelRows(text: string, lang: string | undefined, width: number,
   });
 }
 
+/**
+ * `words`, in flowing text, found in `lines` with each code panel's rows (its padded rows, and the
+ * label or rule row above and the row below them) left out: a highlighted keyword in a panel is not
+ * the prose's inline code. Each comes back on its row and from its column.
+ */
+function proseWords(lines: readonly string[], words: readonly WordHint[]): WordHint[] {
+  const panel = lines.map((line) => line.includes(PAD_MARK));
+  const masked = lines.map((line, row) => (panel[row] || panel[row - 1] || panel[row + 1] ? "" : line));
+  return findHints(masked, words).map((word) => ({ ...word, from: word.col }));
+}
+
 /** The Markdowns already tagged for the word map. */
 const tagged = new WeakSet<object>();
 
@@ -141,7 +153,7 @@ export function registerCodePanel(pi: ExtensionAPI): void {
     const markdown = this as unknown as Component;
     if (!tagged.has(markdown)) {
       tagged.add(markdown);
-      tagWords(markdown, "reply", () => (patchStates().get("code panel")?.state === "held" ? markdownWords(renderedTokens(markdown)) : []));
+      tagWords(markdown, "reply", (lines) => (patchStates().get("code panel")?.state === "held" ? proseWords(lines, markdownWords(renderedTokens(markdown))) : []));
     }
     if (token.type === "blockquote" && ui?.theme && !this.theme[QUOTE_EDGE]) {
       const edge = quoteEdge(rowTheme(ui.theme));
