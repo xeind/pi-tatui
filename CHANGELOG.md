@@ -2,7 +2,7 @@
 
 ## 0.1.0 - 2026-12-08
 
-The first release. Tested on pi 1.10.0.
+The first release. Tested on pi 1.11.0.
 
 - Tool calls draw as compact rows: a braille wave and a timer while a call runs, then ✓ or ✗
   and its time. In fullscreen mode a click opens a call's input and output; `/tool-calls` does
@@ -12,9 +12,9 @@ The first release. Tested on pi 1.10.0.
   stopped turn shows `■ Stopped by user` and how long it ran.
 - The `update_plan` tool's steps draw above the editor; `/plan` switches between one line and
   the full list.
-- Prompts get an accent bar, a two-line clamp (`/prompt-expand` shows them in full) and their
-  turn's tool calls and time. Queued messages get the same bar, and `!` and `!!` shell runs draw
-  as one row each.
+- Prompts get an accent bar and their turn's tool calls and time; `/prompt-expand` cuts long ones
+  to two lines. Queued messages get the same bar, and `!` and `!!` shell runs draw as one row
+  each.
 - Fenced code in replies draws as a tinted panel, and a fullscreen copy of it copies only the
   code.
 - Retries, model and thinking-level changes, session branches and context compaction each get

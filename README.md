@@ -79,7 +79,7 @@ and reads it with `pluginEnabled(name)`.
 
 ## Requirements
 
-- pi. pi-tatui was tested on pi 1.10.0. If a later pi changes a part pi-tatui patches, pi-tatui
+- pi. pi-tatui was tested on pi 1.11.0. If a later pi changes a part pi-tatui patches, pi-tatui
   gives that part back to pi (see below).
 - Node 24 or newer for the optional `tui` package. Without it, pi-tatui runs on the Node that
   pi runs on.
@@ -106,8 +106,8 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   long it ran.
 - **Plans.** The `update_plan` tool's steps go above the editor. `/plan` switches between one
   line and the full list.
-- **Prompts.** Each prompt in the transcript gets an accent bar, is clamped to two lines, and
-  shows its turn's tool calls and time at its right edge. `/prompt-expand` shows prompts in
+- **Prompts.** Each prompt in the transcript gets an accent bar and shows its turn's tool calls
+  and time at its right edge. `/prompt-expand` cuts long prompts to two lines, or shows them in
   full. Queued messages get the same bar, and your `!` and `!!` shell runs draw as one row each.
 - **Code blocks.** Fenced code in replies draws as a tinted panel. A fullscreen copy of a panel
   row copies only the code.
@@ -150,7 +150,7 @@ view hold still, so the terminal does not redraw its scrollback.
 | --- | --- |
 | `/tool-calls` | Pick a recent tool call and open its full input and output |
 | `/plan` | Switch the plan between one line and the full list of steps |
-| `/prompt-expand` | Switch prompts in the transcript between two lines and full text |
+| `/prompt-expand` | Switch prompts in the transcript between full text and two lines |
 | `/tatui-status` | List each patch of pi's internals as held, fell back or off, and whether tui loaded |
 | `/tatui-session` | Add a dashboard of this session to the chat: context share, cost, tool calls, tools by time, context by turn, recent failures and compactions. Under matrix loaders a 4×2 loader beside its header moves while this session's subagents work |
 | `/tatui-setup` | Pick a theme, motion, loaders and plugins in five steps, on a live sample; saved on Enter |
@@ -279,7 +279,7 @@ takes over. Either way you see one notice. pi keeps running either way. `/tatui-
 happened:
 
 ```text
-pi-tatui patches of pi 1.10.0:
+pi-tatui patches of pi 1.11.0:
   prompt bar        held
   queued messages   held
   user bash rows    held
