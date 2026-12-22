@@ -78,3 +78,28 @@ test("a failed command after a push that landed does not make the push rejected"
   assert.equal(parseGitOutcome(spec, "fatal: unable to access 'https://github.com/x/y.git/'\n", true, false).kind, "rejected");
   assert.equal(parseGitOutcome(classifyGitCommand("git pull && git push")!, "From github.com:x/y\n   1413b23..f79512c  main       -> origin/main\nCONFLICT (content): Merge conflict in a.ts\n", true, false).kind, "rejected");
 });
+
+test("commands that move no commit and make no branch have no diagram", () => {
+  for (const command of [
+    "git checkout -- src/a.ts",
+    "git checkout HEAD~1 -- src/a.ts",
+    "git checkout .",
+    "git branch -d old",
+    "git branch -D old",
+    "git branch --delete old",
+    "git merge --abort",
+    "git rebase --abort",
+    "git cherry-pick --quit",
+    "git push --dry-run origin main",
+    "git push -n origin main",
+    "git commit --dry-run",
+    "git fetch --dry-run",
+  ]) assert.equal(classifyGitCommand(command), undefined, command);
+
+  assert.equal(classifyGitCommand("git checkout main")?.branch, "main");
+  assert.equal(classifyGitCommand("git checkout -b feat/dots")?.branch, "feat/dots");
+  assert.equal(classifyGitCommand("git rebase --continue")?.op, "rebase");
+  assert.equal(classifyGitCommand("git commit -n -m x")?.op, "commit");
+  assert.equal(classifyGitCommand(`git commit -m "explain --dry-run and --abort"`)?.op, "commit");
+  assert.equal(classifyGitCommand("git merge --abort && git push origin main")?.op, "push");
+});

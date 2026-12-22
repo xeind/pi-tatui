@@ -28,6 +28,17 @@ export type GitOutcome = {
 
 const GIT_CHAIN_SEP = /\s*(?:&&|;)\s*/;
 
+/** Whether `git <sub> <rest>` moves no commit and makes no branch: a dry run, an abort, a deleted branch, restored files. */
+function leavesHistoryAlone(sub: string, rest: string): boolean {
+  // A commit message can name any option.
+  const options = rest.replace(/"[^"]*"|'[^']*'/g, "");
+  const has = (option: RegExp) => options.split(/\s+/).some((token) => option.test(token));
+  if (has(/^--dry-run$/) || (sub === "push" && has(/^-n$/))) return true;
+  if (sub === "merge" || sub === "rebase" || sub === "cherry-pick") return has(/^--(?:abort|quit)$/);
+  if (sub === "branch") return has(/^(?:-d|-D|--delete)$/);
+  return sub === "checkout" && has(/^(?:--|\.)$/);
+}
+
 function classifySingle(segment: string): GitCommandSpec | undefined {
   const trimmed = segment.trim();
   const ghPr = /^gh\s+pr\s+(create|merge|edit|ready|view)\b(.*)$/.exec(trimmed);
@@ -52,6 +63,7 @@ function classifySingle(segment: string): GitCommandSpec | undefined {
   const rest = (git[2] ?? "").trim();
   const tokens = rest ? rest.split(/\s+/) : [];
   const positional = tokens.filter((t) => !t.startsWith("-"));
+  if (leavesHistoryAlone(sub, rest)) return undefined;
 
   if (sub === "commit") {
     return { op: "commit", remote: "origin", branch: "", forced: /(?:^|\s)--amend(?:\s|$)/.test(rest), isMerge: false, isPull: false, isDraftPr: false, prAction: "other" };
