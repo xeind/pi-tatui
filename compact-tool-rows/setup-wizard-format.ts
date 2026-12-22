@@ -8,7 +8,6 @@ import type { SettingsObject } from "./settings-picker-format.ts";
 import { mergeSettings } from "./theme-format.ts";
 
 export const WIZARD_STEPS = ["theme", "motion", "loaders", "plugins", "save"] as const;
-export type WizardStep = (typeof WIZARD_STEPS)[number];
 
 /** What the wizard has picked: a theme by name, a motion, a loader style and pack, and the plugins turned off. */
 export type WizardChoices = { theme: string; motion: Motion; loaders: LoaderStyle; pack: LoaderPack; off: readonly string[] };

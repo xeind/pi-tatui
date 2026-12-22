@@ -4,8 +4,6 @@ import { formatDuration } from "./format.ts";
 
 export type TuiMode = "regular" | "fullscreen";
 
-/** How long a closed Thought row takes to rise from border grey to dim ink (card #16, motion.md §4: 200 ms). */
-export const THOUGHT_SETTLE_MS = 200;
 /** How long an older Thought row takes to recede when the next prompt is sent (matches tool rows). */
 export const THOUGHT_RECEDE_MS = 800;
 

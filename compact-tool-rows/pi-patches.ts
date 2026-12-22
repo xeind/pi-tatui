@@ -100,11 +100,6 @@ function layerOff(): string | undefined {
   }
 }
 
-/** Whether the patch layer may change pi. */
-export function patchesAllowed(): boolean {
-  return layerOff() === undefined;
-}
-
 /**
  * Whether `feature` may patch `target[method]`, which reads the members in `needs` too: the layer is
  * on and pi has them all. Records the patch as held, off, or fallen back with one notice.
