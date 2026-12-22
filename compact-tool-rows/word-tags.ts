@@ -201,21 +201,28 @@ function walk(component: unknown, row: number, surface: Surface, out: WordTag[],
   });
 }
 
-/** Every box of pi's last layout that draws rows, as the screen shows them now. */
-function surfaces(box: LayoutBox, out: { component: unknown; surface: Surface }[]): void {
+/**
+ * Every box of pi's last layout that draws rows, as the screen shows them now. Returns false when the
+ * layout is a frame behind what its components drew since (pi keeps a frame's layout only once the
+ * frame is out, and a screen layer draws inside the frame): a box whose rows changed in number, or a
+ * transcript whose height changed, puts every box after it elsewhere.
+ */
+function surfaces(box: LayoutBox, out: { component: unknown; surface: Surface }[]): boolean {
   if (box.scrollView instanceof ScrollView) {
+    if (box.scrollView.viewportHeight !== box.rect.height) return false;
     // The transcript: its rows from the live document and its live scroll offset, so a scroll moves the tags in the same frame.
     const document = box.scrollView.children[0];
     const lines = childLinesOf(document)?.lines ?? box.children[0]?.lines;
     if (lines) out.push({ component: document, surface: { lines, x: box.rect.x, y: box.rect.y - box.scrollView.scrollTop, clip: box.clip, right: Math.min(box.clip.x + box.clip.width, box.rect.x + box.rect.width - 1) } });
-    return;
+    return true;
   }
   if (box.lines) {
     const lines = childLinesOf(box.component)?.lines ?? box.lines;
+    if (lines.length !== box.lines.length) return false;
     out.push({ component: box.component, surface: { lines, x: box.rect.x, y: box.rect.y - (box.lineOffset ?? 0), clip: box.clip, right: box.clip.x + box.clip.width } });
-    return;
+    return true;
   }
-  for (const child of box.children ?? []) surfaces(child, out);
+  return (box.children ?? []).every((child) => surfaces(child, out));
 }
 
 /** Why wordTargets finds nothing on pi's screen now, or undefined when it reads it. */
@@ -240,7 +247,8 @@ export function wordTargets(filter?: WordFilter): WordTag[] {
   const { columns, rows } = host.terminal;
   const frame = Reflect.get(host, "currentLayout") as { root: LayoutBox };
   const found: { component: unknown; surface: Surface }[] = [];
-  surfaces(frame.root, found);
+  // A layout a frame behind places nothing: no tag stands where its word is not.
+  if (!surfaces(frame.root, found)) return [];
   const drawn: WordTag[] = [];
   for (const { component, surface } of found) walk(component, 0, surface, drawn, surface.lines);
   // pi's own words under a toast or a label are hidden: they are not targets.

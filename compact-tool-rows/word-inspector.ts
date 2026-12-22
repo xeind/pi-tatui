@@ -22,6 +22,8 @@ let open: Inspector | undefined;
 /** The tags the marks were last drawn from, read in redrawKey: one read a frame. */
 let shown: WordTag[] = [];
 let lastKey = "";
+/** The one more frame a moved word asks pi for, until it runs. */
+let again: ReturnType<typeof setTimeout> | undefined;
 
 function drawMarks(stage: Stage, _now: number, theme: Theme): void {
   const ink = stage.layer();
@@ -35,7 +37,12 @@ function marksKey(): string {
   shown = wordTargets();
   const key = shown.map((tag) => `${tag.kind}:${tag.row}:${tag.col}:${tag.text}`).join("|");
   // pi's layout is read from the frame before: a frame whose words moved is drawn once more.
-  if (key !== lastKey) setTimeout(() => layerRegistry().requestRender?.(), 0);
+  if (key !== lastKey && !again) {
+    again = setTimeout(() => {
+      again = undefined;
+      layerRegistry().requestRender?.();
+    }, 0);
+  }
   lastKey = key;
   return key;
 }
@@ -66,6 +73,8 @@ export function closeWordInspector(): void {
   open = undefined;
   shown = [];
   lastKey = "";
+  clearTimeout(again);
+  again = undefined;
 }
 
 /** Whether /tatui-words is on screen now. */

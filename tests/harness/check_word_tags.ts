@@ -488,9 +488,9 @@ let inspected = 0;
   const inspectorUi: any = { notify: (message: string) => notes.push(message), onTerminalInput: (handler: any) => (keys.push(handler), () => keys.splice(keys.indexOf(handler), 1)) };
   const ours = () => [...layerRegistry().layers].filter((entry) => entry.spec.z === 40 || entry.spec.z === 41);
   terminal.columns = 100;
-  const covered = (at: string) => {
-    fullScreen.draw();
-    fullScreen.draw();
+  /** After `frames` frames, the marks cover the tags' cells; after one frame, no mark is off its word. */
+  const covered = (at: string, frames = 2) => {
+    for (let frame = 0; frame < frames; frame++) fullScreen.draw();
     const tags = wordTargets();
     checkTags(name, 100, tags);
     const marks = ours().find((entry) => entry.spec.z === 40)?.drawn;
@@ -500,6 +500,7 @@ let inspected = 0;
       for (let x = 0; x < terminal.columns; x++) {
         const cell = `${y}:${x}`;
         const drawn = marks.stage.covers(x - marks.box.x, y - marks.box.y);
+        if (frames === 1 && !drawn) continue;
         if (drawn !== want.has(cell)) fail(name, `${at}: cell ${cell} ${drawn ? "marked with no tag" : "of a tag not marked"}`);
       }
     }
@@ -514,7 +515,25 @@ let inspected = 0;
   covered("at the end");
   viewport.transcript.scrollTo(Math.max(0, viewport.transcript.scrollTop - 7), { disableFollow: true });
   covered("scrolled up 7 rows");
+  // Three rows above the editor appear: the transcript's box moves, and pi's last layout is a frame behind.
+  const banner = new Text("one\ntwo\nthree", 0, 0);
+  widgetRows.addChild(banner);
+  Reflect.set(fullScreen, "contentChanged", true);
+  covered("the frame three rows appear above the editor", 1);
+  covered("a frame after that");
+  widgetRows.removeChild(banner);
+  Reflect.set(fullScreen, "contentChanged", true);
+  covered("the frame they go", 1);
+  // A word moves, and esc comes before the frame it asked for: closed, it asks pi for nothing more.
+  let renders = 0;
+  attachScreenLayers({ requestRender: () => void renders++, theme });
+  viewport.transcript.scrollTo(Math.max(0, viewport.transcript.scrollTop - 3), { disableFollow: true });
+  fullScreen.draw();
   const consumed = keys[0]?.("\x1b");
+  const rendersAtClose = renders;
+  await new Promise((done) => setTimeout(done, 5));
+  if (renders > rendersAtClose) fail(name, `closed, it still asked pi for ${renders - rendersAtClose} frames`);
+  attachScreenLayers({ requestRender: () => {}, theme });
   if (!consumed?.consume) fail(name, "esc was not taken");
   fullScreen.draw();
   if (ours().length || keys.length || clockFrames() !== owners) fail(name, `after esc: ${ours().length} layers, ${keys.length} key handlers, ${clockFrames()} frame owners (${owners} before)`);
