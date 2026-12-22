@@ -95,7 +95,7 @@ const PRESENT: Record<string, (loaded: Loaded) => boolean> = {
   planSteps: (loaded) => loaded.tools.has("update_plan"),
   phaseLine: (loaded) => loaded.widgets.has("phase-line"),
   // The turn waits on a prompt, so the last title has the ! mark.
-  titleState: (loaded) => / ! /.test(loaded.titles.at(-1) ?? ""),
+  titleState: (loaded) => /^! /.test(loaded.titles.at(-1) ?? ""),
   chatAnimations: (loaded) => loaded.tools.has("show_animation"),
   // overlays owns the screen layer; confetti is only /confetti, which falls back to a chat entry without it.
   overlays: () => patchStates().get("screen fx")?.state === "held",

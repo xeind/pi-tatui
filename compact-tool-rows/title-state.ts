@@ -12,7 +12,7 @@ import { ProcessTerminal, visibleWidth } from "@earendil-works/pi-tui";
 import { currentMotion, onMotionChange, runFrames, stopFrames } from "./frame-clock.ts";
 import { guardedCall, patchMethod } from "./pi-patches.ts";
 import { pluginEnabled } from "./plugins.ts";
-import { type RunState, TITLE_PREFIX, piTitle, titleMark, withoutControls } from "./title-format.ts";
+import { type RunState, piTitle, titleMark, withoutControls } from "./title-format.ts";
 
 const ORIGINAL = Symbol.for("pi-tatui.original.ProcessTerminal.setTitle");
 type SetTitle = (this: unknown, title: string) => void;
@@ -61,7 +61,7 @@ function write(title: string): void {
 function draw(now: number): boolean {
   if (!target || yielded) return false;
   const width = Math.max(1, process.stdout.columns || 80);
-  const title = fitted(`${TITLE_PREFIX} ${titleMark(state, now, currentMotion())} ${withoutControls(target.name())}`, width);
+  const title = fitted(`${titleMark(state, now, currentMotion())} ${withoutControls(target.name())}`, width);
   if (title !== lastTitle) write(title);
   lastTitle = title;
   return state === "working" && currentMotion() === "full";

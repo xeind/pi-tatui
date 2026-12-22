@@ -57,7 +57,7 @@ const expect = (ok: boolean, what: string) => {
   if (!ok) failures.push(what);
 };
 const last = () => titles.at(-1) ?? "";
-const mark = () => last().split(" ")[1];
+const mark = () => last().split(" ")[0];
 const spinnerAt = (ms: number) => TITLE_SPINNER[Math.floor(ms / 250) % TITLE_SPINNER.length];
 
 /** Load the extensions and start a session, as pi does after each shutdown (quit, reload, a session switch). */
@@ -74,7 +74,7 @@ function startSession(): void {
 // (interactive-mode.js rebindCurrentSession); the mark goes back on at once.
 startSession();
 terminal.setTitle("π - project-x");
-expect(last() === "π > project-x", `after pi wrote its own title at start the title is ${JSON.stringify(last())}, want "π > project-x"`);
+expect(last() === "> project-x", `after pi wrote its own title at start the title is ${JSON.stringify(last())}, want "> project-x"`);
 expect(FRAMES.size === 0, `${FRAMES.size} frame owners on the user's turn`);
 send("agent_start");
 expect(mark() === spinnerAt(clock), `working: mark ${mark()}, want ${spinnerAt(clock)}`);
@@ -113,7 +113,7 @@ expect(mark() === ">", `the question was answered on the user's turn: mark ${mar
 sessionName = "fix login";
 terminal.setTitle("π - fix login - project-x");
 send("session_info_changed", { name: sessionName });
-expect(last() === "π > fix login", `renamed: ${JSON.stringify(last())}`);
+expect(last() === "> fix login", `renamed: ${JSON.stringify(last())}`);
 
 // 4b. Another extension's title stays over turns, until pi writes its own.
 ui.setTitle("build: running");
@@ -121,7 +121,7 @@ send("agent_start");
 send("agent_settled", { aborted: false });
 expect(last() === "build: running" && FRAMES.size === 0, `another extension's title was written over: ${JSON.stringify(last())}, ${FRAMES.size} owners`);
 terminal.setTitle("π - fix login - project-x");
-expect(last() === "π > fix login", `after pi wrote its own title again: ${JSON.stringify(last())}`);
+expect(last() === "> fix login", `after pi wrote its own title again: ${JSON.stringify(last())}`);
 
 // 5. Reduced and off: a still `:` and no owner.
 for (const motion of ["reduced", "off"] as const) {
