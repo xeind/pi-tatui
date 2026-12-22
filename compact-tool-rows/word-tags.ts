@@ -8,6 +8,7 @@
 // dropped, so a tag's text always stands at its row and column.
 //
 // The registry lives on globalThis, so an extension's copy of pi-tatui/draw reads the same map.
+import { AssistantMessageComponent, CompactionSummaryMessageComponent, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { type Component, Container, MouseRegion, ScrollView } from "@earendil-works/pi-tui";
 import { type ScreenLayerSpec, layerRegistry } from "./chat-animation/screen-layer.ts";
 import { type LocalWord, type WordFilter, type WordHint, type WordTag, columnOffset, findHints, holdsAt, keepTag, lineCells } from "./word-tags-format.ts";
@@ -134,7 +135,8 @@ type Surface = { lines: readonly string[]; x: number; y: number; clip: Rect; rig
  * The tags of a view (on row `row` of the surface), once its rows and column there are confirmed.
  * `own` is what the view drew this frame: what its parent kept of it, else what its render returned.
  */
-function placeView(entry: ViewWords, own: readonly string[] | undefined, row: number, surface: Surface, out: WordTag[]): void {
+function placeView(entry: ViewWords, own: readonly string[] | undefined, row: number, surface: Surface, out: WordTag[], under: string | undefined): void {
+  const source = entry.source === MARKDOWN ? (under ?? MARKDOWN) : entry.source;
   if (!own?.length) return;
   const { lines, clip } = surface;
   // Rows that are off screen are not searched: the view's words there are not targets.
@@ -156,33 +158,45 @@ function placeView(entry: ViewWords, own: readonly string[] | undefined, row: nu
     let cells = rowCells.get(word.row);
     if (!cells) rowCells.set(word.row, (cells = lineCells(line)));
     if (!holdsAt(cells, dx + word.col, word.text)) continue;
-    out.push({ kind: word.kind, text: word.text, row: y, col: x, width: word.width, source: entry.source, ...(word.meta ? { meta: word.meta } : {}) });
+    out.push({ kind: word.kind, text: word.text, row: y, col: x, width: word.width, source, ...(word.meta ? { meta: word.meta } : {}) });
   }
 }
+
+/** What a Markdown's words are named by the message it is in; "markdown" outside these. */
+export const MARKDOWN = "markdown";
+const sourceOf = (component: object): string | undefined =>
+  component instanceof AssistantMessageComponent
+    ? "reply"
+    : component instanceof UserMessageComponent
+      ? "your message"
+      : component instanceof CompactionSummaryMessageComponent
+        ? "compaction summary"
+        : undefined;
 
 /**
  * The tagged views in `component` (on row `row` of the surface) and in what it holds, a few levels
  * down: a Container's children each on the row it drew them at, a MouseRegion's child, and a child
  * drawn its own way found by its rows (pi's ToolExecutionComponent puts a blank line first).
  */
-function walk(component: unknown, row: number, surface: Surface, out: WordTag[], drawnLines?: readonly string[], depth = 0): void {
+function walk(component: unknown, row: number, surface: Surface, out: WordTag[], drawnLines?: readonly string[], under?: string, depth = 0): void {
   if (!component || typeof component !== "object" || depth > 8) return;
+  under = sourceOf(component) ?? under;
   const entry = wordsOf(component);
-  if (entry) placeView(entry, drawnLines ?? entry.lines, row, surface, out);
-  if (component instanceof MouseRegion) walk(Reflect.get(component, "child"), row, surface, out, drawnLines, depth + 1);
+  if (entry) placeView(entry, drawnLines ?? entry.lines, row, surface, out, under);
+  if (component instanceof MouseRegion) walk(Reflect.get(component, "child"), row, surface, out, drawnLines, under, depth + 1);
   const children = Reflect.get(component, "children");
   if (!Array.isArray(children)) return;
   const drawn = childLinesOf(component);
   let at = row;
   children.forEach((child, i) => {
     if (drawn && drawn.children[i] === child) {
-      walk(child, at, surface, out, drawn.parts[i], depth + 1);
+      walk(child, at, surface, out, drawn.parts[i], under, depth + 1);
       at += drawn.parts[i].length;
       return;
     }
     const own = childLinesOf(child)?.lines ?? (child && typeof child === "object" ? registry.views.get(child)?.lines : undefined);
     const found = own?.length ? findRows(surface.lines, own, at) : undefined;
-    walk(child, found ?? at, surface, out, found === undefined ? undefined : own, depth + 1);
+    walk(child, found ?? at, surface, out, found === undefined ? undefined : own, under, depth + 1);
     if (found !== undefined && own) at = found + own.length;
   });
 }

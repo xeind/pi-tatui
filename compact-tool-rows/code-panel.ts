@@ -17,7 +17,7 @@ import { rowTheme } from "./drawing.ts";
 import { patchMethod, patchStates } from "./pi-patches.ts";
 import { SHELL_LANGUAGES, shellTokens, type ShellPart } from "./shell-format.ts";
 import { markdownWords } from "./word-hints.ts";
-import { tagWords } from "./word-tags.ts";
+import { MARKDOWN, tagWords } from "./word-tags.ts";
 import { type WordHint, findHints } from "./word-tags-format.ts";
 
 const ORIGINAL = Symbol.for("code-panel:original-render-token");
@@ -153,7 +153,7 @@ export function registerCodePanel(pi: ExtensionAPI): void {
     const markdown = this as unknown as Component;
     if (!tagged.has(markdown)) {
       tagged.add(markdown);
-      tagWords(markdown, "reply", (lines) => (patchStates().get("code panel")?.state === "held" ? proseWords(lines, markdownWords(renderedTokens(markdown))) : []));
+      tagWords(markdown, MARKDOWN, (lines) => (patchStates().get("code panel")?.state === "held" ? proseWords(lines, markdownWords(renderedTokens(markdown))) : []));
     }
     if (token.type === "blockquote" && ui?.theme && !this.theme[QUOTE_EDGE]) {
       const edge = quoteEdge(rowTheme(ui.theme));

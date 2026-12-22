@@ -1105,7 +1105,8 @@ class CallView implements Component {
       if (!drawn) {
         // The verb names the tool; one call's summary is its command or its file; the duration ends the row.
         const at = lines.length;
-        wordHints.push({ kind: "tool", row: at, text: verb.trim(), from: pad.length, meta: { id: group.ids[0], tool: records[0].toolName } });
+        // A call held at pi's confirm prompt says "Approve?": no tool's name.
+        if (!awaiting) wordHints.push({ kind: "tool", row: at, text: verb.trim(), from: pad.length, meta: { id: group.ids[0], tool: records[0].toolName } });
         const restKind = only?.toolName === "bash" ? "command" : onePath ? "path" : undefined;
         const restWord = restText.replace(/^…\/?|…$/g, "").trim();
         if (only && restKind && restWord) {

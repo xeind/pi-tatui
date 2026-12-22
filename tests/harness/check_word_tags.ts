@@ -327,6 +327,38 @@ if (PATCH_OFF) {
   documentRows.removeChild(later);
 }
 
+// A call held at pi's confirm prompt: its row says "Approve?", which is no tool's name.
+{
+  const name = "awaiting approval";
+  terminal.columns = 100;
+  const held = one({ tool: "bash", args: { command: "git push origin main" } });
+  emit("ui_prompt_start", { kind: "confirm", title: "Allow git push?" });
+  documentRows.addChild(held);
+  Reflect.set(fullScreen, "contentChanged", true);
+  fullScreen.draw();
+  const tags = wordTargets((tag) => tag.source === "tool row").map((tag) => `${tag.kind}:${tag.text}`);
+  if (tags.some((tag) => tag.endsWith("Approve?"))) fail(name, `tags ${JSON.stringify(tags)}`);
+  if (!tags.includes("command:git push origin main")) fail(name, `no command tag: ${JSON.stringify(tags)}`);
+  emit("ui_prompt_end", {});
+  documentRows.removeChild(held);
+}
+
+// Markdown outside a reply (your own message) keeps its words, named for where they are.
+{
+  const name = "your message";
+  terminal.columns = 100;
+  const yours = new piModule.UserMessageComponent("please run `npm test`", piModule.getMarkdownTheme(), 1);
+  const answer = reply("Ran `npm test`.");
+  documentRows.addChild(yours);
+  documentRows.addChild(answer);
+  Reflect.set(fullScreen, "contentChanged", true);
+  fullScreen.draw();
+  const sources = wordTargets("code").map((tag) => tag.source).join(" ");
+  if (sources !== "your message reply") fail(name, `code tags come from ${JSON.stringify(sources)}, not "your message reply"`);
+  documentRows.removeChild(yours);
+  documentRows.removeChild(answer);
+}
+
 // The input box: whatever editor pi draws is tagged where it is drawn, another extension's (it types
 // in capitals) and pi's own alike; typing and the cursor are the editor's own.
 {

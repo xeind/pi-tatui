@@ -133,7 +133,8 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
 - **Word map.** pi-tatui knows which words on screen can take an effect, and where: tool
   names, commands, paths, exit codes and durations in tool rows and bash boxes; agent keys and
   roles, states, durations and checks in the subagent tree, the board, finish lines and toasts;
-  inline code, bold text, links and headings in replies (while the code panel patch holds); and
+  inline code, bold text, links and headings in replies and your messages (while the code
+  panel patch holds); and
   in the input box, `@file`, a leading `/command` and the words you list in `"keywords"`.
   `/tatui-words` underlines each in its kind's colour with a legend of counts on the top row;
   esc closes it. The input box is tagged where pi draws it, pi's own editor or another
