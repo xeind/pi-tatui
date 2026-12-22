@@ -95,6 +95,16 @@ export function classifyGitCommand(command: string): GitCommandSpec | undefined 
   return specs[0];
 }
 
+/**
+ * Whether a push reported that its refs moved, or had nothing to move. Its ref lines stand under
+ * "To <remote>"; a fetch prints lines like them under "From <remote>".
+ */
+function pushLanded(output: string): boolean {
+  if (/^Everything up-to-date$/m.test(output)) return true;
+  const report = /^To \S.*$([^]*)/m.exec(output)?.[1] ?? "";
+  return /^ [ +*-] (?:\[[^\]]+\]|[0-9a-f]{7,}\.{2,3}[0-9a-f]{7,})\s/m.test(report);
+}
+
 /** Parse real git stdout/stderr into structured outcome details with safe fallbacks. */
 export function parseGitOutcome(
   spec: GitCommandSpec,
@@ -122,7 +132,8 @@ export function parseGitOutcome(
   };
 
   if (spec.op === "push" || spec.op === "chained") {
-    if (failed || /!\s+\[rejected\]|non-fast-forward|failed to push/i.test(clean)) {
+    // The command can fail after its push landed: `git push && npm test`.
+    if (/!\s+\[(?:remote )?rejected\]|non-fast-forward|failed to push/i.test(clean) || (failed && !pushLanded(clean))) {
       return { ...base, kind: "rejected", note: /non-fast-forward/i.test(clean) ? "rejected (non-fast-forward)" : "rejected" };
     }
     if (spec.forced || /\(forced update\)|\+\s+[0-9a-f]+\.\.\.[0-9a-f]+/i.test(clean)) {

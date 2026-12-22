@@ -61,3 +61,20 @@ test("parseGitOutcome extracts commit hash, stats, forced/rejected push, and reb
   assert.equal(conflict.kind, "conflict");
   assert.match(conflict.note ?? "", /src\/auth\.ts/);
 });
+
+test("a failed command after a push that landed does not make the push rejected", () => {
+  const spec = classifyGitCommand("git push origin main && npm test")!;
+  const landed = "To github.com:x/y.git\n   1413b23..f79512c  main -> main\nFAIL src/auth.test.ts\n";
+  assert.equal(parseGitOutcome(spec, landed, true, false).kind, "ok");
+  assert.equal(parseGitOutcome(spec, "To github.com:x/y.git\n * [new branch]      feat -> feat\nFAIL src/auth.test.ts\n", true, false).kind, "ok");
+  assert.equal(parseGitOutcome(spec, "Everything up-to-date\nFAIL src/auth.test.ts\n", true, false).kind, "ok");
+  assert.equal(parseGitOutcome(spec, "To github.com:x/y.git\n + 1413b23...f79512c main -> main (forced update)\nFAIL src/auth.test.ts\n", true, false).kind, "forced");
+
+  // One ref lands and another does not: the push failed.
+  for (const refused of [" ! [rejected]        next -> next (fetch first)", " ! [remote rejected] next -> next (pre-receive hook declined)"]) {
+    assert.equal(parseGitOutcome(spec, `To github.com:x/y.git\n   1413b23..f79512c  main -> main\n${refused}\nerror: failed to push some refs\n`, true, false).kind, "rejected");
+  }
+  // No line from git says that the push landed.
+  assert.equal(parseGitOutcome(spec, "fatal: unable to access 'https://github.com/x/y.git/'\n", true, false).kind, "rejected");
+  assert.equal(parseGitOutcome(classifyGitCommand("git pull && git push")!, "From github.com:x/y\n   1413b23..f79512c  main       -> origin/main\nCONFLICT (content): Merge conflict in a.ts\n", true, false).kind, "rejected");
+});
