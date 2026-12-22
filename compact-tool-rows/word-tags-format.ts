@@ -21,9 +21,10 @@ export type WordTag = { kind: WordKind; text: string; row: number; col: number; 
  * the last one found, so a view lists them left to right and a second "src" is not taken for the first.
  * A hint with no row is in flowing text (a reply): it is searched from where the last such hint
  * ended, across rows. A `styled` hint is found only where a style starts at its first cell, so inline
- * code is not taken from the same letters in the plain text before it.
+ * code is not taken from the same letters in the plain text before it. A `last` hint is found at its
+ * last place on its row, for a note at the right whose words may also stand in the text before it.
  */
-export type WordHint = { kind: WordKind; row?: number; text: string; from?: number; styled?: boolean; meta?: Readonly<Record<string, string | number>> };
+export type WordHint = { kind: WordKind; row?: number; text: string; from?: number; styled?: boolean; last?: boolean; meta?: Readonly<Record<string, string | number>> };
 
 /** A word found in a view's lines: a hint with its row and column. */
 export type LocalWord = WordHint & { row: number; col: number; width: number };
@@ -70,9 +71,18 @@ export function styledCells(line: string): { cells: string[]; styled: boolean[] 
 /** `text` as cells, the way lineCells lays out a line. */
 export const textCells = (text: string): string[] => lineCells(text);
 
-/** The first column at or after `from` where `cells` hold `word` (cells too), and `starts` allows it; or -1. */
-export function findCells(cells: readonly string[], word: readonly string[], from = 0, starts?: readonly boolean[]): number {
+/**
+ * The first column at or after `from` where `cells` hold `word` (cells too), and `starts` allows it;
+ * the last such column with `last`; or -1.
+ */
+export function findCells(cells: readonly string[], word: readonly string[], from = 0, starts?: readonly boolean[], last = false): number {
   if (!word.length) return -1;
+  if (last) {
+    for (let at = cells.length - word.length; at >= Math.max(0, from); at--) {
+      if ((!starts || starts[at]) && word.every((cell, i) => cells[at + i] === cell)) return at;
+    }
+    return -1;
+  }
   outer: for (let at = Math.max(0, from); at + word.length <= cells.length; at++) {
     if (starts && !starts[at]) continue;
     for (let i = 0; i < word.length; i++) if (cells[at + i] !== word[i]) continue outer;
@@ -102,7 +112,7 @@ export function findHints(lines: readonly string[], hints: readonly WordHint[]):
     const word = textCells(hint.text);
     const at = (row: number, from: number) => {
       const { cells, styled } = cellsOf(row);
-      return findCells(cells, word, from, hint.styled ? styled : undefined);
+      return findCells(cells, word, from, hint.styled ? styled : undefined, hint.last);
     };
     if (hint.row === undefined) {
       for (let row = flow.row; row < lines.length; row++) {

@@ -2,10 +2,14 @@
 // and role, its state, how long it ran, its checks. Each list runs left to right along its row, the
 // order findHints searches in. A word the width cut off is simply not found.
 import { formatDuration } from "./format.ts";
-import type { BoardItem } from "./subagent-board.ts";
+import { type BoardItem, boardName, boardShows } from "./subagent-board.ts";
 import type { FinishRecord } from "./subagent-finish.ts";
 import { type AgentCall, type AgentState, isExplicitKey } from "./subagent-format.ts";
-import { type WordHint, type WordKind, lineCells } from "./word-tags-format.ts";
+import { type WordHint, type WordKind, findCells, lineCells, textCells } from "./word-tags-format.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+
+/** Below this width the subagent tree drops an agent's note and leads no working row with its key (subagent-tree.ts). */
+export const TREE_NARROW_WIDTH = 63;
 
 /** A finish line's words, or a finish toast's: key, agent, state, duration, checks. */
 export function finishWords(record: FinishRecord, row = 0): WordHint[] {
@@ -19,19 +23,25 @@ export function finishWords(record: FinishRecord, row = 0): WordHint[] {
   return words;
 }
 
+/** How an agent's row is laid out: its width, and whether an asking agent shows a pill (no note). */
+export type AgentRowLayout = { width: number; pill: boolean };
+
 /**
- * An agent's row in the subagent tree: its role, its key when the row leads with it, the state its
- * note names (failed, asking), and how long it ran.
+ * An agent's row in the subagent tree: its role; its key when the row leads with it (an explicit key,
+ * on an ended row, or a working one wide enough); the state its note names (failed, asking), found at
+ * the right where the note stands; and how long it ran.
  */
-export function agentRowWords(call: AgentCall, state: AgentState, row: number, now: number): WordHint[] {
+export function agentRowWords(call: AgentCall, state: AgentState, row: number, now: number, layout: AgentRowLayout): WordHint[] {
   const meta = { key: call.key };
+  const narrow = layout.width < TREE_NARROW_WIDTH;
   const words: WordHint[] = [{ kind: "agent", row, text: call.agent ?? "command", meta: { ...meta, agent: call.agent ?? "command" } }];
-  if (isExplicitKey(call.key)) words.push({ kind: "agent", row, text: call.key, meta });
-  const note = state === "failed" ? (call.result?.status ?? "failed") : state === "asking" ? "asking" : undefined;
-  if (note) words.push({ kind: "state", row, text: note, meta });
+  const keyed = isExplicitKey(call.key) && (state === "done" || state === "failed" || (state === "working" && !narrow));
+  if (keyed) words.push({ kind: "agent", row, text: call.key, meta });
+  const note = narrow ? undefined : state === "failed" ? (call.result?.status ?? "failed") : state === "asking" && !layout.pill ? "asking" : undefined;
+  if (note) words.push({ kind: "state", row, text: note, last: true, meta });
   const ran = state === "queued" || call.startedAt === undefined ? undefined : (call.endedAt ?? now) - call.startedAt;
   const ranText = formatDuration(ran);
-  if (ranText) words.push({ kind: "duration", row, text: ranText, meta: { ...meta, ms: ran ?? 0 } });
+  if (ranText) words.push({ kind: "duration", row, text: ranText, last: true, meta: { ...meta, ms: ran ?? 0 } });
   return words;
 }
 
@@ -43,18 +53,30 @@ export function panelTitleWords(call: AgentCall, state: AgentState, row: number)
   ];
 }
 
-/** The board's lines: each workflow's busiest call's key and role, an asking state, and the time. */
-export function boardWords(items: readonly BoardItem[], shown: number): WordHint[] {
+/**
+ * The board's lines (as `lines` drew them): each workflow's busiest call's key and role where the
+ * line shows them, an asking state, and the time, all searched after the workflow's name.
+ */
+export function boardWords(items: readonly BoardItem[], shown: number, lines: readonly string[]): WordHint[] {
   return items.slice(0, shown).flatMap((item, row) => {
+    const line = lines[row];
+    if (line === undefined) return [];
+    const width = visibleWidth(line);
+    const cells = lineCells(line);
+    const name = textCells(boardName(item.name, width));
+    const at = findCells(cells, name);
+    if (at < 0) return [];
+    const from = at + name.length;
     const meta = { key: item.key, workflow: item.name };
+    const shows = boardShows(width);
     const words: WordHint[] = [];
-    if (item.state === "asking") words.push({ kind: "state", row, text: "asking", meta });
+    if (item.state === "asking") words.push({ kind: "state", row, text: "asking", from, meta });
     else {
-      if (isExplicitKey(item.key) && item.key !== item.name) words.push({ kind: "agent", row, text: item.key, meta });
-      words.push({ kind: "agent", row, text: item.agent, meta: { ...meta, agent: item.agent } });
+      if (shows.key && isExplicitKey(item.key) && item.key !== item.name) words.push({ kind: "agent", row, text: item.key, from, meta });
+      if (shows.agent) words.push({ kind: "agent", row, text: item.agent, from, meta: { ...meta, agent: item.agent } });
     }
     const ran = formatDuration(item.ranMs);
-    if (ran) words.push({ kind: "duration", row, text: ran, meta: { ...meta, ms: item.ranMs ?? 0 } });
+    if (ran) words.push({ kind: "duration", row, text: ran, from, last: true, meta: { ...meta, ms: item.ranMs ?? 0 } });
     return words;
   });
 }

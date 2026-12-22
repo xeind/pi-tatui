@@ -77,7 +77,7 @@ import { BOARD_LINES, boardLines, type BoardItem } from "./subagent-board.ts";
 import { markComponent } from "./scrollbar-map.ts";
 import { tagWords } from "./word-tags.ts";
 import type { WordHint } from "./word-tags-format.ts";
-import { agentRowWords, boardWords, finishWords, panelTitleWords } from "./word-hints.ts";
+import { TREE_NARROW_WIDTH, agentRowWords, boardWords, finishWords, panelTitleWords } from "./word-hints.ts";
 
 const TOOL = "subagents";
 const ACTIVITY_CHANNEL = "durable-subagents:activity";
@@ -392,7 +392,7 @@ function syncBoard(): void {
       const drawn = rowTheme(theme, "board");
       let items: BoardItem[] = [];
       const view = { render: (width: number) => boardLines((items = boardItems()), width, drawn), invalidate() {} };
-      tagWords(view, "board", () => boardWords(items, BOARD_LINES));
+      tagWords(view, "board", (lines) => boardWords(items, BOARD_LINES, lines));
       return view;
     });
     boardShown = true;
@@ -595,7 +595,7 @@ function heartbeat(state: AgentState, seen: Watched | undefined, width: number, 
 /** A pane narrower than 70 columns has no room for a heartbeat beside the summary. */
 const HEARTBEAT_MIN_WIDTH = 69;
 /** In a pane narrower than 64 columns an agent's row drops its call count and its column padding. */
-const NARROW_WIDTH = 63;
+const NARROW_WIDTH = TREE_NARROW_WIDTH;
 
 const questionOf = (call: AgentCall, workflow: Workflow): string =>
   (workflow.attention?.find((item) => item.kind === "question" && item.call === call.callId)?.text ?? "").split("\n")[0].trim();
@@ -832,7 +832,7 @@ class TreeView implements Component {
         const question = state === "asking" ? questionOf(call, workflow) : "";
         const wave = roleWave(call.agent);
         const wavePlace = wave ? calls.slice(0, index).filter((other) => roleWave(other.agent) === wave).length : 0;
-        words.push(...agentRowWords(call, state, lines.length, now));
+        words.push(...agentRowWords(call, state, lines.length, now, { width, pill: treeSettings.asking === "pill" }));
         lines.push(agentRow(call, state, task, index, wavePlace, rail(last, arm, above, theme), seen?.get(call.key), question, record, width, theme, now));
         above = arm;
         targets.push({ kind: "row", key: call.key });

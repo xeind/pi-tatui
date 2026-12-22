@@ -56,6 +56,18 @@ function glyphOf(item: BoardItem, place: number, theme: Theme): string {
   return statusGlyph("running", theme, place);
 }
 
+/** The workflow's name as its board line at `width` shows it, before anything else on the line. */
+export function boardName(name: string, width: number): string {
+  const one = oneLine(name);
+  if (width >= WIDE_WIDTH) return truncatePlain(one, WIDE_NAME, true);
+  if (width >= MEDIUM_WIDTH) return truncatePlain(one, MEDIUM_NAME);
+  // A narrow pane keeps the name up to its first colon: "bugs: panel note" is "bugs".
+  return truncatePlain(one.split(":")[0].trim() || one, NARROW_NAME);
+}
+
+/** Whether a board line at `width` names the busiest call's agent (wide), its key (wide and medium), or neither. */
+export const boardShows = (width: number): { agent: boolean; key: boolean } => ({ agent: width >= WIDE_WIDTH, key: width >= MEDIUM_WIDTH });
+
 /** One workflow's line at `width`; `place` is its place on the board, so spinners side by side move apart. */
 export function boardLine(given: BoardItem, place: number, width: number, theme: Theme): string {
   // Names, questions and commands come from outside: a tab or a line break would break the line.
@@ -68,19 +80,18 @@ export function boardLine(given: BoardItem, place: number, width: number, theme:
   let left: string;
   let right = time;
   if (width >= WIDE_WIDTH) {
-    const name = truncatePlain(item.name, WIDE_NAME, true);
+    const name = boardName(item.name, width);
     left = asking
       ? ` ${glyph} ${name}  ${theme.fg("warning", `asking: "${item.action}"`)}${theme.fg("dim", "  (↓ to answer)")}`
       : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total} done`)}   ${key}${theme.fg("dim", key ? ` · ${item.agent}` : item.agent)} ${item.action}`;
     if (!asking && item.tools > 0) right = `${theme.fg("dim", callCount(item.tools))}   ${time}`;
   } else if (width >= MEDIUM_WIDTH) {
-    const name = truncatePlain(item.name, MEDIUM_NAME);
+    const name = boardName(item.name, width);
     left = asking
       ? ` ${glyph} ${name}  ${theme.fg("warning", `asking: "${item.action}"`)}`
       : ` ${glyph} ${name}  ${theme.fg("muted", `${item.done}/${item.total}`)}  ${key ? `${key} ` : ""}${theme.fg("dim", item.action)}`;
   } else {
-    // A narrow pane keeps the name up to its first colon: "bugs: panel note" is "bugs".
-    const name = truncatePlain(item.name.split(":")[0].trim() || item.name, NARROW_NAME);
+    const name = boardName(item.name, width);
     left = asking ? ` ${glyph} ${name} ${theme.fg("warning", "asking")}` : ` ${glyph} ${name} ${theme.fg("muted", `${item.done}/${item.total}`)} ${theme.fg("dim", narrowAction(item.action))}`;
   }
   return atRightEdge(left, right, width);
