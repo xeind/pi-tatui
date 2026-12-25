@@ -356,8 +356,10 @@ const SEARCH_TOOLS = new Set(["grep", "find", "ls", "glob", "search", "rg", "fd"
 const AGENT_TOOLS = new Set(["subagents", "subagent", "task", "delegate"]);
 const DIFFING = /\bgit\s+(diff|show|log)\b/;
 const SHIPPING = /\b(git\s+(push|pull|commit|merge|rebase|tag|add|checkout|switch|branch)|gh\s+(pr|release))\b/;
-const TESTING = /\b(npm|pnpm|bun|yarn)\s+(run\s+)?test\b|\b(pytest|jest|vitest|playwright|node\s+--test|cargo\s+test|go\s+test)\b|\brun_checks\b/;
-const BUILDING = /\b(tsc|make|cargo|xcodebuild|gradle|go\s+build|swift\s+build)\b|\b(npm|pnpm|bun|yarn)\s+(run\s+)?build\b/;
+/** The start of a step, past what runs the program after it: shell keywords, assignments, sudo, npx, a shell, a path. */
+const STEP = String.raw`(?:^|[;&|(]\s*)(?:(?:!|if|then|else|elif|while|until|do|[A-Za-z_]\w*=\S*|(?:sudo|doas)(?:\s+-u\s+\S+)?|env|nice|nohup|time|xcrun|npx|bunx|(?:npm|pnpm|bun|yarn)(?:\s+(?:exec|run|x))?|(?:uv|poetry|pipenv)\s+run|(?:ba|z)?sh|python3?\s+-m|g?timeout\s+\S+|-\S+)\s+)*(?:[^\s;&|(]*/)?`;
+const TESTING = new RegExp(String.raw`${STEP}(?:(?:npm|pnpm|bun|yarn)\s+(?:run\s+)?test|pytest|jest|vitest|playwright|node\s+--test|cargo\s+test|go\s+test|run_checks)\b`);
+const BUILDING = new RegExp(String.raw`${STEP}(?:tsc|make|cargo|xcodebuild|gradle|go\s+build|swift\s+build|(?:npm|pnpm|bun|yarn)\s+(?:run\s+)?build)\b`);
 const WRITING = /\b(cat|tee)\s+>|\bsed\s+-i\b/;
 const SEARCHING = /(^|[;&|(]\s*)(rg|grep|find|fd|ls|tree)\b/;
 const READING = /(^|[;&|(]\s*)(cat|head|tail|less|wc)\b/;
@@ -376,8 +378,8 @@ export function actionLoader(action: string | undefined): LoaderName | undefined
   if (text.startsWith("editing")) return "weave";
   if (!text.startsWith("running ")) return undefined;
   const rest = text.slice("running ".length);
-  // A tool that is not bash is "running <tool>"; an MCP tool is named server__tool.
-  const tool = rest.split(/\s+/)[0].toLowerCase().replace(/^.*__/, "");
+  // A tool that is not bash is "running <tool>", one word; an MCP tool is named server__tool.
+  const tool = /\s/.test(rest) ? "" : rest.toLowerCase().replace(/^.*__/, "");
   if (EDIT_TOOLS.has(tool)) return "weave";
   if (SEARCH_TOOLS.has(tool) || tool.startsWith("web") || tool.startsWith("lsp")) return "scanner";
   if (tool === "read") return "radar-sweep";
