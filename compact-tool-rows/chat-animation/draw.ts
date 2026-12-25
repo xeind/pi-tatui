@@ -14,7 +14,7 @@ import { COMET_WAKE, EKG, stateGlyphs } from "../state-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../wave-format.ts";
 import { cardPlayMs, drawCard, kpiValue, segmentsState } from "./cards.ts";
 import { dashboardPlayMs, drawDashboard } from "./dashboard.ts";
-import { type AgentState, type ChatAnimationSpec, type GitSpec, STEP_STATUSES, type StepStatus } from "./spec.ts";
+import { type AgentState, COLOR_KINDS, type ChatAnimationSpec, type GitSpec, STEP_STATUSES, type StepStatus } from "./spec.ts";
 
 /** How long a bar takes to fill. */
 const PROGRESS_MS = 900;
@@ -318,7 +318,7 @@ export function describeAnimation(spec: ChatAnimationSpec): string {
         ].join(", ");
     }
   })();
-  const color = "color" in spec ? spec.color : undefined;
+  const color = "color" in spec && COLOR_KINDS.includes(spec.kind) ? spec.color : undefined;
   const confetti = "celebrate" in spec && spec.celebrate ? ", with confetti" : "";
   return `${spec.kind} ${what}${color ? ` (${color})` : ""}${confetti}`;
 }

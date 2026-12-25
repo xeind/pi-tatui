@@ -8,7 +8,11 @@
 //   - brailleSpark: the same glyphs before and after tui loads;
 //   - fullBar: the bar spans the width, and the high and crit markers sit under their columns;
 //   - splitGrid and panelFrame: side by side at 60/40 with a gap, or stacked; the title in the top rule;
-//   - every row fits its width, 8 to 160 columns.
+//   - every row fits its width, 8 to 160 columns;
+//   - tableSpark: a label of 16 characters draws whole where there is room, a delta of any size leaves
+//     the whole trend, and in a narrow panel no column reaches the panel's border or leaves its box;
+//   - events draw without a chart, whole at rest, under a table and on their own;
+//   - without max a bar reaches its highest marker, and its amount is the parts' own sum, 0 too.
 // Usage, from this folder: node --import ./register.mjs check_dashboard.ts
 import { performance } from "node:perf_hooks";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -239,6 +243,57 @@ const table = (width: number, rows = TABLE.rows, at: (name: string) => number = 
       }
     }
   }
+  // Events without a chart, at rest: in a panel of their own, under the table when there is one.
+  const kpis = SAMPLE.kpis.slice(0, 2);
+  const events = [...SAMPLE.events, { time: "13:37:10", text: "a last event of forty characters, in all", token: "error" }];
+  for (const [name, spec] of [["with a table", { kind: "dashboard", title: "S", kpis, table: TABLE, events }], ["alone", { kind: "dashboard", title: "S", kpis, events }]] as const) {
+    for (const width of [80, 120]) {
+      const rows = at(width, playMs(spec as never), spec);
+      const missing = events.filter((event) => !rows.some((row) => row.startsWith(`│ ${event.time} ● ${event.text}`) && row.endsWith("│")));
+      if (missing.length || !rows.some((row) => row.startsWith("╭─ EVENTS ─"))) failures.push(`events ${name}, no chart, at ${width}: ${missing.length} of ${events.length} not drawn: ${JSON.stringify(rows.slice(3))}`);
+    }
+  }
+  if (at(120, play, { kind: "dashboard", title: "S", kpis, events: [] }).length !== 4) failures.push("an empty events list draws a panel");
+
+  // A bar without max, in the segments kind, in a dashboard and through ./draw.
+  const kit = await import("../../draw.ts");
+  const open = { label: "Disk", parts: [{ label: "logs", value: 30 }], high: 70, crit: 90 };
+  {
+    const rows = fullBar(open, 5_000, 92, theme).map(plain);
+    const filled = [...rows[1]].filter((char) => char === "█").length;
+    if (filled !== 30 || rows[2].indexOf("▲") !== 71 || rows[2].lastIndexOf("▲") !== 90) failures.push(`fullBar 30 of high 70 and crit 90, no max: ${filled} of 90 filled, markers ${JSON.stringify(rows[2])}`);
+    if (!rows[0].trimEnd().endsWith("30 of 30")) failures.push(`fullBar 30 of high 70 and crit 90, no max, reads ${JSON.stringify(rows[0].trim())}`);
+    const card = at(92, 60_000, { kind: "segments", ...open })[1];
+    if ([...card].filter((char) => char === "█").length !== 16 || [...card].filter((char) => char === "┃").length !== 2) failures.push(`segments 30 of high 70 and crit 90, no max: ${JSON.stringify(card)}`);
+  }
+  {
+    const zero = plain(kit.fullBar({ label: "b", parts: [{ label: "a", value: 0 }], unit: "K" }, 5_000, 60, theme)[0]);
+    if (!zero.trimEnd().endsWith(" 0 of 0 K")) failures.push(`fullBar of parts that are all 0 reads ${JSON.stringify(zero.trim())}`);
+  }
+
+  // The table's columns: a 16-character label, a wide delta, and a value too wide for a narrow panel.
+  const tableOf = (rows: object[], unit?: string) => ({ kind: "dashboard", title: "S", kpis, table: { title: "TOOLS", unit, rows } });
+  const rowOf = (width: number, spec: object) => at(width, 60_000, spec).find((row) => row.includes("■")) ?? "";
+  if (!rowOf(160, tableOf([{ label: "mcp_github_issue", value: 1 }])).includes("mcp_github_issue ")) failures.push(`a 16-character label at 160: ${JSON.stringify(rowOf(160, tableOf([{ label: "mcp_github_issue", value: 1 }])))}`);
+  for (const last of [1_299, 250_000, 1_299.5, 123_456_789]) {
+    const row = rowOf(120, tableOf([{ label: "bash", value: 1, trend: [0, last] }]));
+    if (!new RegExp(`%[⠁-⣿]{8} +▲${last.toLocaleString("en-US")} `).test(row.replace(/% /, "%"))) failures.push(`a trend up by ${last}: ${JSON.stringify(row)}`);
+  }
+  for (const [value, unit] of [[1_234.5, "s"], [1_234_567, "tokens"], [123_456_789, "tokens"], [123_456_789_012_345, "tokens"]] as const) {
+    const bad: number[] = [];
+    for (let width = 40; width <= 160; width++) {
+      const rows = at(width, 60_000, tableOf([{ label: "subagent tools 1", value }, { label: "b", value: 1 }], unit)).slice(-4);
+      if (!rows.every((row) => row.length === width && /[╮│╯]$/.test(row)) || !/ [\d,.…]+/.test(rows[1])) bad.push(width);
+    }
+    if (bad.length) failures.push(`the table's right border is lost for ${value} ${unit} at ${bad[0]}-${bad.at(-1)}`);
+  }
+  {
+    const stage = new Stage(60, 3);
+    kit.tableSpark(stage.layer(), { x: 1, y: 0, w: 24, h: 3 }, { title: "", rows: [{ label: "subagent tool", value: 1_234_567 }] }, done, theme);
+    const rows = stage.lines(mode).map((line) => plain(line).trimEnd());
+    if (rows.some((row) => row.length > 25) || !rows[1].includes("1,234,567")) failures.push(`tableSpark in a 24-column box: ${JSON.stringify(rows)}`);
+  }
+
   const party = drawAnimation({ ...SAMPLE, celebrate: true } as never, 600, 120, theme).map(plain);
   if (party.join("\n") === at(120, 600).join("\n")) failures.push("a celebrating dashboard has no confetti");
   const celebratingPlay = playMs({ ...SAMPLE, celebrate: true } as never);

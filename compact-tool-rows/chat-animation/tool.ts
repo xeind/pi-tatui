@@ -11,7 +11,7 @@ import { pluginEnabled } from "../plugins.ts";
 import { stopFrames } from "../frame-clock.ts";
 import { describeAnimation, playMs } from "./draw.ts";
 import { type Playback, animationView, clearOfScrollbar } from "./entry.ts";
-import { AGENT_ROLES, AGENT_STATES, type ChatAnimationSpec, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
+import { AGENT_ROLES, AGENT_STATES, type ChatAnimationSpec, COLOR_KINDS, COLOR_TOKENS, GIT_OPS, GIT_RESULTS, KINDS, STEP_STATUSES, WAVE_NAMES, validateSpec } from "./spec.ts";
 
 export const CHAT_ANIMATION_TOOL = "show_animation";
 /** Animations the model may show in one agent run. */
@@ -128,13 +128,13 @@ const PARAMETERS = Type.Object({
   ),
   events: Type.Optional(
     Type.Array(Type.Object({ time: Type.String(), text: Type.String(), token: Type.Optional(StringEnum(COLOR_TOKENS)) }), {
-      description: "dashboard: up to 3 events under the chart, each a time up to 8 characters and a text up to 40",
+      description: "dashboard: up to 3 events under the chart, or in a panel of their own without one, each a time up to 8 characters and a text up to 40",
     }),
   ),
   rows: Type.Optional(Type.Array(Type.Object({ label: Type.String(), value: Type.String() }), { description: "card: 1 to 8 rows, each a label up to 16 characters and a value up to 40" })),
   footer: Type.Optional(Type.String({ description: "card: a note in its bottom rule, up to 40 characters" })),
   celebrate: Type.Optional(Type.Boolean({ description: "kpi, segments, card, dashboard: confetti as it lands; only when the user asks to celebrate or a goal they set is met" })),
-  color: Type.Optional(StringEnum(COLOR_TOKENS, { description: "A theme colour for what moves; accent by default" })),
+  color: Type.Optional(StringEnum(COLOR_TOKENS, { description: `${COLOR_KINDS.join(", ")}: a theme colour for what moves; accent by default` })),
 });
 
 type Details = { spec?: ChatAnimationSpec; landedAt?: number };

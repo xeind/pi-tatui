@@ -3,7 +3,8 @@
 //   - a refused spec returns one sentence per bad field, marked as an error, and shows nothing;
 //   - at most 2 animations a run: a third call shows nothing and says why; agent_start resets the count;
 //   - control codes, line breaks and tabs in the model's text never reach the terminal;
-//   - the result tells the model what was shown;
+//   - the result tells the model what was shown, and a colour only for the kinds that draw it, which
+//     are the kinds the schema's color names;
 //   - the tool's own row draws the animation: it plays from landedAt, then holds; a result from an hour
 //     ago draws its final frame; every row fits widths 8-160; the call itself draws no row;
 //   - "chatAnimations": false in compact-tool-rows.json leaves the tool unregistered.
@@ -25,7 +26,7 @@ type Result = { content: { type: string; text: string }[]; details: { spec?: unk
 type Tool = {
   name: string;
   description: string;
-  parameters: { properties?: Record<string, { enum?: string[] }> };
+  parameters: { properties?: Record<string, { enum?: string[]; description?: string }> };
   execute: (id: string, params: unknown, signal?: unknown, onUpdate?: unknown, ctx?: unknown) => Promise<Result>;
   renderCall: (args: unknown, theme: unknown, context: object) => { render(width: number): string[] };
   renderResult: (result: Result, options: object, theme: unknown, context: object) => { render(width: number): string[] };
@@ -114,6 +115,35 @@ for (const [result, want] of [
   [dashboard, 'Shown: dashboard "SESSION" HIGH, CONTEXT 412,000, COST $4.82, a table of 2 rows, a chart of 3 values, 1.4 s, then still.'],
 ] as const) {
   if (text(result) !== want) failures.push(`told ${JSON.stringify(text(result))}, want ${JSON.stringify(want)}`);
+}
+
+// A colour: accepted on every kind, told only where it is drawn.
+{
+  const columns = [{ label: "a", value: 1 }, { label: "b", value: 2 }];
+  const named = (tool.parameters.properties?.color?.description ?? "").match(/[a-z]+/gi) ?? [];
+  for (const spec of [
+    { kind: "progress", label: "a", value: 0.5 },
+    { kind: "flow", nodes: ["a", "b"] },
+    { kind: "wave", shape: "comet", label: "a" },
+    { kind: "steps", steps: [{ title: "a", status: "done" }, { title: "b", status: "active" }] },
+    { kind: "git", op: "push", branch: "main" },
+    { kind: "meter", label: "a", value: 1, max: 4 },
+    { kind: "sparkline", label: "a", values: [1, 2] },
+    { kind: "tests", passed: 4, failed: 1 },
+    { kind: "diff", file: "a.ts", added: 3, removed: 1 },
+    { kind: "agents", agents: [{ role: "scout", state: "working" }] },
+    { kind: "kpi", columns },
+    { kind: "segments", label: "a", parts: columns },
+    { kind: "card", title: "a", rows: [{ label: "a", value: "b" }] },
+    { kind: "dashboard", title: "a", kpis: columns, bar: { label: "a", parts: columns }, table: { title: "a", rows: columns }, chart: { title: "a", values: [1, 2] } },
+  ]) {
+    const colored = { ...spec, color: "error" };
+    const draws = [300, 3_000].some((at) => drawAnimation(spec as never, at, 100, theme).join("\n") !== drawAnimation(colored as never, at, 100, theme).join("\n"));
+    emit("agent_start");
+    const told = await tool.execute("c19", colored);
+    if (told.isError || text(told).includes("(error)") !== draws) failures.push(`${spec.kind} ${draws ? "draws" : "does not draw"} its colour; told ${JSON.stringify(text(told))}`);
+    if (named.includes(spec.kind) !== draws) failures.push(`${spec.kind} ${draws ? "draws" : "does not draw"} its colour; the schema's color reads ${JSON.stringify(tool.parameters.properties?.color?.description)}`);
+  }
 }
 
 // The row: no call row, then the animation playing from landedAt, then still.

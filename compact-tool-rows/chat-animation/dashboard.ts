@@ -9,7 +9,7 @@ import { brailleGlyphs } from "../braille-dots.ts";
 import { workingAgents } from "../agent-activity.ts";
 import { blend } from "../drawing.ts";
 import { LOADER_CELLS, loaderStyle, loaderText, packedLoader } from "../matrix-loaders.ts";
-import { cardPlayMs, cut, drawCard, kpiValue } from "./cards.ts";
+import { cardPlayMs, cut, drawCard, kpiValue, openScale } from "./cards.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import { stampRow } from "./screen-fx.ts";
 import type { DashboardSpec } from "./spec.ts";
@@ -25,11 +25,14 @@ export type BarData = { label: string; parts: { label: string; value: number; to
 
 /** Colours for rows and parts that name no token, in order. */
 export const PART_TOKENS = ["accent", "mdLink", "success", "warning", "muted"];
-const DELTA_WIDTH = 6;
+const DELTA_MIN = 6;
 const SPARK_CELLS = 8;
 const BAR_MIN = 10;
 const BAR_MAX = 40;
-const LABEL_MAX = 14;
+/** The longest label validateSpec lets a table row have. */
+const LABEL_MAX = 16;
+const LABEL_MIN = 4;
+const SHARE_WIDTH = 6;
 
 function inks(theme: Theme) {
   const colors = theme.colors as Record<string, Color | undefined>;
@@ -99,10 +102,11 @@ const SPARKS_MAX = 512;
 
 /**
  * A ranked table in `box`: swatch, label, micro-bar against the largest row, value, share of the total,
- * a braille trend and its delta (▲ in the warning colour, ▼ in success). The trend and delta drop out
- * when the box is narrow. The highlight row is tinted from an accent bar left of the box to the column
- * right of it (a panel's padding), so it meets the border. `at(name)`
- * gives each part's progress: "frame" (the header waits for 1, with the border), "row<i>", "inspect".
+ * a braille trend and its delta (▲ in the warning colour, ▼ in success). When the box is narrow the
+ * trend and delta drop out, then the micro-bar; then the labels are cut, the share drops out and the
+ * values are cut, so nothing leaves the box. The highlight row is tinted from an accent bar left of
+ * the box to the column right of it (a panel's padding), so it meets the border. `at(name)` gives each
+ * part's progress: "frame" (the header waits for 1, with the border), "row<i>", "inspect".
  */
 export function tableSpark(layer: Layer, box: Box, table: TableData, at: (name: string) => number, theme: Theme): void {
   const { color, ink } = inks(theme);
@@ -110,21 +114,31 @@ export function tableSpark(layer: Layer, box: Box, table: TableData, at: (name: 
   const total = rows.reduce((sum, row) => sum + row.value, 0) || 1;
   const top = Math.max(...rows.map((row) => row.value)) || 1;
   const unit = table.unit ? ` ${table.unit}` : "";
-  const valueWidth = Math.max(...rows.map((row) => visibleWidth(`${kpiValue(row.value, 1)}${unit}`)), visibleWidth(table.column ?? "VALUE"));
-  const labelWidth = Math.min(LABEL_MAX, Math.max(4, ...rows.map((row) => visibleWidth(row.label))));
-  const fixed = 2 + labelWidth + 1 + valueWidth + 1 + 5;
-  const trend = rows.some((row) => row.trend) && box.w - fixed >= SPARK_CELLS + 1 + DELTA_WIDTH + 1 + BAR_MIN;
-  const barWidth = Math.max(0, Math.min(BAR_MAX, box.w - fixed - (trend ? SPARK_CELLS + 1 + DELTA_WIDTH : 0) - 2));
+  const widestValue = Math.max(...rows.map((row) => visibleWidth(`${kpiValue(row.value, 1)}${unit}`)), visibleWidth(table.column ?? "VALUE"));
+  // Columns for the label, the value and the share: the box less the swatch and the gaps beside the bar.
+  const room = box.w - 4;
+  const share = room >= LABEL_MIN + widestValue + SHARE_WIDTH;
+  const shareWidth = share ? SHARE_WIDTH : 0;
+  const valueWidth = Math.max(0, Math.min(widestValue, room - LABEL_MIN - shareWidth));
+  const labelWidth = Math.min(LABEL_MAX, Math.max(LABEL_MIN, ...rows.map((row) => visibleWidth(row.label))), Math.max(LABEL_MIN, room - valueWidth - shareWidth));
+  const fixed = 2 + labelWidth + 1 + valueWidth + shareWidth;
+  const deltas = rows.map((row) => {
+    const delta = row.trend && row.trend.length > 1 ? row.trend[row.trend.length - 1] - row.trend[0] : 0;
+    return { delta, text: delta ? `${delta > 0 ? "▲" : "▼"}${kpiValue(Math.abs(delta), 1)}` : "·" };
+  });
+  const deltaWidth = Math.max(DELTA_MIN, ...deltas.map(({ text }) => visibleWidth(text)));
+  const trend = rows.some((row) => row.trend) && box.w - fixed >= SPARK_CELLS + 1 + deltaWidth + 1 + BAR_MIN;
+  const barWidth = Math.max(0, Math.min(BAR_MAX, box.w - fixed - (trend ? SPARK_CELLS + 1 + deltaWidth : 0) - 2));
   const valueX = box.x + 2 + labelWidth + 1 + barWidth + 1;
-  const shareEnd = valueX + valueWidth + 6;
+  const shareEnd = valueX + valueWidth + shareWidth;
   const right = (text: string, end: number, y: number, style: Ink) => layer.put(end - visibleWidth(text), y, text, style);
   if (at("frame") >= 1) {
     layer.put(box.x + 2, box.y, "NAME", ink("dim"));
-    right(table.column ?? "VALUE", valueX + valueWidth, box.y, ink("dim"));
-    right("SHARE", shareEnd, box.y, ink("dim"));
+    right(cut(table.column ?? "VALUE", valueWidth, "…"), valueX + valueWidth, box.y, ink("dim"));
+    if (share) right("SHARE", shareEnd, box.y, ink("dim"));
     if (trend) {
       layer.put(shareEnd + 1, box.y, "TREND", ink("dim"));
-      right("Δ", shareEnd + 1 + SPARK_CELLS + 1 + DELTA_WIDTH, box.y, ink("dim"));
+      right("Δ", shareEnd + 1 + SPARK_CELLS + 1 + deltaWidth, box.y, ink("dim"));
     }
   }
   rows.forEach((row, i) => {
@@ -145,13 +159,12 @@ export function tableSpark(layer: Layer, box: Box, table: TableData, at: (name: 
     const fill = Math.min(barWidth, Math.max(0, Math.round(springTo(0, (row.value / top) * barWidth, u))));
     layer.put(box.x + 2 + labelWidth + 1, y, "━".repeat(fill), on(ink(token)));
     layer.put(box.x + 2 + labelWidth + 1 + fill, y, "─".repeat(barWidth - fill), on(ink("border")));
-    right(`${kpiValue(row.value, Math.min(1, u))}${unit}`, valueX + valueWidth, y, on(ink(lit ? "accent" : "text", true)));
-    right(`${Math.round((row.value / total) * 100)}%`, shareEnd, y, on(ink("dim")));
+    right(cut(`${kpiValue(row.value, Math.min(1, u))}${unit}`, valueWidth, "…"), valueX + valueWidth, y, on(ink(lit ? "accent" : "text", true)));
+    if (share) right(`${Math.round((row.value / total) * 100)}%`, shareEnd, y, on(ink("dim")));
     if (trend && row.trend && row.trend.length > 1) {
       layer.put(shareEnd + 1, y, brailleSpark(row.trend, SPARK_CELLS, u), on(ink(token)));
-      const delta = row.trend[row.trend.length - 1] - row.trend[0];
-      const text = delta ? `${delta > 0 ? "▲" : "▼"}${kpiValue(Math.abs(delta), 1)}` : "·";
-      right(text, shareEnd + 1 + SPARK_CELLS + 1 + DELTA_WIDTH, y, on({ fg: color(delta > 0 ? "warning" : delta < 0 ? "success" : "dim") }));
+      const { delta, text } = deltas[i];
+      right(text, shareEnd + 1 + SPARK_CELLS + 1 + deltaWidth, y, on({ fg: color(delta > 0 ? "warning" : delta < 0 ? "success" : "dim") }));
     }
   });
   if (table.inspect && at("inspect") > 0) {
@@ -225,6 +238,9 @@ function barTimeline(parts: number): Timeline {
   return stagger(90, Array.from({ length: parts }, (_, i) => clip(`p${i}`, 450)));
 }
 
+/** Whether the dashboard draws panels under its bar: a table, a chart, or events. */
+const hasPanels = (spec: DashboardSpec) => Boolean(spec.table || spec.chart || spec.events?.length);
+
 function panelsTimeline(spec: DashboardSpec): Timeline {
   return parallel(
     clip("frame", 300),
@@ -240,7 +256,7 @@ export function dashboardPlayMs(spec: DashboardSpec): number {
   return Math.max(
     KPIS_AT + cardPlayMs({ kind: "kpi", columns: spec.kpis }),
     spec.bar ? BAR_AT + barTimeline(spec.bar.parts.length).ms : 0,
-    spec.table || spec.chart ? PANELS_AT + panelsTimeline(spec).ms : 0,
+    hasPanels(spec) ? PANELS_AT + panelsTimeline(spec).ms : 0,
     spec.celebrate ? CONFETTI_MS : 0,
   );
 }
@@ -248,6 +264,7 @@ export function dashboardPlayMs(spec: DashboardSpec): number {
 /**
  * The dashboard `elapsed` ms after it landed, at `width` columns: one line under 40 columns; else the
  * header, the KPIs, the bar, then the table and the chart side by side from 90 columns, stacked below.
+ * Events go under the chart; without one, in their own panel, below the table if there is one.
  */
 export function drawDashboard(spec: DashboardSpec, elapsed: number, width: number, theme: Theme): string[] {
   const { ink } = inks(theme);
@@ -283,7 +300,7 @@ export function drawDashboard(spec: DashboardSpec, elapsed: number, width: numbe
   const headLines = head.lines(mode).map((line, row) => (badged ? ` ${badge[row]}${line}` : line));
   const out = [...headLines, ...drawCard({ kind: "kpi", columns: spec.kpis }, elapsed - KPIS_AT, width, theme)];
   if (spec.bar) out.push(...fullBar(spec.bar, elapsed - BAR_AT, width, theme));
-  if (spec.table || spec.chart) out.push(...drawPanels(spec, elapsed - PANELS_AT, width, theme));
+  if (hasPanels(spec)) out.push(...drawPanels(spec, elapsed - PANELS_AT, width, theme));
   if (!spec.celebrate || elapsed >= CONFETTI_MS || elapsed < 0) return out;
   // Confetti over every row, stamped onto the drawn rows as the screen fx does.
   const fx = new Stage(width, out.length);
@@ -331,32 +348,34 @@ function dashboardSeed(spec: DashboardSpec): number {
   return hash >>> 0;
 }
 
-/** The table and the chart panels, `elapsed` ms into their own timeline. */
+/** The table panel and the chart panel (an events panel when there is no chart), `elapsed` ms into their own timeline. */
 function drawPanels(spec: DashboardSpec, elapsed: number, width: number, theme: Theme): string[] {
   const { ink } = inks(theme);
   const progress = panelsTimeline(spec).at(Math.max(0, elapsed));
   const at = (name: string) => (elapsed < 0 ? 0 : (progress[name] ?? 0));
   const events = spec.events ?? [];
-  const eventRows = events.length ? events.length + 1 : 0;
+  // Under a chart the events have a heading row; in a panel of their own its title is the heading.
+  const heading = spec.chart ? 1 : 0;
+  const eventRows = events.length ? events.length + heading : 0;
   const side = width >= SIDE_BY_SIDE && Boolean(spec.table && spec.chart);
   const tableH = spec.table ? spec.table.rows.length + (spec.table.inspect ? 1 : 0) + 3 : 0;
   // Side by side the chart is as tall as the table; stacked its plot is 3 rows, with its axis.
-  const chartH = spec.chart ? 4 + eventRows + 2 : 0;
+  const chartH = spec.chart ? 4 + eventRows + 2 : eventRows ? eventRows + 2 : 0;
   const [first, second] = splitGrid(width, side, [tableH, chartH]);
   const boxes = spec.table ? { table: first, chart: second } : { table: undefined, chart: { ...first, h: chartH } };
   const height = side ? first.h : tableH + chartH;
   const stage = new Stage(width, height);
   const layer = stage.layer();
   if (spec.table && boxes.table) tableSpark(layer, panelFrame(layer, boxes.table, spec.table.title, at("frame"), theme), spec.table, at, theme);
-  if (spec.chart) {
-    const box = panelFrame(layer, boxes.chart, spec.chart.title, at("frame"), theme);
+  if (chartH) {
+    const box = panelFrame(layer, boxes.chart, spec.chart?.title ?? "EVENTS", at("frame"), theme);
     const plotH = box.h - eventRows;
-    areaChart(layer, { ...box, h: plotH }, spec.chart, at("chart"), theme);
+    if (spec.chart) areaChart(layer, { ...box, h: plotH }, spec.chart, at("chart"), theme);
     events.forEach((event, i) => {
       const u = at(`event${i}`);
       if (u <= 0) return;
-      const y = box.y + plotH + 1 + i;
-      if (i === 0) layer.put(box.x, y - 1, "EVENTS", ink("dim"));
+      const y = box.y + plotH + heading + i;
+      if (heading && i === 0) layer.put(box.x, y - 1, "EVENTS", ink("dim"));
       const textX = box.x + visibleWidth(event.time) + 3;
       layer.put(box.x, y, event.time, ink("dim"));
       layer.put(textX - 2, y, "●", ink(event.token ?? "accent"));
@@ -377,9 +396,9 @@ export function fullBar(bar: BarData, elapsed: number, width: number, theme: The
   const stage = new Stage(width, 3);
   const layer = stage.layer();
   const total = bar.parts.reduce((sum, part) => sum + part.value, 0);
-  const scale = bar.max ?? (total || 1);
+  const scale = bar.max ?? openScale(total, bar.high, bar.crit);
   const unit = bar.unit ? ` ${bar.unit}` : "";
-  const amount = `${kpiValue(total, 1)} of ${kpiValue(scale, 1)}${unit}`;
+  const amount = `${kpiValue(total, 1)} of ${kpiValue(bar.max ?? total, 1)}${unit}`;
   const past = bar.crit !== undefined && total >= bar.crit ? "error" : bar.high !== undefined && total >= bar.high ? "warning" : "dim";
   const fits = visibleWidth(amount) + 4 <= width;
   layer.put(1, 0, cut(bar.label, width - 2 - (fits ? visibleWidth(amount) + 2 : 0), "…"), ink("dim"));

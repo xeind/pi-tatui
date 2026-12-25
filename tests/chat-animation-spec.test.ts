@@ -149,6 +149,15 @@ test("dashboard: the sample, and only title and kpis required", () => {
   assert.deepEqual(errors({ kind: "dashboard", title: "x".repeat(25), kpis: [] }), ["title has 25 characters; at most 24", "kpis must list 2 to 4 columns"]);
 });
 
+test("saved specs stay accepted: events without a chart, markers above the parts' sum, a colour on any kind", () => {
+  const { chart: _chart, ...chartless } = DASHBOARD;
+  assert.deepEqual(errors(chartless), []);
+  const bar = { label: "Disk", parts: [{ label: "logs", value: 30 }], high: 70, crit: 90 };
+  assert.deepEqual(errors({ kind: "segments", ...bar, color: "error" }), []);
+  assert.deepEqual(errors({ ...DASHBOARD, bar, color: "error" }), []);
+  assert.deepEqual(errors({ kind: "meter", label: "Disk", value: 1, max: 2, color: "error" }), []);
+});
+
 test("dashboard: badge is subagents or left out", () => {
   assert.deepEqual(errors({ ...DASHBOARD, badge: "subagents" }), []);
   assert.deepEqual(errors({ ...DASHBOARD, badge: "spinner" }), ['badge must be "subagents"']);

@@ -12,6 +12,8 @@ export const PLAY_MAX_MS = 3_000;
 export const KINDS = ["progress", "flow", "wave", "steps", "git", "meter", "sparkline", "tests", "diff", "agents", "kpi", "segments", "card", "dashboard"] as const;
 /** The cards: the kinds that may throw confetti as they land (`celebrate: true`). */
 export const CARD_KINDS = ["kpi", "segments", "card", "dashboard"] as const;
+/** The kinds that draw their `color`; every kind accepts one. */
+export const COLOR_KINDS: readonly string[] = ["progress", "flow", "wave", "steps", "sparkline", "agents", "kpi", "card"] satisfies (typeof KINDS)[number][];
 export const GIT_OPS = ["push", "pull", "commit", "merge", "branch", "rebase"] as const;
 export const GIT_RESULTS = ["ok", "rejected", "conflict"] as const;
 /** The waves a `wave` may take: pi-tatui's row shapes, and the border's comet wake and ekg. */
@@ -61,7 +63,8 @@ export type SegmentsSpec = {
 export type CardSpec = { kind: "card"; title: string; rows: { label: string; value: string }[]; footer?: string; celebrate?: boolean; color?: ColorToken };
 /**
  * A dashboard: a header with a status badge, key figures, a full-width bar, and a ranked table and an
- * area chart with events, side by side or stacked. Only the title and the figures are required.
+ * area chart with events, side by side or stacked; without a chart the events have a panel. Only the
+ * title and the figures are required.
  */
 export type DashboardSpec = {
   kind: "dashboard";

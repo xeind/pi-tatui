@@ -50,10 +50,15 @@ export function kpiValue(value: number | string, share: number): string {
   return (share >= 1 ? value : value * share).toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
+/** What a bar without a max spans: its parts, or up to its highest marker when that is more. */
+export function openScale(total: number, high = 0, crit = 0): number {
+  return Math.max(total, high, crit) || 1;
+}
+
 /** The segments' total, the scale the bar spans, and whether the total passed high or crit. */
 export function segmentsState(spec: SegmentsSpec): { total: number; scale: number; past?: "high" | "crit" } {
   const total = spec.parts.reduce((sum, part) => sum + part.value, 0);
-  const scale = spec.max ?? (total || 1);
+  const scale = spec.max ?? openScale(total, spec.high, spec.crit);
   const past = spec.crit !== undefined && total >= spec.crit ? "crit" : spec.high !== undefined && total >= spec.high ? "high" : undefined;
   return { total, scale, past };
 }
