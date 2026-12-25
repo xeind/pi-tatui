@@ -4,7 +4,8 @@
 //     and through confettiPixels and confettiDots on pixelLayer and fxLayer alike, and is gone before
 //     CONFETTI_MS;
 //   - each of the 4 examples in examples/draw/ loads with a fake pi and draws inside its width,
-//     8 to 160 columns, while it plays and at rest, and holds still at rest;
+//     8 to 160 columns, while it plays and at rest, and holds still at rest; under motion "reduced"
+//     and "off" the orbit entry draws its last frame at once and asks for no frames;
 //   - the corner-note example falls back to a notice without the screen fx patch; with it, its layer
 //     fits every screen from 8 to 160 columns, stops asking for frames once it has slid in, shows its
 //     ✕, and a click on the ✕ takes it away.
@@ -173,6 +174,18 @@ const load = async (file: string) => ((await import(`../../examples/draw/${file}
     }
     if (frames.size < 4) failures.push(`orbit-entry barely moved: ${frames.size} frames`);
     sweep("orbit-entry", () => view, landed, [0, 700, 5_000]);
+    const rest = view.render(60).join("\n");
+    const { drawFrames, setMotion } = await import("../../compact-tool-rows/frame-clock.ts");
+    const owners = (globalThis as Record<symbol, { frames: Map<object, (now: number) => boolean> }>)[Symbol.for("pi-animations.frame-clock")].frames;
+    drawFrames(owners, clock);
+    for (const motion of ["reduced", "off"] as const) {
+      setMotion(motion);
+      clock = landed;
+      const first = renderer(stored, { expanded: false }, theme).render(60);
+      if (first.join("\n") !== rest) failures.push(`orbit-entry under motion ${motion} first draws ${JSON.stringify(first.map((line) => line.replace(/\x1b\[[0-9;:]*m/g, "")))}`);
+      if (owners.size) failures.push(`orbit-entry under motion ${motion} asks for frames`);
+    }
+    setMotion("full");
   }
 }
 

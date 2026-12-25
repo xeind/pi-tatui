@@ -2,7 +2,7 @@
 // draws a rule, then three dots that spring into place one after another, and holds still once the
 // timeline ends. The shared frame clock asks for each frame and stops when the timeline is over.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { FRAME_MS, Stage, clip, runFrames, sequence, springTo, stagger } from "pi-tatui/draw";
+import { FRAME_MS, Stage, clip, currentMotion, runFrames, sequence, springTo, stagger } from "pi-tatui/draw";
 
 const ENTRY = "example.orbit";
 const TIMELINE = sequence(clip("rule", 400), stagger(150, [clip("a", 500), clip("b", 500), clip("c", 500)]));
@@ -22,7 +22,8 @@ export default function (pi: ExtensionAPI): void {
     const owner = {};
     return {
       render(width: number): string[] {
-        const elapsed = Date.now() - landed;
+        // Under motion "reduced" or "off" the last frame draws at once.
+        const elapsed = currentMotion() === "full" ? Date.now() - landed : TIMELINE.ms;
         if (elapsed < TIMELINE.ms) runFrames(owner, (now) => (requestRender?.(), now - landed <= TIMELINE.ms + FRAME_MS));
         const at = TIMELINE.at(Math.min(elapsed, TIMELINE.ms));
         const span = Math.max(4, Math.min(40, width - 2));

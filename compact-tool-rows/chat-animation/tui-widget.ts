@@ -26,10 +26,13 @@ export function tuiWidget<T>(ctx: ExtensionContext, key: string, spec: TuiWidget
   const owner = {};
   let data = spec.data;
   let removed = false;
+  /** pi has replaced or cleared the widget: the key may name another one now. */
+  let disposed = false;
   let requestRender: (() => void) | undefined;
   if (ctx.hasUI) {
     ctx.ui.setWidget(key, (tui, theme) => {
       requestRender = () => tui.requestRender();
+      disposed = false;
       return {
         render(width: number): string[] {
           const stage = new Stage(width, spec.rows);
@@ -46,6 +49,7 @@ export function tuiWidget<T>(ctx: ExtensionContext, key: string, spec: TuiWidget
         invalidate() {},
         // pi disposes a widget it replaces or clears, at shutdown too: its frames end with it.
         dispose() {
+          disposed = true;
           stopFrames(owner);
           requestRender = undefined;
         },
@@ -63,7 +67,7 @@ export function tuiWidget<T>(ctx: ExtensionContext, key: string, spec: TuiWidget
       removed = true;
       stopFrames(owner);
       requestRender = undefined;
-      if (ctx.hasUI) ctx.ui.setWidget(key, undefined);
+      if (ctx.hasUI && !disposed) ctx.ui.setWidget(key, undefined);
     },
   };
 }

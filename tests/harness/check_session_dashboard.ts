@@ -8,10 +8,14 @@
 //     columns it shows its header, and its panels stacked at 80 and side by side at 120;
 //   - every frame while it plays fits its width, and a frame costs under 2 ms at p95 at 40, 80, 120;
 //   - an empty new session, with or without a model, gives a small valid dashboard;
+//   - a session of one reply, whose tool call failed, has no chart yet and still shows that failure;
 //   - under matrix loaders the header draws a 4 by 2 badge: one faint still frame while no subagent
 //     works (0 frame owners), a moving loader while some do (1 owner; still in reduced motion; every
 //     width 8-160 clear of the scrollbar cell), the still frame again once they stop, none under wave;
-//     a click finds the table rows under the taller header.
+//     a click finds the table rows under the taller header;
+//   - folded to one line, also in a view pi rebuilt, or above the window in regular mode, the badge
+//     asks for no frames; unfolded while subagents work it moves again, and unfolded after they
+//     stopped it draws its still frame.
 // Usage, from this folder: node --import ./register.mjs check_session_dashboard.ts
 import { deepStrictEqual } from "node:assert";
 import { performance } from "node:perf_hooks";
@@ -34,7 +38,7 @@ const { drawAnimation, playMs } = await import("../../compact-tool-rows/chat-ani
 const { tableRowAt } = await import("../../compact-tool-rows/chat-animation/dashboard.ts");
 const { countWorkingAgents } = await import("../../compact-tool-rows/agent-activity.ts");
 const { applyLoaderSettings } = await import("../../compact-tool-rows/matrix-loaders.ts");
-const { drawFrames, setMotion } = await import("../../compact-tool-rows/frame-clock.ts");
+const { drawFrames, setMotion, setScreenModeSource, setScreenSource } = await import("../../compact-tool-rows/frame-clock.ts");
 
 const failures: string[] = [];
 const plain = (line: string) => line.replace(/\x1b\[[0-9;:]*m|\x1b\]8;;[^\x07]*\x07/g, "");
@@ -166,6 +170,15 @@ for (const [name, spec] of [["empty", bare], ["empty, no model", noModel]] as co
 }
 if (noModel?.kpis[0].sub !== "no model" || bare?.kpis[0].value !== "?" || bare?.kpis[1].value !== "$0.000" || bare?.kpis[2].sub !== "none failed")
   failures.push(`the empty session's figures: ${JSON.stringify([bare?.kpis, noModel?.kpis])}`);
+
+{
+  const failing = SessionManager.inMemory("/work/failing");
+  failing.appendMessage(reply(T0, usage(1000, 200, 9000, 1000, 0.05), ["bash"]));
+  failing.appendMessage(result(T0 + minute, "bash", 1200, true));
+  const spec = await run(failing, { tokens: 11_200, contextWindow: 200_000, percent: 5.6 }, { id: "test-model" });
+  const rows = drawAnimation(spec, playMs(spec), 120, theme).map(plain);
+  if (spec.chart || !rows.some((row) => row.includes("13:01:00 ● bash failed"))) failures.push(`one reply with a failed call: chart ${Boolean(spec.chart)}, no failure drawn: ${JSON.stringify(rows.slice(-6))}`);
+}
 
 // Each frame while it plays fits its width; the frame cost at 40, 80 and 120 columns.
 const play = playMs(full);
@@ -306,6 +319,45 @@ fullScreen.stop();
   tick(40);
   if (frames.size !== 0) failures.push(`once no subagent works the dashboard holds ${frames.size} frame owners`);
   if (badgeOf(view.render(120)) !== atRest) failures.push("once no subagent works the badge does not draw its still frame");
+  {
+    type Folding = Component & { handleMouse(event: object): unknown };
+    const entry = (id: string, at: number) => renderer?.({ type: "custom", customType: CHAT_ANIMATION_ENTRY, data: { spec: full }, id, parentId: null, timestamp: new Date(at).toISOString() }, { expanded: false }, theme) as Folding;
+    const click = { type: "click", button: "left", x: 2, y: 0 };
+    working = 2;
+    const old = entry("e-old", now - 3_600_000);
+    if (old.render(120).length !== 1 || frames.size !== 0) failures.push(`an hour-old folded dashboard draws ${old.render(120).length} rows and holds ${frames.size} frame owners while subagents work`);
+    const fresh = entry("e-fresh", now - play);
+    fresh.render(120);
+    if (frames.size !== 1) failures.push(`before it folds the dashboard holds ${frames.size} frame owners, not 1`);
+    tick(5_000);
+    if (fresh.render(120).length !== 1 || frames.size !== 0) failures.push(`once folded the dashboard draws ${fresh.render(120).length} rows and holds ${frames.size} frame owners`);
+    // Ctrl+O and back: pi builds a new view each time, and the last one is folded.
+    const rebuilt = (expanded: boolean) => renderer?.({ type: "custom", customType: CHAT_ANIMATION_ENTRY, data: { spec: full }, id: "e-rebuilt", parentId: null, timestamp: new Date(now - 3_600_000).toISOString() }, { expanded }, theme);
+    rebuilt(true)?.render(120);
+    if (frames.size !== 1) failures.push(`opened with Ctrl+O the dashboard holds ${frames.size} frame owners, not 1`);
+    if (rebuilt(false)?.render(120).length !== 1 || frames.size !== 0) failures.push(`folded again with Ctrl+O the dashboard holds ${frames.size} frame owners`);
+    fresh.handleMouse(click);
+    const again = new Set<string>();
+    fresh.render(120);
+    for (let i = 0; i < 40; i++) {
+      tick(40);
+      again.add(badgeOf(fresh.render(120)));
+    }
+    if (again.size < 5) failures.push(`unfolded while subagents work the badge draws ${again.size} frames in 40`);
+    // Above the window in regular mode.
+    setScreenModeSource(() => "regular");
+    setScreenSource(() => ({ lines: ["another line"], top: 0 }));
+    const held = fresh.render(120).join("\n");
+    if (frames.size !== 0) failures.push(`above the window the dashboard holds ${frames.size} frame owners`);
+    working = 0;
+    tick(400);
+    if (fresh.render(120).join("\n") !== held) failures.push("above the window the dashboard changed when the subagents stopped");
+    setScreenModeSource(() => "fullscreen");
+    if (!plain(fresh.render(120)[1]).includes("no subagents working")) failures.push(`back in the window it draws ${JSON.stringify(plain(fresh.render(120)[1]))}`);
+    // Folded while they worked, unfolded after they stopped.
+    old.handleMouse(click);
+    if (!plain(old.render(120)[1] ?? "").includes("no subagents working") || frames.size !== 0) failures.push(`unfolded after the subagents stopped it draws ${JSON.stringify(plain(old.render(120)[1] ?? ""))} and holds ${frames.size} frame owners`);
+  }
   applyLoaderSettings("wave");
   if (badgeOf(view.render(120)) !== "/" || !plain(view.render(120)[0]).startsWith(" SESSION")) failures.push(`under wave loaders the header draws ${JSON.stringify(header())}`);
   applyLoaderSettings("matrix");

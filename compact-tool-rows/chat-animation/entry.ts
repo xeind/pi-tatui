@@ -11,7 +11,7 @@ import { loaderPack, loaderStyle } from "../matrix-loaders.ts";
 import { describeAnimation, drawAnimation, playMs } from "./draw.ts";
 import { CONFETTI_MS, drawConfetti } from "./particles.ts";
 import { installScreenFx, playScreenConfetti, stopScreenConfetti } from "./screen-fx.ts";
-import { attachScreenLayers, stopScreenLayers } from "./screen-layer.ts";
+import { attachScreenLayers, refuseScreenLayers, stopScreenLayers } from "./screen-layer.ts";
 import { pluginEnabled } from "../plugins.ts";
 import { type DashboardSpec, validateSpec } from "./spec.ts";
 
@@ -25,7 +25,14 @@ const CLOCK_WIDGET = "chat-animation-clock";
  * getFocusedComponent, which every pi-tui screen class has (pi 1.10.0): without it, no focus is taken.
  */
 type FocusHost = { getFocusedComponent?(): Component | null; setFocus(component: Component | null): void };
-let focusHost: FocusHost | undefined;
+
+/**
+ * On globalThis: pi loads each extension with its own copy of this module, and /replay and a row
+ * click must reach every copy's rows.
+ */
+type SharedRows = { focusHost?: FocusHost; /** The newest animation's row, for /replay. */ newest?: { landedAt: number; playback: Playback; redraw: () => void } };
+const SHARED_ROWS = Symbol.for("pi-tatui.animation-rows");
+const sharedRows: SharedRows = ((globalThis as Record<symbol, SharedRows | undefined>)[SHARED_ROWS] ??= {});
 
 /**
  * Append an animation to the transcript, from any extension. The entry plays as it lands. Refused,
@@ -52,13 +59,14 @@ export function animationView(
   playback: Playback = {},
 ): Component {
   const owner = {};
-  const liveOwner = {};
+  /** The badge's frame owner is the row's, not the view's: a view pi built anew stops the frames of the one before. */
+  const liveOwner = playback;
   let plays = playback.plays;
   let folded = false;
   let foldTimer: ReturnType<typeof setTimeout> | undefined;
   let drawn: string[] | undefined;
-  /** The final frame, drawn once for its width, selection and loaders (a dashboard's badge draws by them). */
-  let still: { width: number; selected?: number; loaders: string; lines: string[] } | undefined;
+  /** The final frame, kept for its width, selection and loaders; drawn again on each render while a dashboard's badge moves. */
+  let still: { width: number; selected?: number; loaders: string; /** Its badge was moving. */ moves: boolean; lines: string[] } | undefined;
   /** The dashboard last drawn in full and its width, for a click to find its table rows. */
   let dashboard: { spec: DashboardSpec; width: number } | undefined;
   /** What had keyboard focus (pi's editor) before a row click took it; any key but ↑ ↓ gives it back. */
@@ -66,7 +74,7 @@ export function animationView(
   const giveBack = (): Component | undefined => {
     const back = focusBefore;
     focusBefore = undefined;
-    if (focusHost?.getFocusedComponent?.() === view) focusHost.setFocus(back ?? null);
+    if (sharedRows.focusHost?.getFocusedComponent?.() === view) sharedRows.focusHost.setFocus(back ?? null);
     return back;
   };
   const view: Component = {
@@ -89,15 +97,15 @@ export function animationView(
           playFrames(owner, start, play, redraw, playing);
           return (drawn = drawAnimation(shown, elapsed, width, theme));
         }
-        // A dashboard's subagents badge moves while they work: a fresh frame on each tick of the shared
-        // clock, until none work. Folded, or above the window in regular mode, it holds still.
         const dashboardSpec = checked.spec.kind === "dashboard" ? checked.spec : undefined;
-        const live = dashboardSpec !== undefined && badgeMoves(dashboardSpec) && !folded && (drawn === undefined || !scrolledAway(probeLine(drawn)));
-        if (live) badgeFrames(liveOwner, dashboardSpec, () => (still = undefined), redraw, playing);
+        const moves = dashboardSpec !== undefined && badgeMoves(dashboardSpec);
         const loaders = `${loaderStyle()}:${loaderPack()}`;
-        if (live || still?.width !== width || still.selected !== selected || still.loaders !== loaders) still = { width, selected, loaders, lines: drawAnimation(shown, play, width, theme) };
+        const drawStill = () => ({ width, selected, loaders, moves, lines: drawAnimation(shown, play, width, theme) });
+        const cached = still?.width === width && still.selected === selected && still.loaders === loaders ? still : undefined;
+        still = cached ?? drawStill();
         // Above the window in regular mode, history holds still: folded or not, it stays as it was.
-        if (drawn === undefined || !scrolledAway(probeLine(drawn))) {
+        const above = drawn !== undefined && scrolledAway(probeLine(drawn));
+        if (!above) {
           const tall = !expanded && !playback.open && still.lines.length > FOLD_ROWS;
           const holdLeft = start + play + FOLD_AFTER_MS - Date.now();
           folded = tall && holdLeft <= 0;
@@ -109,6 +117,11 @@ export function animationView(
             foldTimer.unref?.();
           }
         }
+        // A dashboard's subagents badge moves while they work: a fresh frame on each tick of the shared
+        // clock, until none work. Folded, or above the window in regular mode, it holds still.
+        if (dashboardSpec && moves && !folded && !above) badgeFrames(liveOwner, dashboardSpec, redraw, playing);
+        else if (playing.delete(liveOwner)) stopFrames(liveOwner);
+        if (cached && (moves || cached.moves) && !folded && !above) still = drawStill();
         return (drawn = folded ? [truncateToWidth(theme.fg("dim", ` ▸ ${describeAnimation(checked.spec)}`), width, "…")] : still.lines);
       } catch {
         // A throw inside pi's render would end pi: the animation draws a plain word instead.
@@ -132,7 +145,7 @@ export function animationView(
         playback.selected = row;
         redraw();
         // The arrows then move the selection: the view takes keyboard focus until another key.
-        const before = focusHost?.getFocusedComponent?.();
+        const before = sharedRows.focusHost?.getFocusedComponent?.();
         if (before && before !== view) focusBefore = before;
         return { handled: true, focus: focusBefore !== undefined };
       } else replay(playback, redraw);
@@ -177,11 +190,8 @@ function replay(playback: Playback, redraw: () => void): void {
 export const FOLD_AFTER_MS = 4_000;
 const FOLD_ROWS = 3;
 
-/** The newest animation's row, for /replay. */
-let newest: { landedAt: number; playback: Playback; redraw: () => void } | undefined;
-
 function track(landedAt: number, playback: Playback, redraw: () => void): void {
-  if (!newest || landedAt >= newest.landedAt) newest = { landedAt, playback, redraw };
+  if (!sharedRows.newest || landedAt >= sharedRows.newest.landedAt) sharedRows.newest = { landedAt, playback, redraw };
 }
 
 /**
@@ -206,18 +216,12 @@ function playFrames(owner: object, landedAt: number, play: number, redraw: () =>
   });
 }
 
-/**
- * Run the shared frame clock for `owner` while `spec`'s badge moves; it sits in `playing` meanwhile.
- * On the tick it stops, `rest` drops the cached frame, so the badge's still frame draws.
- */
-function badgeFrames(owner: object, spec: DashboardSpec, rest: () => void, redraw: () => void, playing: Set<object>): void {
+/** Run the shared frame clock for `owner` while `spec`'s badge moves, and redraw once more as it stops; it sits in `playing` meanwhile. */
+function badgeFrames(owner: object, spec: DashboardSpec, redraw: () => void, playing: Set<object>): void {
   playing.add(owner);
   runFrames(owner, () => {
     const moves = badgeMoves(spec);
-    if (!moves) {
-      playing.delete(owner);
-      rest();
-    }
+    if (!moves) playing.delete(owner);
     redraw();
     return moves;
   });
@@ -293,7 +297,7 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
   pi.registerCommand("replay", {
     description: "Play the newest chat animation again",
     handler: async (_args, ctx) => {
-      if (newest) replay(newest.playback, newest.redraw);
+      if (sharedRows.newest) replay(sharedRows.newest.playback, sharedRows.newest.redraw);
       else ctx.ui.notify("No animation to replay", "info");
     },
   });
@@ -302,17 +306,18 @@ export function registerChatAnimations(pi: ExtensionAPI): void {
     // Pi gives an extension its redraw only through a widget, so this one draws nothing.
     ctx.ui?.setWidget(CLOCK_WIDGET, (tui) => {
       requestRender = () => tui.requestRender();
-      focusHost = tui;
+      sharedRows.focusHost = tui;
       attachScreenLayers({ requestRender: () => tui.requestRender(), theme: ctx.ui.theme });
       return { render: () => [], invalidate: () => {} };
     });
+    if (["rpc", "json", "print"].includes(ctx.mode)) refuseScreenLayers();
   });
   pi.on("session_shutdown", () => {
     for (const owner of playing) stopFrames(owner);
     playing.clear();
     requestRender = undefined;
-    focusHost = undefined;
-    newest = undefined;
+    sharedRows.focusHost = undefined;
+    sharedRows.newest = undefined;
     playbacks.clear();
     stopScreenConfetti();
     stopScreenLayers("pi-tatui's session ended");

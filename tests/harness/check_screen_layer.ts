@@ -1,6 +1,10 @@
 // Screen layers (screen-layer.ts, pi-tatui/draw's screenLayer): cells over pi's whole screen, drawn by
 // the "screen fx" patch on pi-tui's applyLineResets, clicks routed by its wrapper on TuiAltScreen.
 //   - two layers at once draw in z-order, and a layer made later draws over one with the same z;
+//   - an onStop given through update() is the one a stop calls;
+//   - in a session without a screen (pi's RPC, JSON and print modes) no layer is available, a
+//     toast returns false, and a layer made before pi-tatui's session_start stops; on pi's screen that
+//     same early layer stays;
 //   - every cell no layer covers keeps its text and its style, byte for byte, on a sample screen with
 //     colours, bold, a link and wide glyphs (but the other half of a wide glyph a layer half covers,
 //     which turns into a space by design); rows with no layer cell are pi's own, byte for byte;
@@ -18,6 +22,9 @@
 //     comes back; with the patch unavailable (PI_TATUI_SAFE=1) a new layer is inactive, says why,
 //     and changes nothing.
 // Usage, from this folder: node --import ./register.mjs check_screen_layer.ts
+import { registerChatAnimations } from "../../compact-tool-rows/chat-animation/entry.ts";
+import { toast } from "../../compact-tool-rows/toasts.ts";
+import { stopScreenLayers } from "../../compact-tool-rows/chat-animation/screen-layer.ts";
 import { Container, Text, TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
 import { installScreenFx } from "../../compact-tool-rows/chat-animation/screen-fx.ts";
@@ -222,6 +229,15 @@ function cells(line: string): { text: string; style: string }[] {
   setMotion("full");
 }
 
+// update({ onStop }) replaces the handler a stop calls.
+{
+  const stops: string[] = [];
+  const layer = screenLayer({ anchor: { at: "screen" }, draw: fill("o"), onStop: () => stops.push("made with") });
+  layer.update({ onStop: () => stops.push("updated") });
+  stopScreenLayers("the session ended");
+  if (stops.join() !== "updated") fail(`after update({ onStop }) a stop called ${JSON.stringify(stops)}, want ["updated"]`);
+}
+
 // Clicks on pi's real full screen.
 {
   const terminal: any = {
@@ -347,6 +363,28 @@ function cells(line: string): { text: string; style: string }[] {
   delete process.env.PI_TATUI_SAFE;
 }
 attachScreenLayers(undefined);
+
+// A session on pi's screen, then in each mode without one, each with a layer made before pi-tatui's session_start.
+for (const mode of ["tui", "rpc", "json", "print"]) {
+  layerRegistry().screenless = undefined; // each mode is a new pi process
+  const handlers = new Map<string, Function[]>();
+  registerChatAnimations({
+    on: (name: string, fn: Function) => handlers.set(name, [...(handlers.get(name) ?? []), fn]),
+    registerEntryRenderer: () => {},
+    registerCommand: () => {},
+  } as never);
+  const stops: string[] = [];
+  const early = screenLayer({ anchor: { at: "screen" }, draw: fill("e"), onStop: (why) => stops.push(why) });
+  if (!early.active) fail(`${mode}: a layer made before pi-tatui's session_start was refused: ${early.reason}`);
+  const { InteractiveMode } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/index.js`);
+  const interactive = { ui: { requestRender: () => {} }, extensionWidgetsAbove: new Map(), extensionWidgetsBelow: new Map(), renderWidgets: () => {} };
+  const setWidget = (...args: unknown[]) => (mode === "tui" ? InteractiveMode.prototype.setExtensionWidget.apply(interactive, args) : undefined);
+  for (const fn of handlers.get("session_start") ?? []) fn({}, { mode, hasUI: true, ui: { theme, notify: () => {}, setWidget } });
+  const drawn = { available: screenLayerAvailable(), clicks: screenLayerAvailable({ clicks: true }), early: early.active, toast: toast({ title: "Build", text: "passed", tone: "success" }) };
+  if (Object.values(drawn).some((shown) => shown !== (mode === "tui"))) fail(`${mode}: ${JSON.stringify(drawn)}, want each ${mode === "tui"}`);
+  if (stops.length !== (mode === "tui" ? 0 : 1)) fail(`${mode}: the early layer heard ${JSON.stringify(stops)}`);
+  for (const fn of handlers.get("session_shutdown") ?? []) fn({}, {});
+}
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · screen layers: z-order, uncovered cells byte-exact, anchors at 8-160 x 6-50, overlays kept clear, still layers 0 frame owners, remove leaves nothing, clicks on a layer's cells reach it and others reach pi, a throw stops every layer once, unavailable does nothing`);

@@ -3,7 +3,8 @@
 // of its box; the cells it leaves empty show pi's screen through. The "screen fx" patch
 // (screen-fx.ts) stamps the layers onto pi's rows on every render and routes clicks on a clickable
 // layer's cells to it. Without that patch (PI_TATUI_SAFE=1, "patches": false, the overlays plugin
-// off, or a pi update that broke it) no layer draws, and screenLayerAvailable() says so first.
+// off, or a pi update that broke it), or in a pi without a screen (RPC, JSON and print modes), no
+// layer draws, and screenLayerAvailable() says so first.
 //
 // The registry lives on globalThis, so a layer made through another copy of this module (an
 // extension importing pi-tatui/draw) draws on the same screen.
@@ -68,7 +69,7 @@ export type ScreenLayerSpec = {
    * (undefined). pi sees the move too.
    */
   onHover?(cell: { x: number; y: number } | undefined): void;
-  /** Called once if the layer stops before remove(): the patch failed, or pi-tatui's session ended. */
+  /** Called once if the layer stops before remove(): the patch failed, or pi-tatui's session ended or started without a screen. */
   onStop?(reason: string): void;
 };
 
@@ -102,6 +103,8 @@ type Registry = {
   theme: Theme | undefined;
   /** Whether the click wrapper is in place. */
   clicks: boolean;
+  /** pi-tatui's session started in a pi that draws no screen. Unset until a session starts: layers made before then wait for it. */
+  screenless?: boolean;
 };
 
 const REGISTRY = Symbol.for("pi-tatui.screen-layers");
@@ -119,8 +122,11 @@ export function layerRegistry(): Registry {
   return registry;
 }
 
+const NO_SCREEN = "pi draws no screen in this mode";
+
 /** Why no layer can draw now, or undefined when layers draw. */
 function unavailable(): string | undefined {
+  if (registry.screenless) return NO_SCREEN;
   const state = patchStates().get("screen fx");
   if (!state) return "pi-tatui's screen fx patch is not loaded";
   if (state.state !== "held") return `pi-tatui's screen fx patch is ${state.state}${state.reason ? ` (${state.reason})` : ""}`;
@@ -129,8 +135,9 @@ function unavailable(): string | undefined {
 
 /**
  * Whether a layer made now would draw; with `{ clicks: true }`, whether its clicks would reach it
- * too. False with PI_TATUI_SAFE=1, "patches": false, the overlays plugin off, or a patch that pi
- * refused: draw your fallback then (a widget, a notice).
+ * too. False with PI_TATUI_SAFE=1, "patches": false, the overlays plugin off, a patch that pi
+ * refused, or a pi without a screen (known once pi-tatui's session has started): draw your fallback
+ * then (a widget, a notice).
  */
 export function screenLayerAvailable(options: { clicks?: boolean } = {}): boolean {
   return unavailable() === undefined && (!options.clicks || registry.clicks);
@@ -220,9 +227,10 @@ export function screenLayer(spec: ScreenLayerSpec): ScreenLayerHandle {
       born: Date.now(),
       version: 0,
       stop(why) {
+        const onStop = entry?.spec.onStop;
         end(why);
         try {
-          spec.onStop?.(why);
+          onStop?.(why);
         } catch {
           // A caller's callback never breaks the others' stop.
         }
@@ -252,7 +260,7 @@ export function screenLayer(spec: ScreenLayerSpec): ScreenLayerHandle {
   };
 }
 
-/** Stop every layer, telling each once: the patch failed or the session ended. */
+/** Stop every layer, telling each once why. */
 export function stopScreenLayers(reason: string): void {
   for (const entry of [...registry.layers]) entry.stop(reason);
   stopFrames(registry.owner);
@@ -262,4 +270,11 @@ export function stopScreenLayers(reason: string): void {
 export function attachScreenLayers(host: { requestRender(): void; theme: Theme } | undefined): void {
   registry.requestRender = host ? () => host.requestRender() : undefined;
   registry.theme = host?.theme;
+  if (host) registry.screenless = false;
+}
+
+/** pi-tatui's session started without a screen: every layer stops, and none can be made. */
+export function refuseScreenLayers(): void {
+  registry.screenless = true;
+  stopScreenLayers(NO_SCREEN);
 }

@@ -6,6 +6,8 @@
 //     rewrites the INSPECT line for it; no other row of the frame changes, nothing replays, and no
 //     frame owner is left once the click settles;
 //   - the selection is per entry and survives pi rebuilding the entry (Ctrl+O, a theme change);
+//   - a row click on a dashboard another extension draws, through its own copy of the module, asks for
+//     keyboard focus too;
 //   - at every width from 8 to 160, with each row selected that the width draws, every line fits
 //     width - 1, holds no broken style code, and the scrollbar cell stays blank on screen.
 // Usage, from this folder: node --import ./register.mjs check_dashboard_select.ts
@@ -218,6 +220,16 @@ fullScreen.draw();
   click(first.x + 2, first.y);
   key("\x1b");
   if (fullScreen.getFocusedComponent() !== editor || typed.length !== 2) fail("Esc did not hand focus back on its own");
+}
+
+// pi loads each extension with its own copy of the module.
+{
+  const copy = (await import(`${"../../compact-tool-rows/chat-animation/entry.ts"}?copy`)) as typeof import("../../compact-tool-rows/chat-animation/entry.ts");
+  if (copy.registerChatAnimations === registerChatAnimations) fail("the second copy of entry.ts is the first one");
+  const view = copy.animationView(SPEC, clock - 3_600_000, theme, () => {}, new Set(), true);
+  const at = rowOf(view.render(79), TABLE.rows[1].label)!;
+  const taken = view.handleMouse?.({ type: "click", button: "left", x: at.x + 2, y: at.y } as never);
+  if ((taken as { focus?: boolean } | undefined)?.focus !== true) fail(`a row click on another extension's dashboard returned ${JSON.stringify(taken)}, want focus: true`);
 }
 
 // Every width 8-160, with each row selected that the width draws: fits, no broken codes, scrollbar cell blank.

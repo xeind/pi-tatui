@@ -3,10 +3,14 @@
 //   - update() redraws it, and it asks for frames while its bar eases;
 //   - once eased it holds still with 0 frame owners and the clock stopped;
 //   - every row fits widths 8-160 while it moves and at rest;
-//   - remove() mid-ease, and pi's dispose() mid-ease, each leave 0 frame owners and no timer.
+//   - remove() mid-ease, and pi's dispose() mid-ease, each leave 0 frame owners and no timer;
+//   - under motion "reduced" and "off" the new share shows at once, still;
+//   - in pi's own setExtensionWidget, remove() on a replaced handle leaves the widget that replaced it,
+//     and remove() on that one's handle takes it away.
 // Usage, from this folder: node --import ./register.mjs check_tui_widget.ts
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { PI_THEME } from "./pi-release.mjs";
+import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
+import { setMotion } from "../../compact-tool-rows/frame-clock.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
@@ -104,6 +108,41 @@ if (owners() !== 1) failures.push(`before dispose: ${owners()} frame owners, wan
 view?.dispose?.();
 idle("after dispose");
 handlers.get("session_shutdown")?.({}, ctx);
+
+// 6. Without full motion a turn's new share shows at once.
+for (const motion of ["reduced", "off"] as const) {
+  setMotion(motion);
+  percent = 10;
+  handlers.get("session_start")?.({}, ctx);
+  const still = mount();
+  still?.render(80);
+  percent = 60;
+  handlers.get("turn_end")?.({}, ctx);
+  const line = plain(still?.render(80)[0] ?? "");
+  if (!line.includes("context 60%")) failures.push(`motion ${motion}, after a turn at 60%: ${JSON.stringify(line)}`);
+  idle(`motion ${motion}, after a turn`);
+  still?.dispose?.();
+  handlers.get("session_shutdown")?.({}, ctx);
+}
+setMotion("full");
+
+// 7. Two widgets under one key, in pi's own widget map.
+{
+  const { InteractiveMode } = await import(`${PI_MODULES}@earendil-works/pi-coding-agent/dist/index.js`);
+  const { tuiWidget } = await import("pi-tatui/draw");
+  const mode = { ui: tui, extensionWidgetsAbove: new Map<string, View>(), extensionWidgetsBelow: new Map<string, View>(), renderWidgets: () => {} };
+  const piCtx = { hasUI: true, ui: { theme, setWidget: (...args: unknown[]) => InteractiveMode.prototype.setExtensionWidget.apply(mode, args) } };
+  const show = (word: string) => tuiWidget(piCtx as never, "build", { rows: 1, data: word, draw: (stage, data) => (stage.layer().put(0, 0, data), false) });
+  const shown = () => plain(mode.extensionWidgetsAbove.get("build")?.render(20)[0] ?? "");
+  const first = show("first");
+  const second = show("second");
+  first.remove();
+  if (shown() !== "second") failures.push(`after remove() on the replaced handle pi shows ${JSON.stringify(shown())}, want "second"`);
+  second.update("newer");
+  if (shown() !== "newer") failures.push(`the second widget's update() shows ${JSON.stringify(shown())}`);
+  second.remove();
+  if (mode.extensionWidgetsAbove.size) failures.push("remove() on the shown widget's handle left it above the editor");
+}
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(`${failures.length ? `FAIL ${failures.length}` : "ok"} · tuiWidget appears, updates, holds still with 0 frame owners, fits widths 8-160, and leaves no timer when removed`);

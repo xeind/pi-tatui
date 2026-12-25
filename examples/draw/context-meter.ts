@@ -2,7 +2,7 @@
 // turn the bar eases from the old share to the new one, then holds still: the widget asks for frames
 // only while the bar moves. The handle's update() gives it new data; remove() takes it away.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type TuiWidget, easeOut, tuiWidget } from "pi-tatui/draw";
+import { type TuiWidget, currentMotion, easeOut, tuiWidget } from "pi-tatui/draw";
 
 /** The share shown before the newest reading, the newest one, and when it arrived. */
 type Reading = { from: number; to: number; at: number };
@@ -23,7 +23,8 @@ export default function (pi: ExtensionAPI): void {
       rows: 1,
       data: reading,
       draw(stage, { from, to, at }, now, theme) {
-        const u = Math.min(1, Math.max(0, (now - at) / EASE_MS));
+        // Under motion "reduced" or "off" the new share shows at once.
+        const u = currentMotion() === "full" ? Math.min(1, Math.max(0, (now - at) / EASE_MS)) : 1;
         const shown = from + (to - from) * easeOut(u);
         const layer = stage.layer();
         const label = ` context ${Math.round(shown)}%`;

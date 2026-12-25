@@ -5,7 +5,8 @@
 //   - pi's expanded option (Ctrl+O) shows the full final frame, in entries and in tool rows;
 //   - a left click on a folded line unfolds it; a left click on a full animation plays it again, then
 //     it holds and folds as before, and the frame clock stops; the wheel and moves are not taken;
-//   - /replay plays the newest animation again, and says so when there is none;
+//   - /replay plays the newest animation again, and says so when there is none; a row drawn through
+//     another extension's copy of the module counts;
 //   - the folded line fits every width 8-160.
 // Usage, from this folder: node --import ./register.mjs check_compact_replay.ts
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -109,6 +110,16 @@ await replay?.handler("", { hasUI: true, ui });
 clock += 200;
 if (newest.render(80).length <= 1) failures.push("/replay did not play the newest animation");
 if (older.render(80).length !== 1) failures.push("/replay played an older animation");
+
+// pi loads each extension with its own copy of the module: a row another extension draws replays too.
+{
+  const copy = (await import(`${"../../compact-tool-rows/chat-animation/entry.ts"}?copy`)) as typeof import("../../compact-tool-rows/chat-animation/entry.ts");
+  if (copy.registerChatAnimations === registerChatAnimations) failures.push("the second copy of entry.ts is the first one");
+  const playback: { plays?: number } = {};
+  copy.animationView(SHORT, clock - 900_000, theme, () => {}, new Set(), false, playback).render(80);
+  await replay?.handler("", { hasUI: true, ui });
+  if (playback.plays !== 1) failures.push(`/replay did not play the row another extension drew: ${JSON.stringify(playback)}`);
+}
 
 // pi builds a new view whenever a row is invalidated: a tool row's context.invalidate calls renderResult
 // again with the same context.state, and an entry is rebuilt on Ctrl+O or a theme change. A click and
