@@ -128,6 +128,14 @@ if (inForce().loaders !== "matrix") failures.push("a theme's loaders key did not
 start({ theme: "broken" });
 const brokenStatus = await status();
 if (!brokenStatus.includes('"name" must be "broken"') || !brokenStatus.includes('"rows.running" must be') || !brokenStatus.includes('"loaders" must be')) failures.push(`/tatui-status does not name the broken theme's faults: ${brokenStatus.split("\n").pop()}`);
+writeFileSync(join(userDir, "listed.json"), JSON.stringify({ name: "listed", description: "bad", keywords: [3] }));
+start({ theme: "listed" });
+const listedStatus = await status();
+if (!listedStatus.includes('theme "listed": "keywords.0" must be a string')) failures.push(`/tatui-status does not name the fault in the theme's list: ${listedStatus}`);
+mkdirSync(join(userDir, "unreadable.json"));
+start({ theme: "unreadable" });
+const unreadableStatus = await status();
+if (!unreadableStatus.includes('theme "unreadable": the file cannot be read')) failures.push(`/tatui-status does not say the theme file cannot be read: ${unreadableStatus}`);
 rmSync(userDir, { recursive: true });
 
 // 5. /tatui theme.

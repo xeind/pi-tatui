@@ -31,12 +31,15 @@ function readThemes(dir: string, source: ThemeEntry["source"]): ThemeEntry[] {
   } catch {
     return [];
   }
-  return files.flatMap((file) => {
+  return files.map((file) => {
+    const name = file.slice(0, -".json".length);
+    let text: string;
     try {
-      return [parseTheme(file.slice(0, -".json".length), readFileSync(join(dir, file), "utf8"), source)];
-    } catch {
-      return [];
+      text = readFileSync(join(dir, file), "utf8");
+    } catch (error) {
+      return { name, description: "", source, settings: {}, problems: [`the file cannot be read: ${(error as Error).message}`] };
     }
+    return parseTheme(name, text, source);
   });
 }
 

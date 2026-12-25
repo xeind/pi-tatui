@@ -34,6 +34,7 @@ const accepted: [string, unknown][] = [
   ["scoped colors", { colors: { error: "#C34043", waves: { accent: "mdLink" }, tree: { success: "#98BB6C" }, board: {}, finishLine: { error: "warning" }, phase: { warning: "#FFA066" } } }],
   ["reply.bold palette", { reply: { bold: 6 } }],
   ["reply.bold token", { reply: { bold: "mdLink" } }],
+  ["another extension's plugin", { plugins: { buildStatus: false } }],
 ];
 for (const [name, value] of accepted) {
   const problems = settingsProblems(JSON.stringify(value));
@@ -55,12 +56,15 @@ const rejected: [string, string][] = [
   ['{"colors":{"board":3}}', '"colors.board" must be an object of theme tokens'],
   ['{"colors":{"phase":{"warning":"red"}}}', '"colors.phase.warning" must be a theme token or "#rrggbb"'],
   ['{"reply":{"bold":16}}', '"reply.bold" must be a theme token or a palette colour from 0 to 15'],
+  ['{"keywords":["a",3]}', '"keywords.1" must be a string'],
+  ['{"plugins":{"buildStatus":"no"}}', '"plugins.buildStatus" must be a boolean'],
+  ['{"plugins":{"a/b":1}}', '"plugins.a.b" must be a boolean'],
   ["[]", "the file must be a JSON object"],
   ["{", "the file is not valid JSON"],
 ];
 for (const [text, phrase] of rejected) {
   const problems = settingsProblems(text);
-  if (!problems.includes(phrase)) failures.push(`${text}: wanted ${JSON.stringify(phrase)}, got ${JSON.stringify(problems)}`);
+  if (problems.length !== 1 || problems[0] !== phrase) failures.push(`${text}: wanted ${JSON.stringify(phrase)}, got ${JSON.stringify(problems)}`);
 }
 const two = settingsProblems('{"motoin":"full","rows":{"tail":1,"x":2}}');
 if (two.length !== 3) failures.push(`three faults gave ${JSON.stringify(two)}`);

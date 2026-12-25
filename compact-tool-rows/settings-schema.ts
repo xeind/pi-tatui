@@ -152,10 +152,15 @@ const dotted = (pointer: string): string => pointer.split("/").slice(1).join("."
 const resolved = (node: Schema): Schema =>
   typeof node.$ref === "string" ? ((SETTINGS_SCHEMA.definitions as Record<string, Schema>)[node.$ref.split("/").pop()!] ?? node) : node;
 
-/** The schema node that describes the value at a JSON pointer such as "/rows/running". */
+/** The schema node that describes the value at a JSON pointer such as "/rows/running" or "/keywords/0". */
 function schemaAt(pointer: string): Schema {
   let node = SETTINGS_SCHEMA;
-  for (const part of pointer.split("/").slice(1)) node = resolved((node.properties as Record<string, Schema>)[part]);
+  for (const part of pointer.split("/").slice(1)) {
+    const child = (node.properties as Record<string, Schema> | undefined)?.[part] ?? node.items ?? node.additionalProperties;
+    // typebox leaves a "/" in a name unescaped: the parts after the first belong to the same value.
+    if (!child) break;
+    node = resolved(child as Schema);
+  }
   return node;
 }
 
@@ -183,7 +188,7 @@ export function settingsProblems(text: string): string[] {
   const errors = validator.Errors(value);
   const problems = new Map<string, string>();
   for (const error of errors) {
-    if (error.keyword !== "additionalProperties") continue;
+    if (error.keyword !== "additionalProperties" || schemaAt(error.instancePath).additionalProperties) continue;
     for (const name of (error.params as { additionalProperties: string[] }).additionalProperties) {
       const key = [dotted(error.instancePath), name].filter(Boolean).join(".");
       problems.set(key, `unknown "${key}"`);
