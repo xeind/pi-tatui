@@ -132,6 +132,19 @@ export type LoaderDraw = {
   slow?: number;
 };
 
+/** The pace each key's loader last played at, where it is not 1, and the seconds that keep its frame when the pace changes. */
+const paces = new Map<string, { pace: number; shift: number }>();
+
+/** The time `key`'s loader has played by `seconds`, at `pace` times the usual duration: a new pace goes on from the same frame. */
+function playedSeconds(key: string, seconds: number, pace: number): number {
+  let known = paces.get(key) ?? { pace: 1, shift: 0 };
+  if (known.pace !== pace) {
+    known = { pace, shift: known.shift + seconds / known.pace - seconds / pace };
+    paces.set(key, known);
+  }
+  return seconds / pace + known.shift;
+}
+
 /**
  * The loader `name` as styled text, one string per cell row: 3 cells wide inline, 4 by 2 as a badge.
  * A lit cell takes its ramp's colour by its energy; a cell with no dot lit is a faint ⣿. Draws no
@@ -140,7 +153,7 @@ export type LoaderDraw = {
  */
 export function loaderText(name: LoaderName, theme: Theme, { now, key = "", size = "inline", quiet = false, slow = 1 }: LoaderDraw): string[] {
   const inks = inksFor(theme, quiet ? QUIET_RAMP : loaderNamed(name).ramp);
-  const t = loopMs(now) / 1000 / (slow * PACK_PACE[pack]) + keyOffset(key);
+  const t = playedSeconds(key, loopMs(now) / 1000, slow * PACK_PACE[pack]) + keyOffset(key);
   return loaderCells(name, t, size).map((row) =>
     row.map(({ glyph, energy }) => (energy > 0 ? inks.lit[Math.round(rampLevel(energy) * LEVELS)](glyph) : inks.unlit(glyph))).join(""),
   );

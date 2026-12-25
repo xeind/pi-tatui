@@ -247,6 +247,15 @@ for (const pack of ["generative", "calm"] as const) {
 }
 applyLoaderSettings("matrix", "semantic");
 
+// 2e. A call that goes silent, and speaks again, slows and speeds its loader up from the frame it is on.
+for (const name of LOADER_NAMES) {
+  const at = (now: number, slow: number) => plain(loaderText(name, treeTheme, { now, key: `silent-${name}`, slow }).join("/"));
+  if (at(clock, 4) !== at(clock, 1)) fail(`${name} jumps to another frame when it speaks again`);
+  const spoke = at(clock + 5_000, 1);
+  if (at(clock + 5_000, 4) !== spoke) fail(`${name} jumps to another frame when it goes silent`);
+  if (at(clock + 9_000, 4) !== at(clock + 9_000, 1)) fail(`${name} jumps to another frame when it speaks again after 4 s`);
+}
+
 // 3. A frame of the 8-agent tree: under 2 ms at p95. A busy machine can slow every frame of one pass;
 // a real regression is slow on every pass, so up to 3 passes and the lowest counts.
 async function measure(): Promise<number> {
