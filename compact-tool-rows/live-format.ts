@@ -170,9 +170,18 @@ export function isTestCommand(command: string): boolean {
   return TEST_COMMAND.test(command);
 }
 
-const TEST_PASSED = /^\s*(✓|✔|ok \d+|PASS\b|--- PASS)|\.\.\. ok$|\bPASSED\b/;
-const TEST_FAILED = /^\s*(✗|✖|✕|×|not ok \d+|FAIL\b|--- FAIL)|\.\.\. FAILED$|\bFAILED\b/;
-const PYTEST_PROGRESS = /^\S+\.py\s+([.FEsxX]+)(\s+\[\s*\d+%\])?$/;
+const TEST_PASSED = /^\s*(✓|✔|ok \d+|PASS +\S|--- PASS)|\.\.\. ok$|\bPASSED\b/;
+const TEST_FAILED = /^\s*(✗|✖|✕|×|not ok \d+|FAIL +\S|--- FAIL)|\.\.\. FAILED$|\bFAILED\b/;
+const PYTEST_PROGRESS = /^(?:\S+\.py\s+([.FEsxX]+)(?:\s+\[\s*\d+%\])?|([.FEsxX]+)\s+\[\s*\d+%\])$/;
+/** The headings under which a runner tells its failures again: node:test, cargo and rspec, pytest, vitest. */
+const FAILURES_RETOLD = /^(?:✖ failing tests:|[Ff]ailures:|=+ (?:FAILURES|ERRORS|short test summary info) =+|\s*⎯+ Failed Tests \d+ ⎯+)$/;
+/** What starts a new run after them. */
+const RUN_START = /^(?:running \d+ tests?|=+ test session starts =+|\s*RUN\s+v\d.*)$/;
+/** mocha marks a failure with its number, and lists the numbers again after its totals. */
+const MOCHA_FAILED = /^\s{2,}(\d+)\) \S/;
+const MOCHA_TOTALS = /^\s+\d+ (?:passing|failing)\b/;
+/** node:test opens a suite with ▶ and repeats its name with ✔ or ✖ to close it: that line is no test. */
+const SUITE_LINE = /^(\s*)([▶✔✖]) (.*?)(?: \([\d.]+ms\))?$/;
 
 /**
  * Tests passed and failed so far, counted from the lines the common runners print for each test:
@@ -181,11 +190,28 @@ const PYTEST_PROGRESS = /^\S+\.py\s+([.FEsxX]+)(\s+\[\s*\d+%\])?$/;
 export function testCounts(text: string): { passed: number; failed: number } {
   let passed = 0;
   let failed = 0;
+  let retold = false;
+  let mochaFailed = 0;
+  const openSuites = new Set<string>();
   for (const raw of withoutControlCodes(text).split("\n")) {
     const line = raw.trimEnd();
+    if (RUN_START.test(line)) retold = false;
+    else if (FAILURES_RETOLD.test(line)) retold = true;
+    if (retold || line.startsWith("test result:")) continue;
+    const suite = SUITE_LINE.exec(line);
+    if (suite) {
+      const name = suite[1] + suite[3];
+      if (suite[2] === "▶") openSuites.add(name);
+      else if (openSuites.delete(name)) continue;
+    }
+    if (MOCHA_TOTALS.test(line)) mochaFailed = Infinity;
+    else if (Number(MOCHA_FAILED.exec(line)?.[1]) === mochaFailed + 1) {
+      mochaFailed++;
+      failed++;
+    }
     const progress = PYTEST_PROGRESS.exec(line);
     if (progress) {
-      for (const mark of progress[1]) {
+      for (const mark of progress[1] ?? progress[2]) {
         if (mark === ".") passed++;
         else if (mark === "F" || mark === "E") failed++;
       }
@@ -195,13 +221,13 @@ export function testCounts(text: string): { passed: number; failed: number } {
   return { passed, failed };
 }
 
-const GIT_TRANSFER = /(^|[\s;&|(])git\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*?(push|pull|fetch|clone)\b\s*([^\s;&|]*)/;
+const GIT_TRANSFER = /(^|[\s;&|(])git\s+(?:-\S+(?:\s+[^-\s]\S*)?\s+)*?(push|pull|fetch|clone)\b(?:\s+-[^\s;&|]*)*\s*(?!\d*[<>])([^\s;&|]*)/;
 
 /** The transfer a git command makes with a remote, and the remote it names (origin when it names none). */
 export function gitTransfer(command: string): { action: string; remote: string } | undefined {
   const match = GIT_TRANSFER.exec(command);
   if (!match) return undefined;
-  const named = match[3] && !match[3].startsWith("-") && match[2] !== "clone" ? match[3] : "origin";
+  const named = match[3] && match[2] !== "clone" ? match[3] : "origin";
   return { action: match[2], remote: named };
 }
 
@@ -219,6 +245,7 @@ export function writeSize(content: string): { lines: number; bytes: number } {
 /** "512B", "3.2KB", "1.4MB". */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+  const kilobytes = (bytes / 1024).toFixed(1);
+  if (Number(kilobytes) < 1024) return `${kilobytes}KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }

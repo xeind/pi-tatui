@@ -90,11 +90,31 @@ test("test commands and their per-test lines are recognised", () => {
   assert.deepEqual(testCounts("building...\nok"), { passed: 0, failed: 0 });
 });
 
+// What each runner printed for the same small suite, cut to the lines that carry marks and the headings around them.
+const RUNS: [string, { passed: number; failed: number }, string][] = [
+  ["cargo test", { passed: 1, failed: 1 }, "running 2 tests\ntest a ... ok\ntest b ... FAILED\n\nfailures:\n\n---- b stdout ----\n\nthread 'b' (1455) panicked at src/lib.rs:4:8:\nno\n\nfailures:\n    b\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\nerror: test failed, to rerun pass `--lib`"],
+  ["cargo test --no-fail-fast", { passed: 2, failed: 1 }, "running 1 test\ntest b ... FAILED\n\nfailures:\n    b\n\ntest result: FAILED. 0 passed; 1 failed\n\nrunning 2 tests\ntest a ... ok\ntest c ... ok\n\ntest result: ok. 2 passed; 0 failed"],
+  ["go test -v", { passed: 1, failed: 1 }, "=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n    x_test.go:4: no\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/x\t0.395s\nFAIL"],
+  ["go test -v, all pass", { passed: 2, failed: 0 }, "=== RUN   TestA\n--- PASS: TestA (0.00s)\n=== RUN   TestB\n--- PASS: TestB (0.00s)\nPASS\nok  \texample.com/x\t0.303s"],
+  ["go test", { passed: 0, failed: 1 }, "--- FAIL: TestB (0.00s)\n    x_test.go:4: no\nFAIL\nFAIL\texample.com/x\t0.129s\nFAIL"],
+  ["pytest", { passed: 1, failed: 1 }, "============================= test session starts ==============================\ncollected 2 items\n\ntest_a.py .F                                                             [100%]\n\n=================================== FAILURES ===================================\n____________________________________ test_b ____________________________________\n\ntest_a.py:2: AssertionError\n=========================== short test summary info ============================\nFAILED test_a.py::test_b - assert 1 == 2\n========================= 1 failed, 1 passed in 0.02s =========================="],
+  ["pytest -v", { passed: 1, failed: 1 }, "test_a.py::test_a PASSED                                                 [ 50%]\ntest_a.py::test_b FAILED                                                 [100%]\n\n=================================== FAILURES ===================================\n=========================== short test summary info ============================\nFAILED test_a.py::test_b - assert 1 == 2\n========================= 1 failed, 1 passed in 0.01s =========================="],
+  ["pytest -q", { passed: 1, failed: 1 }, ".F                                                                       [100%]\n=================================== FAILURES ===================================\n=========================== short test summary info ============================\nFAILED test_a.py::test_b - assert 1 == 2\n1 failed, 1 passed in 0.01s"],
+  ["node --test", { passed: 3, failed: 1 }, "✔ a (0.335542ms)\n▶ suite\n  ✔ c (0.063625ms)\n  ✖ b (0.8365ms)\n✖ suite (1.112459ms)\n▶ green\n  ✔ d (0.071667ms)\n✔ green (0.664ms)\nℹ tests 4\nℹ pass 3\nℹ fail 1\n\n✖ failing tests:\n\ntest at n.test.mjs:4:48\n✖ b (0.8365ms)\n  AssertionError [ERR_ASSERTION]: 1 == 2"],
+  ["mocha", { passed: 1, failed: 2 }, "\n  s\n    ✔ good\n    1) bad\n    2) worse\n\n\n  1 passing (1ms)\n  2 failing\n\n  1) s\n       bad:\n     Error: no\n\n  2) s\n       worse:\n     Error: no"],
+  ["vitest", { passed: 1, failed: 1 }, " RUN  v5.1.2 /x\n\n ✓ b.test.js (1 test) 2ms\n ❯ a.test.js (2 tests | 1 failed) 5ms\n   × b 4ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  a.test.js > b\nAssertionError: expected 1 to be 2 // Object.is equality\n\n Test Files  1 failed | 1 passed (2)"],
+];
+test("testCounts counts a test once in a runner's whole output", () => {
+  for (const [name, counts, output] of RUNS) assert.deepEqual(testCounts(output), counts, name);
+});
+
 test("git transfers are told from other git commands", () => {
   assert.deepEqual(gitTransfer("git push"), { action: "push", remote: "origin" });
   assert.deepEqual(gitTransfer("cd repo && git -C x fetch upstream main"), { action: "fetch", remote: "upstream" });
   assert.deepEqual(gitTransfer("git pull --rebase"), { action: "pull", remote: "origin" });
   assert.deepEqual(gitTransfer("git clone https://example.com/a.git"), { action: "clone", remote: "origin" });
+  assert.deepEqual(gitTransfer("git push --dry-run fork main"), { action: "push", remote: "fork" });
+  assert.deepEqual(gitTransfer("git fetch --dry-run -p; echo done"), { action: "fetch", remote: "origin" });
   assert.equal(gitTransfer("git status"), undefined);
   assert.equal(gitTransfer("echo git pushes"), undefined);
 });
@@ -111,6 +131,8 @@ test("a file being written shows its line count and its size", () => {
   assert.deepEqual(writeSize("日本"), { lines: 1, bytes: 6 });
   assert.equal(formatBytes(512), "512B");
   assert.equal(formatBytes(3_277), "3.2KB");
+  assert.equal(formatBytes(1_048_524), "1023.9KB");
+  assert.equal(formatBytes(1_048_525), "1.0MB");
   assert.equal(formatBytes(1_500_000), "1.4MB");
 });
 
