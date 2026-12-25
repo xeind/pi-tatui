@@ -89,7 +89,7 @@ export function registerThinkingLine(pi: ExtensionAPI): void {
     ui = ctx.hasUI ? ctx.ui : undefined;
     boldFor = undefined;
     const text = settingsText();
-    // No settings file: the theme mix is used.
+    // No settings file: bold text takes BOLD_TOKEN.
     chosenBold = text === undefined ? undefined : parseReplyBold(text, ctx.hasUI ? Object.keys(ctx.ui.theme.colors) : []);
   });
   // Pi puts its own label back when a session ends.

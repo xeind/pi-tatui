@@ -44,7 +44,7 @@ export const MAX_LISTED_STEPS = 8;
 
 /**
  * One row of the checklist under its header: a step by its place in the plan, the finished steps
- * the window leaves out (`steps` are their places), or the count of open steps after the next one.
+ * the window leaves out (`steps` are their places), or the count of open steps with no row of their own.
  */
 export type PlanRow =
   | { kind: "step"; index: number }
@@ -68,7 +68,7 @@ export function planRows(steps: PlanStep[], maxListed = MAX_LISTED_STEPS): PlanR
   return [
     { kind: "earlier", done: folded.length - skipped, skipped, steps: folded },
     ...[...shown].sort((a, b) => a - b).map((index): PlanRow => ({ kind: "step", index })),
-    ...(next !== -1 ? [{ kind: "rest" as const, count: rest }] : []),
+    ...(next !== -1 || rest > 0 ? [{ kind: "rest" as const, count: rest }] : []),
   ];
 }
 

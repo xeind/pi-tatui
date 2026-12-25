@@ -184,6 +184,8 @@ test("a plan of nine steps or more draws the window: done count, active step, ne
   assert.equal(planRows(steps("dddipppppp"), listedStepLimit(18, false)).length, 4, "ten steps in a short pane draw the four-row window");
   // The next step is the last one: the fourth row says so.
   assert.deepEqual(planRows(steps("dddddddip")).at(-1), { kind: "rest", count: 0 });
+  // Open steps before the active one count too, also when none comes after it.
+  assert.deepEqual(planRows(steps("pppppppppi")), [{ kind: "earlier", done: 0, skipped: 0, steps: [] }, { kind: "step", index: 9 }, { kind: "rest", count: 9 }]);
   // The active step is the last one: there is no next step and no fourth row.
   assert.deepEqual(planRows(steps("ddddddddi")), [{ kind: "earlier", done: 8, skipped: 0, steps: [0, 1, 2, 3, 4, 5, 6, 7] }, { kind: "step", index: 8 }]);
 });

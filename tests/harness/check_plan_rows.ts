@@ -4,8 +4,8 @@
 // Run, from this folder: node --import ./register.mjs check_plan_rows.ts [--print]
 import { PI_THEME } from "./pi-release.mjs";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { registerPlanSteps } from "../../compact-tool-rows/plan-steps.ts";
-import type { PlanStep } from "../../compact-tool-rows/plan-format.ts";
+import { applyPlanSettings, registerPlanSteps } from "../../compact-tool-rows/plan-steps.ts";
+import { DEFAULT_PLAN_SETTINGS, type PlanStep } from "../../compact-tool-rows/plan-format.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
 initTheme("nightingale");
@@ -188,6 +188,30 @@ function check(name: string, ok: boolean, detail: string): void {
   }
   plan.stop();
   saved.stop();
+}
+
+// The window's last row reads "+1 more step" for one step.
+{
+  const plan = start();
+  await plan.command("plan");
+  await plan.plan(list("ddddddddddippp"));
+  check("two steps left over read as steps", plan.draw(80).map(plain).at(-1)?.trim() === "+2 more steps", JSON.stringify(plan.draw(80).map(plain)));
+  await plan.plan(list("dddddddddddipp"));
+  check("one step left over reads as a step", plan.draw(80).map(plain).at(-1)?.trim() === "+1 more step", JSON.stringify(plan.draw(80).map(plain)));
+  plan.stop();
+}
+
+// plan.list changed in /tatui while the agent runs: the plan moves at once, not at its next event.
+{
+  const plan = start();
+  plan.send("agent_start");
+  await plan.plan(list("ddip"));
+  check("a one-line plan draws no row while the agent runs", plan.draw(80).length === 0, JSON.stringify(plan.draw(80).map(plain)));
+  applyPlanSettings({ ...DEFAULT_PLAN_SETTINGS, list: "steps" });
+  check("the list appears as plan.list turns to steps", plan.draw(80).length >= 4, JSON.stringify(plan.draw(80).map(plain)));
+  applyPlanSettings(DEFAULT_PLAN_SETTINGS);
+  check("the list goes as plan.list turns to line", plan.draw(80).length === 0, JSON.stringify(plan.draw(80).map(plain)));
+  plan.stop();
 }
 
 // Frame cost: the list while a step runs, with the header on, drawn 1000 times 16 ms apart.

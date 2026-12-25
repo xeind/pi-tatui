@@ -59,19 +59,23 @@ export function loadPlanSettings(): string[] {
   return problems;
 }
 
+/** Moves the plan between its line and its list to match the settings; set by registerPlanSteps. */
+let planSettingsChanged: (() => void) | undefined;
+
 export function applyPlanSettings(settings: PlanSettings): void {
   planSettings = settings;
+  planSettingsChanged?.();
 }
 
-/**
- * A step's line. A step seen to end done or failed within SETTLE_MS eases its mark from the
- * emphasis colour to green or red; the title takes its resting colour at once.
- */
 /** A step that has just become the active one lands this long: its title eases from bright to its own colour. */
 const STEP_START_MS = 300;
 /** The one-line plan names the next step only with this many columns free for it: "next: " and six more. */
 const NEXT_STEP_MIN_COLUMNS = 12;
 
+/**
+ * A step's line. A step seen to end done or failed within SETTLE_MS eases its mark from the
+ * emphasis colour to green or red; the title takes its resting colour at once.
+ */
 function stepLine(step: PlanStep, theme: Theme, settle = 0, started = 0): string {
   switch (step.status) {
     case "done":
@@ -151,7 +155,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
   };
 
   function rowLine(row: PlanRow, theme: Theme, now: number, width: number): string {
-    if (row.kind === "rest") return `     ${row.count ? theme.fg("dim", `+${row.count} more steps`) : theme.fg("border", "last step")}`;
+    if (row.kind === "rest") return `     ${row.count ? theme.fg("dim", `+${row.count} more ${row.count === 1 ? "step" : "steps"}`) : theme.fg("border", "last step")}`;
     if (row.kind === "earlier") {
       if (row.steps.length === 0) return `   ${theme.fg("border", "○")} ${theme.fg("dim", "no steps done yet")}`;
       const text = earlierText(row.done, row.skipped);
@@ -243,6 +247,8 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     }
   }
 
+  planSettingsChanged = sync;
+
   function restore(ctx: ExtensionContext): void {
     ui = ctx.hasUI ? ctx.ui : undefined;
     // A restored plan is a baseline: nothing in it was seen to change.
@@ -257,6 +263,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
   pi.on("session_tree", (_event, ctx) => restore(ctx));
   pi.on("session_shutdown", () => {
     stopFrames(planClock);
+    planSettingsChanged = undefined;
     ui?.setWidget(WIDGET, undefined);
     requestRender = undefined;
     terminalRows = undefined;
