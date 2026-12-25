@@ -60,3 +60,7 @@ test("a part's colours apply in that part; the top-level reader leaves them to t
   });
   assert.deepEqual(parseScopedColorSettings("{", TOKENS), { scopes: {}, problems: [] });
 });
+
+test("a setting named like a property every object has is reported, not read", () => {
+  assert.deepEqual(parseRowSettings('{"rows":{"toString":1}}').problems, ['"rows.toString" is not a setting']);
+});

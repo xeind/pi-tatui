@@ -23,3 +23,14 @@ test("parseWorkflowFinished drops duplicate wid, keeps custom name, and picks st
     { tone: "warning", icon: "■", heading: "Workflow finished", detail: "1 stopped" },
   );
 });
+
+test("a workflow's own name does not decide its status, and a workflow without calls has one", () => {
+  const line = (text: string) => {
+    const { tone, heading, detail } = parseWorkflowFinished({ kind: "finished", text });
+    return [tone, heading, detail];
+  };
+  assert.deepEqual(line("bugs: panel note, bash colour (01M8VG) stopped: 1 stopped"), ["warning", "Workflow bugs: panel note, bash colour finished", "1 stopped"]);
+  assert.deepEqual(line("fix failed login (01M8VG) done: 4 ok"), ["success", "Workflow fix failed login finished", "4 ok"]);
+  assert.deepEqual(line("fix (login) page (01M8VG) done: 3 ok, 1 failed"), ["error", "Workflow fix (login) page finished", "3 ok, 1 failed"]);
+  assert.deepEqual(line("nightly (01M8VG) stopped"), ["warning", "Workflow nightly finished", "stopped"]);
+});

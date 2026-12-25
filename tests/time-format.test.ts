@@ -115,3 +115,7 @@ test("the history holds a bounded number of commands, dropping the one not run f
   assert.equal(commands[0], "command 5");
   assert.equal(commands.at(-1), "command 10");
 });
+
+test("a setting named like a property every object has is reported, not read", () => {
+  assert.deepEqual(parseTimerSettings('{"timer":{"toString":1}}').problems, ['"timer.toString" is not a setting']);
+});

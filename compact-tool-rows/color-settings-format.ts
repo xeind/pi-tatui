@@ -148,7 +148,7 @@ export function parseRowSettings(source: string): { rows: RowSettings; problems:
   if (typeof entries !== "object" || entries === null || Array.isArray(entries)) return { rows, problems: ['"rows" must be an object'] };
   const choices: Record<string, readonly unknown[]> = { groupCommands: [true, false], running: RUNNING_KINDS, output: OUTPUT_KINDS, finish: FINISH_KINDS, tail: [true, false], strip: [true, false], tests: TEST_KINDS };
   for (const [key, value] of Object.entries(entries)) {
-    if (!(key in choices)) problems.push(`"rows.${key}" is not a setting`);
+    if (!Object.hasOwn(choices, key)) problems.push(`"rows.${key}" is not a setting`);
     else if (!choices[key].includes(value)) problems.push(`"rows.${key}" must be one of ${choices[key].map((choice) => JSON.stringify(choice)).join(", ")}`);
     else (rows as Record<string, unknown>)[key] = value;
   }

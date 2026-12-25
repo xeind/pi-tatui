@@ -8,6 +8,7 @@
 //   - At every width from 8 to 160 a line is no wider than the width, with no style code cut in half.
 //   - The busiest call's key shows only when the call was given it and it is not the workflow's
 //     name; a made-up key ("tasks:0") is hidden and the action takes its room.
+//   - With the tree off the board still follows a run, and a sample tree is never polled.
 // Time is fake (as in check_finish_lines.ts): Date.now moves 40 ms with each frame drawn by hand.
 // The status CLI is a real child process reading a state file.
 // Usage, from this folder: node --import ./register.mjs check_subagent_board.ts
@@ -69,7 +70,7 @@ if (PLUGIN_OFF) writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ 
 process.env.DSA_HOME = join(agentDir, "dsa");
 
 const { FRAME_MS, drawFrames } = await import("../../compact-tool-rows/frame-clock.ts");
-const { registerSubagentTree } = await import("../../compact-tool-rows/subagent-tree.ts");
+const { registerSubagentTree, sampleTree } = await import("../../compact-tool-rows/subagent-tree.ts");
 const { boardLines, BOARD_LINES } = await import("../../compact-tool-rows/subagent-board.ts");
 const { sessionPath } = await import("../../compact-tool-rows/subagent-format.ts");
 const { formatDuration } = await import("../../compact-tool-rows/format.ts");
@@ -136,9 +137,10 @@ writeFileSync(session, `${JSON.stringify({ message: { role: "assistant", content
 const BOARD = "subagent-board";
 const handlers = new Map<string, Function>();
 let resolver: any;
+let activity = () => {};
 const pi: any = {
   on: (name: string, fn: Function) => handlers.set(name, fn),
-  events: { on: () => () => {} },
+  events: { on: (_channel: string, fn: () => void) => ((activity = fn), () => {}) },
   registerToolRenderer: (fn: any) => (resolver = fn),
   registerEntryRenderer: () => {},
   appendEntry: () => {},
@@ -162,10 +164,12 @@ handlers.get("session_start")?.({}, { hasUI: true, ui, sessionManager: { getBran
 
 const text = (value: string) => ({ render: () => [value], invalidate() {} });
 function drawRun(id: string, wid: string, args: Record<string, unknown>) {
-  const renderers = resolver("subagents", () => ({ renderCall: () => text("subagents run"), renderResult: () => text(`started ${wid}`) }));
-  const context: any = { toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
-  renderers.renderCall({ action: "run", ...args }, theme, context);
-  renderers.renderResult({ content: [], details: { wid } }, { expanded: false, isPartial: false }, theme, context);
+  const own = { renderCall: () => text("subagents run"), renderResult: () => text(`started ${wid}`) };
+  const renderers = resolver("subagents", () => own);
+  const context: any = { args: { action: "run", ...args }, toolCallId: id, expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
+  const call = renderers.renderCall(context.args, theme, context);
+  const result = renderers.renderResult({ content: [], details: { wid } }, { expanded: false, isPartial: false }, theme, context);
+  return [call, result].flatMap((view) => view.render(80));
 }
 
 // 1. Nothing tracked: no board.
@@ -177,8 +181,19 @@ if (PLUGIN_OFF) {
   const polls = pollCount();
   assert.ok(polls > 0, "the live workflows are polled");
   assert.deepEqual(widgetCalls, [], "with the board plugin off, no board is set");
+  // The tree off and the board on: the package draws its own call, and the board still follows the workflow.
+  handlers.get("session_shutdown")?.();
+  writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ plugins: { subagentTree: false } }));
+  registerSubagentTree(pi);
+  handlers.get("session_start")?.({}, { hasUI: true, ui, sessionManager: { getBranch: () => [] } });
+  assert.deepEqual(drawRun("t-alone", "wf-release", { name: "release-check", task: "Check the release." }), ["subagents run", "started wf-release"], "with the tree off, the call draws as the package draws it");
+  await advance(2_000);
+  assert.ok(board, "with the tree off, the board still shows the live workflow");
+  assert.match(plain(shown().render(80)[0]), /release-check  asking/);
+  handlers.get("session_shutdown")?.();
+  await settle();
   rmSync(agentDir, { recursive: true });
-  console.log(`ok · board off: ${polls} polls of live workflows, no board`);
+  console.log(`ok · board off: ${polls} polls of live workflows, no board; tree off: the board follows them all the same`);
   process.exit(0);
 }
 assert.ok(board, "the board appears once a workflow is live");
@@ -305,6 +320,13 @@ for (let width = 8; width <= 160; width++) {
   keyChecked += 3;
 }
 console.log(`7 ok · keys at 44, 80 and 120; ${keyChecked} lines at widths 8-160: explicit key shown, default key and key equal to the name hidden`);
+
+// 8. The wizard's sample tree is drawn from what it was given: no activity event asks the CLI for it.
+const sample = sampleTree({ wid: "sample-wid", status: "running", calls: [] }, theme);
+activity();
+await advance(3_000);
+sample.close();
+assert.ok(!readFileSync(log, "utf8").includes("sample-wid"), "the sample workflow is never polled");
 
 handlers.get("session_shutdown")?.();
 await settle();

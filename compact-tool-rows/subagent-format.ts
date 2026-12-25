@@ -101,7 +101,7 @@ export function parseTreeSettings(source: string): { tree: TreeSettings; problem
   if (typeof entries !== "object" || entries === null || Array.isArray(entries)) return { tree, problems: ['"tree" must be an object'] };
   const choices: Record<string, readonly unknown[]> = { foldedHeader: FOLDED_KINDS, asking: ASKING_KINDS, heartbeat: HEARTBEAT_KINDS, glyph: GLYPH_KINDS, foldFinished: [true, false] };
   for (const [key, value] of Object.entries(entries)) {
-    if (!(key in choices)) problems.push(`"tree.${key}" is not a setting`);
+    if (!Object.hasOwn(choices, key)) problems.push(`"tree.${key}" is not a setting`);
     else if (!choices[key].includes(value)) problems.push(`"tree.${key}" must be one of ${choices[key].map((choice) => JSON.stringify(choice)).join(", ")}`);
     else (tree as Record<string, unknown>)[key] = value;
   }

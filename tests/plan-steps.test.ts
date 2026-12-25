@@ -269,3 +269,7 @@ test("activity names what the last started tool does", () => {
   assert.equal(activityText("bash"), "Running command…");
   assert.equal(activityText("lsp_hover"), "Working…");
 });
+
+test("a setting named like a property every object has is reported, not read", () => {
+  assert.deepEqual(parsePlanSettings('{"plan":{"toString":1}}').problems, ['"plan.toString" is not a setting']);
+});

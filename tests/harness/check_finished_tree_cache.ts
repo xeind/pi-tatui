@@ -2,7 +2,7 @@
 // Before workflow versions, every frame of a live workflow redrew every tree on screen.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_finished_tree_cache.ts
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -86,4 +86,5 @@ for (let index = 0; index < 40; index++) {
 assert.ok(liveRedraws > 20, `the live tree animates (${liveRedraws}/40 frames redrawn)`);
 assert.equal(finishedRedraws, 0, "the finished tree keeps its cached lines");
 console.log(`ok · beside a live tree that redrew on ${liveRedraws}/40 frames, the finished tree redrew on none`);
+rmSync(agentDir, { recursive: true, force: true });
 process.exit(0);

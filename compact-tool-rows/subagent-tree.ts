@@ -89,7 +89,7 @@ const NOTE_COLUMN = 10;
 /** Durations end at the right edge, so they line up from one line to the next. */
 const DURATION_COLUMN = 8;
 
-type Tracked = { workflow: Workflow | undefined; failed: boolean; fetching: boolean };
+type Tracked = { workflow: Workflow | undefined; failed: boolean; fetching: boolean; sample?: true };
 
 type TreeRecord = {
   args: Record<string, unknown>;
@@ -278,7 +278,7 @@ function watch(wid: string, workflow: Workflow): { finished: FinishRecord[]; ask
 function refresh(wid: string): void {
   const tracked = workflows.get(wid);
   const path = cliPath();
-  if (!tracked || tracked.fetching) return;
+  if (!tracked || tracked.fetching || tracked.sample) return;
   if (!path) {
     tracked.failed = true;
     return;
@@ -913,6 +913,22 @@ class TreeView implements Component {
 
 const EMPTY: Component = { render: () => [], invalidate() {} };
 
+const newRecord = (): TreeRecord => ({
+  args: {},
+  wid: undefined,
+  status: "running",
+  expanded: false,
+  outputPad: 1,
+  invalidate: () => {},
+  drawn: 0,
+  callText: undefined,
+  result: undefined,
+  open: undefined,
+  panelFull: false,
+  folded: false,
+  finishedOpen: false,
+});
+
 /**
  * `workflow`'s tree as the transcript draws a subagents call, for a sample outside the transcript
  * (/tatui-setup). It is never polled. `redraw` draws its next frame; `close` forgets it.
@@ -920,9 +936,9 @@ const EMPTY: Component = { render: () => [], invalidate() {} };
 export function sampleTree(workflow: Workflow, theme: Theme): { view: Component; redraw(): void; close(): void } {
   const id = `sample:${workflow.wid}`;
   const call: Component = { render: () => ["subagents run"], invalidate() {} };
-  const record: TreeRecord = { args: { action: "run" }, wid: workflow.wid, status: "running", expanded: false, outputPad: 0, invalidate() {}, drawn: 0, callText: call, result: undefined, open: undefined, panelFull: false, folded: false, finishedOpen: false };
+  const record: TreeRecord = { ...newRecord(), args: { action: "run" }, wid: workflow.wid, outputPad: 0, callText: call };
   records.set(id, record);
-  workflows.set(workflow.wid, { workflow, failed: true, fetching: false });
+  workflows.set(workflow.wid, { workflow, failed: true, fetching: false, sample: true });
   return {
     view: new TreeView(id, rowTheme(theme, "tree")),
     redraw: () => void record.drawn++,
@@ -945,6 +961,8 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
   if (pluginEnabled("finishLine")) appendFinish = (record) => pi.appendEntry(FINISH_ENTRY, record);
   boardOn = pluginEnabled("board");
   const treeOn = pluginEnabled("subagentTree");
+  /** Whether a part that follows a workflow's status without its tree is on. */
+  const statusFollowed = boardOn || pluginEnabled("finishLine") || pluginEnabled("toasts");
   // A finish line holds still: it never asks for a frame.
   pi.registerEntryRenderer<FinishRecord>(FINISH_ENTRY, (entry, _options, theme) => {
     const view = {
@@ -1005,28 +1023,30 @@ export function registerSubagentTree(pi: ExtensionAPI): void {
 
   pi.registerToolRenderer((toolName, next) => {
     const inner = next();
-    if (toolName !== TOOL || !inner || !treeOn) return inner;
+    if (toolName !== TOOL || !inner) return inner;
+    if (!treeOn) {
+      const drawResult = inner.renderResult;
+      if (!statusFollowed || !drawResult) return inner;
+      return {
+        ...inner,
+        renderResult(result, options, theme, context) {
+          const args = cleanValue((context.args ?? {}) as Record<string, unknown>);
+          const wid = startedWorkflow(args, (result as { details?: unknown }).details);
+          if (wid !== undefined && !records.has(context.toolCallId)) {
+            records.set(context.toolCallId, { ...newRecord(), args, wid, status: "done" });
+            track(wid);
+          }
+          return drawResult(result, options, theme, context);
+        },
+      };
+    }
     return {
       renderShell: "self",
       renderCall(args, theme, context) {
         const id = context.toolCallId;
         let record = records.get(id);
         if (!record) {
-          record = {
-            args: {},
-            wid: undefined,
-            status: "running",
-            expanded: false,
-            outputPad: 1,
-            invalidate: () => {},
-            drawn: 0,
-            callText: undefined,
-            result: undefined,
-            open: undefined,
-            panelFull: false,
-            folded: false,
-            finishedOpen: false,
-          };
+          record = newRecord();
           records.set(id, record);
         }
         record.args = cleanValue((args ?? {}) as Record<string, unknown>);

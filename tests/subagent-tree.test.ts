@@ -193,3 +193,7 @@ test("model names drop the provider", () => {
   assert.equal(shortModel("claude-bridge/claude-sonnet-5-5"), "claude-sonnet-5-5");
   assert.equal(shortModel(undefined), "");
 });
+
+test("a setting named like a property every object has is reported, not read", () => {
+  assert.deepEqual(parseTreeSettings('{"tree":{"toString":1}}').problems, ['"tree.toString" is not a setting']);
+});

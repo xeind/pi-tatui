@@ -22,15 +22,15 @@ export type WorkflowSummaryLine = {
  */
 export function parseWorkflowFinished(item: AttentionItem): WorkflowSummaryLine {
   const firstLine = (item.text ?? "").split("\n")[0]?.trim() ?? "";
-  const m = /^(\S+)\s+\(([^)]+)\)\s+(done|failed|stopped|parked):\s*(.+)$/.exec(firstLine);
+  const m = /^(.+?)\s+\(([^)]+)\)\s+(done|failed|stopped|parked)(?::\s*(.+))?$/.exec(firstLine);
   let name = "";
   let status = "done";
   let detail = firstLine;
   if (m) {
-    const [, rawName, wid, st, rest] = m;
+    const [, rawName, wid, st, counts] = m;
     name = rawName !== wid ? rawName : "";
     status = st;
-    detail = rest.trim();
+    detail = counts?.trim() ?? st;
   }
   const failed = status === "failed" || /\bfailed\b/.test(detail);
   const stopped = status === "stopped" || status === "parked";
