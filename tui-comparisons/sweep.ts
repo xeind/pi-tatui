@@ -1,6 +1,6 @@
-// /tui-sweep: a running row's sweep drawn two ways, one above the other: pi-tatui's shimmer() as
-// it draws today (pi-tui strings), and the same band painted into tui cells and turned into a line
-// by the bridge. Both cut the text the same way and take the band's timing and colours from
+// /tui-sweep: a running row's sweep drawn two ways, one above the other: pi-tatui's shimmer() (pi-tui
+// strings), which rows draw until tui has loaded and for text tui cannot hold, and the same band
+// painted into tui cells and turned into a line by the bridge, which rows draw otherwise. Both cut the text the same way and take the band's timing and colours from
 // pi-tatui, so only the drawing path differs. pi-tatui is imported, never changed.
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
@@ -32,7 +32,7 @@ function bandColors(theme: Theme): Color[] {
   return colors;
 }
 
-/** Today's path: the text cut to `width`, then shimmer(). */
+/** The fallback path: the text cut to `width`, then shimmer(). */
 export function sweepWithShimmer(text: string, width: number, now: number, theme: Theme): string {
   return shimmer(truncatePlain(text, width), now, theme);
 }

@@ -129,7 +129,7 @@ export function registerGitPush(pi: ExtensionAPI): void {
         };
         drawPush(paint, motion);
       },
-      { rows: 3 },
+      { rows: 3, onClose: close },
     );
     if (!shown) {
       close();

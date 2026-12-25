@@ -133,7 +133,7 @@ export default function (pi: ExtensionAPI) {
         springs ??= { height: paint.tui.createSpring(1, { stiffness: 120, damping: 14 }), fill: paint.tui.createTransition(0, { duration: 600 }) };
         gallery(paint, springs.height, springs.fill, comet);
       },
-      { rows: Math.max(KINDS.length + 9, ROLE_WAVES.length + THINKING_WAVES.length + 2) },
+      { rows: Math.max(KINDS.length + 9, ROLE_WAVES.length + THINKING_WAVES.length + 2), onClose: () => (shown = undefined) },
     );
     if (!shown) ctx.ui.notify("tui-bridge: the tui package did not load; nothing changed.", "warning");
   };

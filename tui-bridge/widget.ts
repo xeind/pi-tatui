@@ -39,7 +39,10 @@ let stepped: ReadonlySet<number> = new Set();
 function themeInk(theme: Theme): ThemeInk {
   const mode = theme.getColorMode();
   const cached = themeInks.get(theme.colors);
-  if (cached?.mode === mode) return cached;
+  if (cached?.mode === mode) {
+    stepped = new Set(cached.inks.keys());
+    return cached;
+  }
   const rgbOf = (token: (typeof TOKENS)[number]): number => {
     const { r, g, b } = colorToRgb(theme.colors[token]);
     return (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
@@ -82,6 +85,8 @@ export type TuiWidgetOptions = {
   /** Columns to draw, at most the width; all of it by default. */
   columns?: (width: number) => number;
   placement?: "aboveEditor" | "belowEditor";
+  /** Called once when the widget closes: by close(), or by itself after a throw while drawing. */
+  onClose?: () => void;
 };
 
 export type TuiWidget = {
@@ -111,6 +116,7 @@ export async function tuiWidget(ctx: ExtensionContext, key: string, draw: (paint
     stopFrames(owner);
     requestRender = undefined;
     ctx.ui.setWidget(key, undefined);
+    options.onClose?.();
   };
   const keepDrawing = () => {
     if (closed || !moving) return;

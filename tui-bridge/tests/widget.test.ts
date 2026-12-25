@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { setCapabilityOverrides, visibleWidth } from "@earendil-works/pi-tui";
 import { cellsToLines, loadTui, mix, readSheet, tuiWidget, type Paint } from "../widget.ts";
+import registerComparisons from "../../tui-comparisons/index.ts";
+import { registerMeters } from "../meters.ts";
 import { PI_MODULES } from "./harness/pi-release.mjs";
 
 // pi's theme module, from the release the harness hooks resolve pi's packages to.
@@ -110,6 +112,21 @@ test("mix steps between exact colours when either end is a palette or faint colo
   widget?.close();
 });
 
+test("mix steps again after a switch to another theme and back", async () => {
+  const steps: boolean[] = [];
+  const [first, second] = [getThemeByName("nightingale"), getThemeByName("dark")];
+  for (const theme of [first, second, first]) {
+    const { ctx } = fakePi(10, theme);
+    const widget = await tuiWidget(ctx, "mix", ({ colors }: Paint) => {
+      steps.push(mix(colors.accent, colors.success, 0.3) === colors.accent);
+    }, { rows: 1 });
+    await sleep(5);
+    widget?.close();
+  }
+  assert.equal(steps[0], true);
+  assert.equal(steps.at(-1), true, "a theme drawn before steps between its own exact colours");
+});
+
 test("cellsToLines writes text and background colours, in pi's colour mode", () => {
   const styles = tui.createStyles();
   const cells = tui.createCells(3, 1);
@@ -168,4 +185,34 @@ test("a throw while drawing closes the widget and says so, without throwing into
   assert.deepEqual(seen.lines, []);
   assert.ok(seen.removed);
   assert.match(seen.notices.join(), /broken widget stopped: frame.animate is not a function/);
+});
+
+test("a demo whose drawing threw opens again on the next command", async (t) => {
+  const commands = new Map<string, { handler(args: string, ctx: unknown): Promise<void> }>();
+  const shutdown: (() => void)[] = [];
+  const pi = { registerCommand: (name: string, command: never) => commands.set(name, command), on: (_name: string, stop: () => void) => shutdown.push(stop) };
+  registerMeters(pi as never);
+  registerComparisons(pi as never);
+  t.after(() => shutdown.forEach((stop) => stop()));
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
+  for (const name of ["tui-meters", "tui", "tui-git"]) {
+    const before = timers();
+    const shown = new Map<string, { render(width: number): string[] }>();
+    let theme: unknown = {};
+    const ui = {
+      notify: () => {},
+      setWidget: (key: string, factory?: (tui: unknown, theme: unknown) => { render(width: number): string[] }) => (factory ? shown.set(key, factory({ requestRender() {} }, theme)) : shown.delete(key)),
+    };
+    await commands.get(name)!.handler("", { ui });
+    const broken = [...shown.keys()].at(-1)!;
+    shown.get(broken)!.render(80);
+    await sleep(5);
+    assert.deepEqual([...shown.keys()], [], `/${name} leaves nothing on screen after a throw`);
+    assert.equal(timers(), before, `/${name} leaves no timer after a throw`);
+    theme = piTheme;
+    await commands.get(name)!.handler("", { ui });
+    assert.ok(shown.has(broken), `/${name} opens again on the next command`);
+    await commands.get(name)!.handler("", { ui });
+    assert.equal(shown.size, 0);
+  }
 });

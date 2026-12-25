@@ -118,7 +118,7 @@ export function registerMeters(pi: ExtensionAPI): void {
         };
         drawMeters(paint, motion, sample);
       },
-      { rows: 4 },
+      { rows: 4, onClose: close },
     );
     if (!shown) {
       ctx.ui.notify("tui-bridge: the tui package did not load; nothing changed.", "warning");
