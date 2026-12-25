@@ -226,7 +226,7 @@ export function registerSetupWizard(pi: ExtensionAPI): void {
                 if (name === "loaders") pick(cursor < LOADER_STYLES.length ? { ...choices, loaders: LOADER_STYLES[cursor] } : { ...choices, loaders: "matrix", pack: LOADER_PACKS[cursor - LOADER_STYLES.length] });
               } else if (data === " " && name === "plugins") {
                 const plugin = names[cursor];
-                pick({ ...choices, off: choices.off.includes(plugin) ? choices.off.filter((other) => other !== plugin) : [...choices.off, plugin] });
+                pick({ ...choices, off: names.filter((other) => choices.off.includes(other) !== (other === plugin)) });
               } else if ((matchesKey(data, "left") || matchesKey(data, "backspace")) && step > 0) startStep(step - 1);
               else return;
               tui.requestRender();

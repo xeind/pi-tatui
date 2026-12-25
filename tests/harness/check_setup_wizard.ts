@@ -92,6 +92,15 @@ async function open(): Promise<{ closed: Promise<void> }> {
 }
 const screen = (width = 120) => component!.render(width).map(plain).join("\n");
 
+/** Move the plugin step's cursor down to `name`. */
+function moveToPlugin(name: string): void {
+  for (const _plugin of PLUGINS) {
+    if (screen().split("\n").some((line) => line.startsWith("›") && line.includes(` ${name} `))) return;
+    component!.handleInput(DOWN);
+  }
+  throw new Error(`/tatui-setup lists no plugin "${name}"`);
+}
+
 /** Every line at widths 8-160 leaves the last cell blank and holds no cut style code. */
 function checkWidths(step: string): void {
   for (let width = 8; width <= 160; width++) {
@@ -214,7 +223,7 @@ if (short.length > 20 || !plain(short[short.length - 1]).includes("esc cancels")
 tui.terminal.rows = 60;
 const names = PLUGINS.map((plugin: { name: string }) => plugin.name);
 for (const name of ["board", "confetti"]) {
-  while (!screen().split("\n").some((line) => line.startsWith("›") && line.includes(` ${name} `))) component!.handleInput(DOWN);
+  moveToPlugin(name);
   component!.handleInput(" ");
 }
 if (screen().includes("sample  ")) failures.push("the board line still shows with the board plugin off");
@@ -238,6 +247,19 @@ if (reloads !== 1) failures.push(`the plugins changed and pi was asked to reload
 if (frameOwners() !== 0) failures.push(`${frameOwners()} frame owners after Enter`);
 const neonAccent = theme.style("x", { fg: parseColor("#ff2bd6") });
 if (rowTheme(theme).fg("accent", "x") !== neonAccent) failures.push(`after the save, accent is not neon's #ff2bd6: ${JSON.stringify(rowTheme(theme).fg("accent", "x"))}`);
+
+// 2b. A plugin turned on and off again is no change: pi is not asked to reload.
+reloads = 0;
+({ closed } = await open());
+for (const _step of ["theme", "motion", "loaders"]) component!.handleInput(ENTER);
+moveToPlugin("board");
+component!.handleInput(" ");
+component!.handleInput(" ");
+component!.handleInput(ENTER);
+if (screen().includes("pi reloads to apply")) failures.push("a plugin turned on and off again reads as a change");
+component!.handleInput(ENTER);
+await closed;
+if (reloads !== 0) failures.push(`no plugin changed and pi was asked to reload ${reloads} times`);
 
 // 3. A file with no colours: Enter through every step writes no "colors" key.
 writeFileSync(settingsFile, JSON.stringify({ rows: { tail: true } }));
