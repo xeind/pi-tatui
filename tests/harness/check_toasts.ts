@@ -252,6 +252,17 @@ const rowOf = (lines: string[], text: string) => lines.findIndex((line) => line.
   if (layers() || owners() || timers.length) fail(`clearToasts left ${layers()} layers, ${owners()} owners, ${timers.length} timers`);
 }
 
+// 3b. A tab, a line break and control codes: one line of plain text that fits the screen.
+{
+  toast({ title: "Build\tone", text: "make\t\ttest\nnow \x1b[2J\x1b]52;c;aGk=\x07end", tone: "error" });
+  await advance(SLIDE_MS + 2 * FRAME_MS);
+  const wide = stamp(80, 30).filter((line) => visibleWidth(line) !== 80);
+  if (wide.length) fail(`a toast's tab makes a row ${visibleWidth(wide[0])} columns wide on an 80-column screen`);
+  const lines = shown();
+  if (!lines[1].includes("Build one") || !lines[2].includes("make test now end")) fail(`a toast with a tab and control codes draws ${JSON.stringify(lines.slice(1, 3))}`);
+  clearToasts();
+}
+
 // 4. Widths 8-160, heights 6-50: never the last column or the bottom 4 rows.
 {
   for (const n of [1, 2, 3]) toast({ title: `stacked ${n}`, text: "x", tone: "warning" });

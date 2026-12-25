@@ -9,6 +9,7 @@
 import { homedir } from "node:os";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { withoutControlCodes } from "./control-codes.ts";
 import { currentMotion } from "../tui-bridge/frame-clock.ts";
 import { type ScreenLayerHandle, screenLayer, screenLayerAvailable } from "./chat-animation/screen-layer.ts";
 import type { Stage } from "./chat-animation/stage.ts";
@@ -197,10 +198,15 @@ function closeToast(id: number): void {
   sync();
 }
 
+/** `text` as a card's row holds it: no control codes, and a space for each tab and line break. */
+const oneLine = (text: string) => withoutControlCodes(text).replace(/\s*[\t\n]\s*/g, " ");
+
 /** Show a toast that holds `holdMs`; false when the screen layer cannot draw it. */
 function raise(spec: ToastSpec, holdMs: number, words?: readonly ToastWord[]): boolean {
   if (!screenLayerAvailable()) return false;
-  const { title, text, tone } = spec;
+  const { tone } = spec;
+  const title = oneLine(spec.title);
+  const text = spec.text && oneLine(spec.text);
   if (!registry.tagged) registry.tagged = !!tagScreenWords(screenWords);
   registry.toasts.unshift({ title, text, tone, id: registry.seq++, bornAt: Date.now(), holdMs, words });
   sync();
