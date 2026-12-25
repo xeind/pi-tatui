@@ -85,8 +85,8 @@ console.log(`inks: ${inked} characters compared for colour and bold, shimmer() a
 // 1b. The real rows: pi-tatui's runningText(), which running rows call, against shimmer().
 let rowInks = 0;
 let throughTui = 0;
-// A decomposed accent (e + U+0301) has no cell of its own: runningText() must keep shimmer() for it.
-const ROW_SAMPLES = [...SWEEP_SAMPLES, "cafe\u0301 ok"];
+// Characters made of several code points (a decomposed accent, a skin tone, a flag) have no cell per code point: runningText() must keep shimmer() for them.
+const ROW_SAMPLES = [...SWEEP_SAMPLES, "cafe\u0301 ok", "👍🏽 merged the fix", "deploy 🇫🇮 site"];
 for (let width = 8; width <= 160; width += 3) {
   for (let frame = 0; frame < 140; frame++) {
     const now = 1_000_000 + frame * 22;
@@ -102,7 +102,7 @@ for (let width = 8; width <= 160; width += 3) {
     }
   }
 }
-console.log(`rows: ${rowInks} characters of runningText() equal shimmer(); ${throughTui} of ${51 * 140 * ROW_SAMPLES.length} rows drawn through tui (the decomposed accent keeps shimmer())`);
+console.log(`rows: ${rowInks} characters of runningText() equal shimmer(); ${throughTui} of ${51 * 140 * ROW_SAMPLES.length} rows drawn through tui (characters of several code points keep shimmer())`);
 
 // 1c. The subagent tree's and the plan line's sweep: sweepText() against shimmer(), on the texts they
 // draw (an agent's action, a cut task, a plan step's activity). And a running row's lift: the

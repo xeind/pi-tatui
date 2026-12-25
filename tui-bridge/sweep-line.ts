@@ -22,9 +22,9 @@ const tuiColor = (color: Color): number | `#${string}` => {
 /**
  * `text` (already cut to its width) with the band at `now`, as one line. `colors[level]` is each
  * band level's colour, 0 the resting one; the top two levels are bold, as in shimmer(). Undefined
- * while tui is loading (the first call starts it), when it cannot load, and for text with a mark
- * that joins the character before it (a cell holds one grapheme in one style): the caller draws
- * with shimmer() then.
+ * while tui is loading (the first call starts it), when it cannot load, and for text with a character
+ * made of several code points: an accent mark, a skin tone, a flag (a cell holds one grapheme in one
+ * style), or one that pi and tui measure differently. The caller draws with shimmer() then.
  */
 export function tuiSweep(text: string, now: number, colors: readonly Color[], mode: TerminalColorMode): string | undefined {
   const tui = loadedTui();
@@ -34,7 +34,8 @@ export function tuiSweep(text: string, now: number, colors: readonly Color[], mo
   }
   if (text === "") return "";
   const chars = [...text];
-  if (chars.some((char) => visibleWidth(char) === 0)) return undefined;
+  const widths = chars.map((char) => visibleWidth(char));
+  if (chars.some((char, index) => widths[index] === 0 || widths[index] !== tui.widthOf(char)) || widths.reduce((sum, width) => sum + width, 0) !== visibleWidth(text)) return undefined;
   styles ??= tui.createStyles();
   let ids = levelStyles.get(colors);
   if (!ids) {
@@ -47,7 +48,7 @@ export function tuiSweep(text: string, now: number, colors: readonly Color[], mo
   let x = 0;
   chars.forEach((char, index) => {
     tui.text(frame, x, 0, char, ids[shimmerLevel(index, chars.length, now)]);
-    x += visibleWidth(char);
+    x += widths[index];
   });
   return cellsToLines(cells, styles, mode)[0];
 }
