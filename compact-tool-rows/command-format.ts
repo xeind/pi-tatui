@@ -70,7 +70,7 @@ function heredocBodies(text: string): Map<number, number> {
  * The parts of `line` between top-level separators (outside quotes and `$( … )`): `&&`, `||`, `;` and a line
  * break, or `|` alone. Comments and the bodies of top-level heredocs are in no part.
  */
-function splitOutsideQuotes(line: string, pipes: boolean): string[] {
+export function splitOutsideQuotes(line: string, pipes: boolean): string[] {
   const bodyEnds = heredocBodies(line);
   const parts: string[] = [];
   let quote = "";
@@ -141,7 +141,7 @@ const WRAPPERS = new Set(["env", "time", "nice", "command", "exec", "sudo", "noh
 const REDIRECT = /^(\d*>>?|&>>?|<|\d*>&\d*)(.*)$/;
 
 /** The words of a step's first command, without wrappers (`gtimeout 90`, `env`, `VAR=x`) and redirections. */
-function commandWords(step: string): string[] {
+export function commandWords(step: string): string[] {
   const all = words(splitOutsideQuotes(step, true)[0] ?? "");
   const kept: string[] = [];
   for (let i = 0; i < all.length; i++) {
@@ -176,7 +176,7 @@ function writtenFile(step: string): string | undefined {
 }
 
 /** The arguments that are not options, skipping the values of the options named in `valued`. */
-function operands(args: string[], valued: string[] = []): string[] {
+export function operands(args: string[], valued: string[] = []): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (valued.includes(args[i])) i++;

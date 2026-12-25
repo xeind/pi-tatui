@@ -19,6 +19,7 @@ test("classifyGitCommand maps all seven git operations and skips read-only comma
   assert.equal(classifyGitCommand("git status"), undefined);
   assert.equal(classifyGitCommand("git diff --stat"), undefined);
   assert.equal(classifyGitCommand("git branch -a"), undefined);
+  assert.equal(classifyGitCommand("gh pr view 12"), undefined);
   assert.equal(classifyGitCommand("npm run test"), undefined);
 });
 
@@ -94,6 +95,16 @@ test("commands that move no commit and make no branch have no diagram", () => {
     "git push -n origin main",
     "git commit --dry-run",
     "git fetch --dry-run",
+    "git merge-base HEAD main",
+    "git commit-tree HEAD^{tree}",
+    "git branch | cat",
+    "git branch --sort=-committerdate | head",
+    "git branch --contains 75c2455",
+    "git branch --no-contains 75c2455",
+    "git branch --merged main",
+    "git branch --no-merged=main",
+    "git branch --points-at HEAD",
+    `rg "git push origin main" docs`,
   ]) assert.equal(classifyGitCommand(command), undefined, command);
 
   assert.equal(classifyGitCommand("git checkout main")?.branch, "main");
@@ -102,4 +113,77 @@ test("commands that move no commit and make no branch have no diagram", () => {
   assert.equal(classifyGitCommand("git commit -n -m x")?.op, "commit");
   assert.equal(classifyGitCommand(`git commit -m "explain --dry-run and --abort"`)?.op, "commit");
   assert.equal(classifyGitCommand("git merge --abort && git push origin main")?.op, "push");
+});
+
+test("several git steps are a chained push only when one commits and one pushes", () => {
+  const op = (command: string) => classifyGitCommand(command)?.op;
+  assert.equal(op("git checkout main && git pull"), "pull");
+  assert.equal(op("git fetch origin && git rebase origin/main"), "rebase");
+  assert.equal(op("git switch -c feat/ui && git commit -m x"), "commit");
+  assert.equal(op("git switch main\ngit pull"), "pull");
+  assert.equal(op("git pull --rebase && git push"), "push");
+  assert.equal(op("git commit -m x && git push && git fetch"), "chained");
+  // A separator in a quoted message starts no step.
+  assert.equal(op(`git commit -m "docs: run a; git push later"`), "commit");
+  assert.equal(op(`git commit -m "fix: x\n\ngit push later"`), "commit");
+});
+
+test("quotes, option values, redirections and pipes are not the branch", () => {
+  const branch = (command: string) => classifyGitCommand(command)?.branch;
+  assert.equal(branch(`git merge --no-ff -m "Merge the feature" feat/ui`), "feat/ui");
+  assert.equal(branch("git merge -X theirs -s ort feat/ui"), "feat/ui");
+  assert.equal(branch("git rebase --onto main feat/a feat/b"), "feat/a");
+  assert.equal(branch("git rebase --continue 2>&1 | tail -3"), "");
+  assert.equal(branch("git push --force-with-lease 2>&1 | tail -3"), "");
+  assert.equal(branch("git push origin 'feat/ui' > /tmp/push.log"), "feat/ui");
+  assert.equal(branch("git -C ../repo push -o ci.skip origin feat/ui"), "feat/ui");
+  assert.equal(classifyGitCommand("git push --force-with-lease=main:75c2455 origin main")?.forced, true);
+});
+
+test("words of a commit message do not change the result", () => {
+  assert.equal(classifyGitCommand(`git commit -m "docs: explain --amend here"`)?.forced, false);
+  assert.equal(classifyGitCommand("git commit -m --amend")?.forced, false);
+  assert.equal(classifyGitCommand("git commit --amend -m x")?.forced, true);
+  assert.equal(classifyGitCommand(`gh pr create --title "add --draft here"`)?.isDraftPr, false);
+
+  const spec = classifyGitCommand("git commit -m x && git push")!;
+  for (const subject of ["docs: non-fast-forward pushes", "docs: failed to push", "docs: (forced update)"]) {
+    const out = parseGitOutcome(spec, `[main 75c2455] ${subject}\nTo github.com:x/y.git\n   1413b23..75c2455  main -> main\n`, false, false);
+    assert.equal(out.kind, "ok", subject);
+    assert.equal(out.note, "fast-forward");
+  }
+  const refused = parseGitOutcome(spec, "To github.com:x/y.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to 'x'\n", true, false);
+  assert.equal(refused.note, "rejected (non-fast-forward)");
+});
+
+test("a push says what moved, and names the branch git names", () => {
+  const push = (command: string, output: string) => parseGitOutcome(classifyGitCommand(command)!, output, false, false);
+  assert.equal(push("git push origin main", "Everything up-to-date\n").note, "up to date");
+  assert.deepEqual([push("git push --force", "Everything up-to-date\n").kind, push("git push --force", "Everything up-to-date\n").note], ["ok", "up to date"]);
+  assert.equal(push("git push -u origin feat/ui", "To github.com:x/y.git\n * [new branch]      feat/ui -> feat/ui\n").note, "new branch");
+  assert.equal(push("git push", "To github.com:x/y.git\n   1413b23..f79512c  feat/ui -> feat/ui\n").branch, "feat/ui");
+  assert.equal(push("git push", " + 1413b23...f79512c feat/ui -> feat/ui (forced update)\n").branch, "feat/ui");
+  assert.equal(push("git push", "Everything up-to-date\n").branch, undefined);
+});
+
+test("a pull, merge or rebase that fails says why, and only a conflict is a conflict", () => {
+  const failed = (command: string, output: string) => {
+    const { kind, note } = parseGitOutcome(classifyGitCommand(command)!, output, true, false);
+    return [kind, note];
+  };
+  const conflict = "CONFLICT (content): Merge conflict in a.ts\nAutomatic merge failed; fix conflicts and then commit the result.\n";
+  assert.deepEqual(failed("git pull", conflict), ["conflict", "a.ts · paused"]);
+  assert.deepEqual(failed("git merge feat/ui", conflict), ["conflict", "a.ts · paused"]);
+  assert.deepEqual(failed("git rebase main", "error: could not apply 75c2455... fix: x\n"), ["conflict", "conflict · paused"]);
+  assert.deepEqual(failed("git pull", "fatal: couldn't find remote ref nope\n"), ["error", "pull failed"]);
+  assert.deepEqual(failed("git fetch", "fatal: unable to access\n"), ["error", "fetch failed"]);
+  assert.deepEqual(failed("git rebase nope", "fatal: invalid upstream 'nope'\n"), ["error", "failed"]);
+  assert.deepEqual(failed("git merge nope", "merge: nope - not something we can merge\n"), ["error", "merge failed"]);
+
+  // git moved its refs, then a later step of the command failed.
+  assert.deepEqual(failed("git pull && npm test", "Updating 1413b23..f79512c\nFast-forward\n a.ts | 4 ++--\nFAIL a.test.ts\n"), ["ok", "fast-forward"]);
+  assert.deepEqual(failed("git merge feat/ui && npm test", "Merge made by the 'ort' strategy.\nFAIL a.test.ts\n"), ["merge", "merged"]);
+  assert.deepEqual(failed("git rebase main && npm test", "Successfully rebased and updated refs/heads/feat.\nFAIL a.test.ts\n"), ["ok", "rebased"]);
+  assert.equal(failed("git switch -c feat/ui && npm test", "Switched to a new branch 'feat/ui'\nFAIL a.test.ts\n")[0], "ok");
+  assert.equal(failed("git switch nope", "fatal: invalid reference: nope\n")[0], "error");
 });

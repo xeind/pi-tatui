@@ -6,6 +6,7 @@
 // while running with tui, and are still before 300 ms: merge and rebase fill with a front ("flow"),
 // a branch lands its tip only ("quiet"). Every other diagram (push, pull, commit, chained push,
 // PR, and the failure flashes) draws byte for byte as recorded in git-diagram-frames.json.
+// A failed or stopped git step says so, and a diagram names no branch that git did not.
 // Usage, from this folder: node --import ./register.mjs check_git_dots.ts
 //   RECORD=1 writes git-diagram-frames.json from the code as it is; run it only from known-good code.
 import assert from "node:assert/strict";
@@ -180,6 +181,36 @@ for (const [name, command, output, wide, narrow] of REWIRED) {
     }
     rewired.push(`${name} ${width} ${still * 2} ms`);
   }
+}
+
+// What a diagram says when git failed, was stopped, or named no branch, at both widths; without a branch also while running.
+const rows = (command: string, output: string, failed: boolean, stopped: boolean, running: boolean, width: number) => {
+  const spec = classifyGitCommand(command);
+  assert.ok(spec, command);
+  return plain(renderGitDiagram(spec, running ? undefined : parseGitOutcome(spec, output, failed, stopped), running, 1_000_000, GIT_DIAGRAM_SETTLE_MS + 100, width, theme).join("\n"));
+};
+for (const width of [74, 40]) {
+  for (const [command, output, stopped, note] of [
+    ["git switch -c feat/ui", "fatal: a branch named 'feat/ui' already exists", false, "failed"],
+    ["git switch nope", "fatal: invalid reference: nope", false, "failed"],
+    ["git rebase main", "", true, "interrupted"],
+    ["git merge feat/ui", "", true, "interrupted"],
+    ["git rebase nope", "fatal: invalid upstream 'nope'", false, "failed"],
+    ["git merge nope", "merge: nope - not something we can merge", false, "merge failed"],
+  ] as const) {
+    const frame = rows(command, output, !stopped, stopped, false, width);
+    assert.match(frame, /✗/, `${command} at ${width} draws as landed: ${JSON.stringify(frame)}`);
+    assert.ok(frame.endsWith(`▌ ${note}`), `${command} at ${width}: ${JSON.stringify(frame)}`);
+  }
+  assert.match(rows("git pull", "CONFLICT (content): Merge conflict in a.ts", true, false, false, width), /▲[^]*a\.ts · paused/);
+  for (const [command, output, failed] of [["git push", "Everything up-to-date", false], ["git pull", "Already up to date.", false], ["git pull", "Merge made by the 'ort' strategy.", false], ["git commit", "nothing to commit", true], ["git commit", "", false], ["git rebase --continue", "", false], ["git merge --continue", "", false], ["git push --force", " + 1413b23...f79512c", false]] as const) {
+    for (const running of [true, false]) {
+      const frame = rows(command, output, failed, false, running, width);
+      assert.doesNotMatch(frame, /main|undefined|merged $|· *$|^ *·/m, `${command} at ${width} ${running ? "running" : "ended"}: ${JSON.stringify(frame)}`);
+    }
+  }
+  assert.match(rows("git push", "To x\n   1413b23..f79512c  feat/ui -> feat/ui", false, false, false, width), /feat\/ui/);
+  assert.match(rows("gh pr create --fill", "", false, false, true, width), /opening/);
 }
 
 console.log(`ok · wire, nodes and arrows on one line family before and after tui; ${halfSteps} half-cell frames with tui; landings still from ${stillFrom.join(", ")} (limit ${GIT_DIAGRAM_SETTLE_MS} ms)`);

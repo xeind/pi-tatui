@@ -1,8 +1,10 @@
 // Git Dots Status Design System renderer for pi-tatui.
 // Renders 2-line connected git dot diagrams under git `run` rows, mobile-Rex friendly (<= 36-40 cols).
 // Each animation matches its situation:
-//   - commit / push / pull: directional non-linear wire wave into white-shimmer landing dot
-//   - merge: both rails flow simultaneously in two colours and fuse into `success` at `◆`
+//   - commit / push / pull: directional wire wave into a landing dot
+//   - merge: both rails flow simultaneously into `◆`
+//   - push, pull, merge and rebase land on a spring once tui has loaded; a commit's dot lands with a white
+//     shimmer, with tui or without
 //   - conflict / rejected / forced: damped in-place warning/error flash (never a forward sweep)
 // All colours come from rowTheme(theme) + blend(..., "srgb") + emphasisColor(theme); zero RGB literals.
 import type { Theme } from "@earendil-works/pi-coding-agent";
@@ -373,24 +375,25 @@ export function renderGitDiagram(
   const out = outcome ?? { kind: "ok" };
   // With tui loaded, push and pull wires move half a cell at a time and land on a spring; without it, cell by cell.
   const sprung = loadedTui() !== undefined;
-  const branch = out.branch || spec.branch || "main";
+  const branch = out.branch || spec.branch;
+  const branchLabel = branch ? `  ${styled(theme, refColor, branch)}` : "";
   // The row above already names the remote ("push  origin main"), and the branch when it was given.
   const showBranch = !spec.branch;
-  const branchLead = showBranch ? `${styled(theme, refColor, branch)}  ` : "";
-  const branchNote = (note: string) => (showBranch ? `${branch} · ${note}` : note);
+  const branchLead = showBranch && branch ? `${styled(theme, refColor, branch)}  ` : "";
+  const branchNote = (note: string) => (showBranch && branch ? `${branch} · ${note}` : note);
 
   if (spec.op === "commit") {
     const hist = narrow ? "●" : "●──●";
     const subInd = narrow ? "   " : "      ";
     if (running) {
       const wire = travelWire(2, now, theme, false, "─");
-      const r1 = `${ind}${styled(theme, border, hist)}${wire}${pendingDot(theme)}  ${styled(theme, refColor, branch)}`;
+      const r1 = `${ind}${styled(theme, border, hist)}${wire}${pendingDot(theme)}${branchLabel}`;
       const r2 = `${ind}${subInd}${styled(theme, border, "╰─")} ${statusText("committing…", theme)}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (out.kind === "error") {
       // In-place error flash (no forward sweep)
-      const r1 = `${ind}${styled(theme, border, hist)}${flashAlert("──✗", error, st, theme)}  ${styled(theme, refColor, branch)}`;
+      const r1 = `${ind}${styled(theme, border, hist)}${flashAlert("──✗", error, st, theme)}${branchLabel}`;
       const r2 = `${ind}${flashAlert("▌", error, st, theme)} ${styled(theme, error, out.note ?? "commit failed")}`;
       return [fit(r1, width), fit(r2, width)];
     }
@@ -399,7 +402,7 @@ export function renderGitDiagram(
     const landed = spec.forced
       ? flashAlert("──●", warning, st, theme)
       : landChain(1, dotCol, st, theme);
-    const r1 = `${ind}${styled(theme, border, hist)}${landed}  ${styled(theme, refColor, branch)}${hash}`;
+    const r1 = `${ind}${styled(theme, border, hist)}${landed}${branchLabel}${hash}`;
     const hasStat = out.files !== undefined && ((out.added ?? 0) > 0 || (out.deleted ?? 0) > 0);
     const filesLbl = narrow ? `${out.files}f` : `${out.files} file${out.files === 1 ? "" : "s"}`;
     const statLine = hasStat
@@ -438,7 +441,7 @@ export function renderGitDiagram(
         : `${ind}${branchLead}${styled(theme, warning, srcDots)} ${flashAlert(warnWire, warning, st, theme)} ${flashAlert("●", warning, st, theme)}`;
       const detail = out.range && !narrow
         ? `${styled(theme, warning, "▲ forced update")} ${styled(theme, dim, `· ${out.range}`)}`
-        : `${styled(theme, warning, "▲ forced")} ${styled(theme, dim, `· ${branch}`)}`;
+        : `${styled(theme, warning, "▲ forced")}${branch ? ` ${styled(theme, dim, `· ${branch}`)}` : ""}`;
       const r2 = narrow ? `${ind}${detail}` : `${ind}      ${detail}`;
       return [fit(r1, width), fit(r2, width)];
     }
@@ -454,6 +457,14 @@ export function renderGitDiagram(
       ? branchNote(out.note ?? "fast-forward")
       : out.range ? `${out.range} · ${out.note ?? "fast-forward"}` : (out.note ?? "fast-forward");
     const r2 = narrow ? `${ind}${styled(theme, dim, detail)}` : `${ind}      ${styled(theme, dim, detail)}`;
+    return [fit(r1, width), fit(r2, width)];
+  }
+
+  if (!running && out.kind === "conflict") {
+    // Damped warning flash in place on ▲ (never a forward sweep!)
+    const base = narrow ? "○" : "○──○";
+    const r1 = `${ind}${styled(theme, border, `${base}──`)}${flashAlert("▲", warning, st, theme)}${styled(theme, border, "──○")}  ${flashAlert("conflict", warning, st, theme)}`;
+    const r2 = `${ind}${narrow ? "" : "   "}${styled(theme, border, "╰──·──○")}  ${styled(theme, dim, out.note ?? "paused")}`;
     return [fit(r1, width), fit(r2, width)];
   }
 
@@ -476,7 +487,7 @@ export function renderGitDiagram(
       const botPad = narrow ? "" : "   ";
       const top = sprung ? railLanding(`${topRail}◆`, settleMs, theme) : `${mergeFusionRail(topRail, accent, success, border, st, theme)}${landDot("◆", success, st - topRail.length * 24, theme)}`;
       const bottom = sprung ? railLanding(botRail, settleMs, theme) : mergeFusionRail(botRail, refColor, success, border, st, theme);
-      const r1 = `${ind}${top}  ${styled(theme, refColor, branch)}`;
+      const r1 = `${ind}${top}${branchLabel}`;
       const r2 = `${ind}${botPad}${bottom}  ${styled(theme, dim, "merged")}`;
       return [fit(r1, width), fit(r2, width)];
     }
@@ -500,6 +511,12 @@ export function renderGitDiagram(
       ? branchNote(out.note ?? "synced")
       : out.range ? `${out.range} · ${out.note ?? "synced"}` : (out.note ?? "synced");
     const r2 = narrow ? `${ind}${styled(theme, dim, detail)}` : `${ind}      ${styled(theme, dim, detail)}`;
+    return [fit(r1, width), fit(r2, width)];
+  }
+
+  if (!running && out.kind === "error" && (spec.op === "branch" || spec.op === "rebase")) {
+    const r1 = `${ind}${styled(theme, border, narrow ? "○──●" : "○──○──●")}${flashAlert("──✗", error, st, theme)}`;
+    const r2 = `${ind}${flashAlert("▌", error, st, theme)} ${styled(theme, error, out.note ?? "failed")}`;
     return [fit(r1, width), fit(r2, width)];
   }
 
@@ -543,22 +560,15 @@ export function renderGitDiagram(
         const r1 = narrow
           ? `${ind}${top}  ${styled(theme, refColor, "HEAD")}`
           : `${ind}${top}  ${styled(theme, refColor, "HEAD")}  ${statusText("merging…", theme)}`;
-        const r2 = `${ind}${botPad}${bottom}  ${styled(theme, refColor, branch)}`;
+        const r2 = `${ind}${botPad}${bottom}${branchLabel}`;
         return [fit(r1, width), fit(r2, width)];
       }
       const base = narrow ? "○" : "○──○";
       const top = sprung
         ? railPulse(replay, now, theme)
         : `${styled(theme, border, base)}${travelWire(2, now, theme, false, "─")}${pendingDot(theme)}${travelWire(2, now + 400, theme, false, "─")}${pendingDot(theme)}`;
-      const r1 = `${ind}${top}  ${styled(theme, refColor, branch)}`;
+      const r1 = `${ind}${top}${branchLabel}`;
       const r2 = `${ind}${botPad}${styled(theme, border, "╰──○──○")}  ${statusText("rebasing…", theme)}`;
-      return [fit(r1, width), fit(r2, width)];
-    }
-    if (out.kind === "conflict") {
-      // Damped warning flash in place on ▲ (never a forward sweep!)
-      const base = narrow ? "○" : "○──○";
-      const r1 = `${ind}${styled(theme, border, `${base}──`)}${flashAlert("▲", warning, st, theme)}${styled(theme, border, "──○")}  ${flashAlert("conflict", warning, st, theme)}`;
-      const r2 = `${ind}${botPad}${styled(theme, border, "╰──·──○")}  ${styled(theme, dim, out.note ?? "paused")}`;
       return [fit(r1, width), fit(r2, width)];
     }
     if (spec.isMerge || out.kind === "merge") {
@@ -567,13 +577,13 @@ export function renderGitDiagram(
       const top = sprung ? railLanding(`${topMerge}◆`, settleMs, theme) : `${mergeFusionRail(topMerge, accent, success, border, st, theme)}${landDot("◆", success, st - joinDelay, theme)}`;
       const bottom = sprung ? railLanding(botMerge, settleMs, theme) : mergeFusionRail(botMerge, refColor, success, border, st, theme);
       const r1 = `${ind}${top}  ${styled(theme, refColor, "HEAD")}${!narrow && out.hash ? `  ${styled(theme, dim, out.hash)}` : ""}`;
-      const r2 = `${ind}${botPad}${bottom}  ${styled(theme, dim, narrow ? branch : `merged ${branch}`)}`;
+      const r2 = `${ind}${botPad}${bottom}  ${styled(theme, dim, narrow && branch ? branch : `merged ${branch}`.trimEnd())}`;
       return [fit(r1, width), fit(r2, width)];
     }
     // "Flow": with tui, one front crosses the rail and lands each replayed commit as it passes.
     const base = narrow ? "○" : "○──○";
     const replayed = sprung ? railLanding(replay, settleMs, theme) : `${styled(theme, border, base)}${landChain(2, success, st, theme)}`;
-    const r1 = `${ind}${replayed}  ${styled(theme, refColor, branch)}`;
+    const r1 = `${ind}${replayed}${branchLabel}`;
     const r2 = `${ind}${botPad}${styled(theme, border, "╰──·──·")}  ${styled(theme, dim, narrow ? "rebased" : "retired old lane")}`;
     return [fit(r1, width), fit(r2, width)];
   }
@@ -584,9 +594,8 @@ export function renderGitDiagram(
   if (running) {
     const wire = travelWire(prWireLen, now, theme, false, "─");
     const r1 = `${ind}${styled(theme, border, "●──●")} ${wire}${styled(theme, accent, "▸")} ${pendingDot(theme)}  ${styled(theme, text, prTag)}`;
-    const r2 = narrow
-      ? `${ind}${statusText(spec.isMerge ? "merging PR…" : "updating PR…", theme)}`
-      : `${ind}      ${statusText(spec.isMerge ? "merging pull request…" : "updating pull request…", theme)}`;
+    const doing = spec.isMerge ? "merging" : spec.prAction === "create" ? "opening" : "updating";
+    const r2 = narrow ? `${ind}${statusText(`${doing} PR…`, theme)}` : `${ind}      ${statusText(`${doing} pull request…`, theme)}`;
     return [fit(r1, width), fit(r2, width)];
   }
   if (out.kind === "error") {

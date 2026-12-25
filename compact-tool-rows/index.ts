@@ -306,7 +306,7 @@ function isGitDiagramSettling(record: CallRecord, now: number): boolean {
     record.toolName === "bash" &&
     record.endedAt !== undefined &&
     now - record.endedAt < GIT_DIAGRAM_SETTLE_MS + 2 * FRAME_MS &&
-    classifyGitCommand(commandLine(String(record.args.command ?? ""))) !== undefined
+    classifyGitCommand(String(record.args.command ?? "")) !== undefined
   );
 }
 
@@ -542,7 +542,7 @@ function liveView(kind: CallKind, records: CallRecord[], now: number, theme: The
       const parts = [{ text: `✓ ${counts.passed}`, token: "success" as const }, { text: "  " }, { text: `✗ ${counts.failed}`, token: counts.failed ? ("error" as const) : ("dim" as const) }];
       const landing = countLanding(focus, parts.map((part) => part.text).join(""), now);
       zones.push(`${bar}${landedParts(parts, changedSpan(landing.before, landing.text), settleLevel(now - landing.at, TIMER_EASE_MS), theme)}`);
-    } else if (transfer && !classifyGitCommand(commandLine(command))) {
+    } else if (transfer && !classifyGitCommand(command)) {
       // A pulse travels the wire toward the remote on a push, and from it otherwise.
       const at = wirePulse(now, WIRE_CELLS);
       const pulse = transfer.action === "push" ? at : WIRE_CELLS - 1 - at;
@@ -1108,7 +1108,7 @@ class CallView implements Component {
           : recede > 0
             ? `${theme.style(verbText, { fg: recededColor(theme.colors[verbColor], recede, theme), bold: recede < 0.5 })} ${restSegments.map((s) => theme.style(s.text, { fg: recededColor(s.fg ?? theme.colors.text, recede, theme), underline: s.underline })).join("")}${summaryText}${stat}`
             : `${theme.bold(theme.fg(verbColor, verbText))} ${restColored}${summaryText}${stat}`;
-      const gitSpec = only?.toolName === "bash" && !awaiting ? classifyGitCommand(commandLine(String(only.args.command ?? ""))) : undefined;
+      const gitSpec = only?.toolName === "bash" && !awaiting ? classifyGitCommand(String(only.args.command ?? "")) : undefined;
       const state = running ? "running" : failed > 0 ? "failed" : stopped ? "stopped" : "done";
       // ✗ and the red └ line mark a failure; ▌ at the left edge belongs to prompts alone.
       const glyph = awaiting
