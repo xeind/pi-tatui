@@ -3,11 +3,12 @@
 //   - a prompt the user just sent counts its turn's top-level tool calls and time while it runs
 //     ("⋯ 3 tools · 12s"), then holds the totals once the agent settles ("3 tools · 12s");
 //   - nested tool calls (a subagent's) are not counted; a prompt from history has no summary;
+//   - a follow-up that waited while another turn ran counts its own turn once it is delivered;
 //   - only the first row carries it; in regular mode, where history must stay still, there is none;
 //   - every row fits widths 8-160 and keeps its style codes whole.
 // Usage, from this folder: node --import ./register.mjs check_turn_summary.ts
 import { UserMessageComponent, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { TruncatedText, visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
 import userMessageBar from "../../user-message-bar.ts";
 
@@ -87,6 +88,23 @@ emit("agent_settled");
 const old = new UserMessageComponent(ONE, getMarkdownTheme(), 1);
 shown = rows(old);
 expect("history has no summary", !shown[0].includes("⋯") && !shown[0].includes("tool"), shown);
+
+// A follow-up that waited longer than the send window is the prompt just sent once pi delivers it, Markdown or not.
+for (const text of ["then run the tests", "then run `npm test`", "make it **bold**", "read __init__ first", `open https://example.com/${"path/".repeat(30)}`]) {
+  emit("input");
+  const waiting = new TruncatedText(theme.fg("dim", `Follow-up: ${text}`), 1, 0);
+  for (let i = 0; i < 6; i++) {
+    waiting.render(100);
+    clock += 500;
+  }
+  const delivered = new UserMessageComponent(text, getMarkdownTheme(), 1);
+  delivered.render(100);
+  clock += 2_000;
+  shown = rows(delivered);
+  expect(`a delivered follow-up counts its turn (${text.slice(0, 24)})`, shown[0].trimEnd().endsWith("⋯ 2.0s"), shown[0]);
+  emit("agent_settled");
+  clock += 5_000;
+}
 
 // Regular mode: history must stay still, so the prompt row never changes after it is drawn.
 mode = "regular";

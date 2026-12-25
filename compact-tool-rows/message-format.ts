@@ -77,7 +77,7 @@ export function queuedLine(text: string): QueuedLine | undefined {
 }
 
 /**
- * Find the queued-row key (`"<kind>:<body>"`) whose single-line body matches the rendered prompt lines.
+ * Find the queued-row key (`"<kind>:<body>"`) whose single-line body matches the prompt: its text, or the lines it is drawn on.
  * Prevents a chat rebuild while a follow-up waits from flagging unrelated history prompts as just sent.
  */
 export function matchQueuedKey(lines: readonly string[], queuedKeys: Iterable<string>): string | undefined {

@@ -83,7 +83,7 @@ export default function (pi: ExtensionAPI) {
     });
   };
 
-  const promptWrapper = (original: Render): Render => function (this: { outputPad?: number }, width: number): readonly string[] {
+  const promptWrapper = (original: Render): Render => function (this: { outputPad?: number; text?: unknown }, width: number): readonly string[] {
     const theme = ui?.theme && rowTheme(ui.theme);
     if (!theme || (this.outputPad ?? 0) < 1) return original.call(this, width);
     // The bar adds a cell at the left; one cell narrower, the text stops short of pi's scrollbar.
@@ -98,7 +98,7 @@ export default function (pi: ExtensionAPI) {
         justSent = true;
         sentAt = 0;
       } else if (now - queuedDrawnAt < SENT_WINDOW_MS) {
-        const matched = matchQueuedKey(lines, queuedRows.keys());
+        const matched = matchQueuedKey(typeof this.text === "string" ? [this.text] : lines, queuedRows.keys());
         if (matched) {
           justSent = true;
           queuedRows.delete(matched);
