@@ -44,6 +44,30 @@ export function parseMaxRetries(settingsText: string): number | undefined {
   }
 }
 
+/** How long pi waits before it tries again: from its settings.json, else pi's defaults. */
+export type RetryDelays = { baseDelayMs: number; maxAgentDelayMs: number; providerRetries: boolean };
+
+/** Read pi's retry waits from its settings.json text. `providerRetries`: the provider tries again itself, after the wait its header names. */
+export function parseRetryDelays(settingsText: string): RetryDelays {
+  let retry: { baseDelayMs?: unknown; maxAgentDelayMs?: unknown; provider?: { maxRetries?: unknown } | null } | null | undefined;
+  try {
+    retry = (JSON.parse(settingsText) as { retry?: typeof retry } | null)?.retry;
+  } catch {
+    retry = undefined;
+  }
+  const { baseDelayMs, maxAgentDelayMs } = retry ?? {};
+  return {
+    baseDelayMs: typeof baseDelayMs === "number" ? baseDelayMs : 2_000,
+    maxAgentDelayMs: typeof maxAgentDelayMs === "number" ? maxAgentDelayMs : 60_000,
+    providerRetries: Number(retry?.provider?.maxRetries ?? 0) > 0,
+  };
+}
+
+/** The wait before retry number `attempt`: doubled each time up to pi's cap. */
+export function retryDelayMs(delays: RetryDelays, attempt: number): number {
+  return Math.min(delays.baseDelayMs * 2 ** Math.max(0, attempt - 1), delays.maxAgentDelayMs);
+}
+
 /** Parse an HTTP `retry-after` header value (seconds or HTTP-date) into milliseconds, or undefined. */
 export function parseRetryAfterMs(header: unknown, now: number): number | undefined {
   if (typeof header !== "string" && typeof header !== "number") return undefined;

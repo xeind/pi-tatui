@@ -16,11 +16,12 @@ import { withoutControlCodes } from "./compact-tool-rows/control-codes.ts";
 import { settingsText } from "./compact-tool-rows/themes.ts";
 import { patchMethod } from "./compact-tool-rows/pi-patches.ts";
 import { SETTLE_STEPS, formatDuration, runningGlyph, settleLevel } from "./compact-tool-rows/format.ts";
-import { FRAME_MS, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
+import { FRAME_MS, historyIsStill, runFrames, stopFrames } from "./compact-tool-rows/frame-clock.ts";
 import {
   COMPACTION_FOLD_MS,
   DEFAULT_RARE_SETTINGS,
   type RareSettings,
+  type RetryDelays,
   WIPE_DURATION_MS,
   brailleWipeCells,
   branchLabel,
@@ -32,6 +33,8 @@ import {
   parseMaxRetries,
   parseRareSettings,
   parseRetryAfterMs,
+  parseRetryDelays,
+  retryDelayMs,
   retrySlots,
 } from "./compact-tool-rows/rare-format.ts";
 
@@ -68,14 +71,15 @@ export function loadRareSettings(): string[] {
   return problems;
 }
 
-function readMaxRetries(): number | undefined {
+function readRetrySettings(): { maxRetries: number | undefined; delays: RetryDelays } {
   const path = `${getAgentDir()}/settings.json`;
-  if (!existsSync(path)) return undefined;
+  let text = "{}";
   try {
-    return parseMaxRetries(readFileSync(path, "utf8"));
+    if (existsSync(path)) text = readFileSync(path, "utf8");
   } catch {
-    return undefined;
+    // An unreadable settings.json: pi runs on its defaults too.
   }
+  return { maxRetries: parseMaxRetries(text), delays: parseRetryDelays(text) };
 }
 
 /** A marker rule; its label is revealed by a braille edge for WIPE_DURATION_MS after `sinceMs`, then still. */
@@ -107,7 +111,7 @@ export default function (pi: ExtensionAPI) {
   let requestRender: (() => void) | undefined;
   let state: RareState = { kind: "none" };
   let activeCompaction: { tokensBefore: number | undefined; reason: string; since: number } | undefined;
-  let maxRetries: number | undefined = readMaxRetries();
+  let retrySettings = readRetrySettings();
   let currentModel = "";
   let currentThinking = "";
   let retryAttempt = 0;
@@ -115,6 +119,8 @@ export default function (pi: ExtensionAPI) {
   let redraw: (() => void) | undefined;
   /** The after count and end time of each compaction this pi process saw, by its before count. */
   const compactions = new Map<number, { tokensAfter: number | undefined; at: number }>();
+  /** The compaction whose after count pi does not have yet: it counts the context at the next answer. */
+  let uncounted: { tokensAfter: number | undefined; at: number } | undefined;
 
   // Pi draws a collapsed compaction as a padded box ("[compaction] Compacted from 42k tokens") and has
   // no hook for it, so its render is wrapped: collapsed, it is one line, "─── ✓ 42k → 11k tok ───",
@@ -299,10 +305,11 @@ export default function (pi: ExtensionAPI) {
       redraw = () => tui.requestRender();
       return { render: () => [], invalidate: () => {} };
     });
-    maxRetries = readMaxRetries();
+    retrySettings = readRetrySettings();
     loadRareSettings();
     retryAttempt = 0;
     activeCompaction = undefined;
+    uncounted = undefined;
     currentModel = ctx.model?.id ?? "";
     currentThinking = ctx.thinkingLevel ?? "";
     setState({ kind: "none" });
@@ -330,12 +337,12 @@ export default function (pi: ExtensionAPI) {
     if (status === 429 || status >= 500) {
       retryAttempt++;
       const now = Date.now();
-      const waitMs = parseRetryAfterMs(res.headers?.["retry-after"], now);
+      const waitMs = retrySettings.delays.providerRetries ? parseRetryAfterMs(res.headers?.["retry-after"], now) : retryDelayMs(retrySettings.delays, retryAttempt);
       setState({
         kind: "retry",
         status,
         attempt: retryAttempt,
-        maxRetries,
+        maxRetries: retrySettings.maxRetries,
         retryAt: waitMs !== undefined ? now + waitMs : undefined,
         since: now,
       });
@@ -357,14 +364,23 @@ export default function (pi: ExtensionAPI) {
     };
     setState({ kind: "compacting", ...activeCompaction });
   });
-  pi.on("session_compact", (event, ctx) => {
+  pi.on("turn_end", (_event, ctx) => {
+    const tokens = uncounted && ctx.getContextUsage()?.tokens;
+    if (!uncounted || typeof tokens !== "number") return;
+    if (!historyIsStill()) uncounted.tokensAfter = tokens;
+    uncounted = undefined;
+    redraw?.();
+  });
+  pi.on("session_compact", (event) => {
     // The transcript's compaction line says what happened; the notice above the editor goes.
     const entry = (event as { compactionEntry?: { tokensBefore?: number } }).compactionEntry;
     const tokensBefore = entry?.tokensBefore ?? activeCompaction?.tokensBefore;
     activeCompaction = undefined;
-    const usage = (ctx as { getContextUsage?: () => { tokens?: number } | undefined }).getContextUsage?.();
     const at = Date.now();
-    if (tokensBefore !== undefined) compactions.set(tokensBefore, { tokensAfter: usage?.tokens, at });
+    if (tokensBefore !== undefined) {
+      uncounted = { tokensAfter: undefined, at };
+      compactions.set(tokensBefore, uncounted);
+    }
     // After an overflow pi runs the stopped turn again; the row says so until the provider answers.
     setState((event as { willRetry?: boolean }).willRetry ? { kind: "turn-retry", since: at } : { kind: "none" });
     runFrames(foldOwner, (now) => {

@@ -2,9 +2,13 @@
 // reason "overflow" and runs the turn again (willRetry). The row above the editor must name the cause in
 // warning while compaction runs, then say the turn is retrying until the provider answers or pi settles.
 // A threshold compaction keeps its plain "Compacting" row and leaves no retry row behind.
+// After a provider error the row counts down the wait pi takes before it tries again.
 // Every line fits 40, 80 and 120 columns.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_overflow_notice.ts
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PI_THEME } from "./pi-release.mjs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -86,7 +90,29 @@ fire("session_before_compact", before("overflow", false, 190_000));
 fire("session_compact", done("overflow", false, 190_000));
 assert.deepEqual(lines(), [], "no retry row when pi will not retry");
 
-// 7. Frame cost of the overflow row at 120 columns: p95 under 8 ms (it is one line).
+// 7. A provider error: the row counts down the wait pi takes, which ignores the retry-after header
+// unless settings.json turns the provider's own retries on.
+const failed = (headers: Record<string, string>) => fire("after_provider_response", { status: 429, headers });
+const seconds = () => Number(/retry in ([\d.]+)s/.exec(plain(lines()[0] ?? ""))?.[1]);
+for (const [attempt, headers] of [{ "retry-after": "30" }, {}, { "retry-after": "1" }].entries()) {
+  failed(headers as Record<string, string>);
+  const wait = 2 * 2 ** attempt;
+  assert.ok(seconds() <= wait && seconds() > wait - 1, `attempt ${attempt + 1} waits ${wait} s in pi; the row says ${plain(lines()[0] ?? "")}`);
+}
+fire("agent_settled");
+const agentDir = mkdtempSync(join(tmpdir(), "overflow-notice-"));
+const fixtureDir = process.env.PI_CODING_AGENT_DIR;
+process.env.PI_CODING_AGENT_DIR = agentDir;
+writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ retry: { provider: { maxRetries: 2 } } }));
+fire("session_start");
+failed({ "retry-after": "30" });
+assert.ok(seconds() > 29, `with provider retries on, the header is the wait; the row says ${plain(lines()[0] ?? "")}`);
+fire("agent_settled");
+process.env.PI_CODING_AGENT_DIR = fixtureDir;
+rmSync(agentDir, { recursive: true });
+fire("session_start");
+
+// 8. Frame cost of the overflow row at 120 columns: p95 under 8 ms (it is one line).
 fire("session_before_compact", before("overflow", true, 184_000));
 const costs: number[] = [];
 for (let i = 0; i < 2_000; i++) {

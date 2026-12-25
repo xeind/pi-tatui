@@ -14,6 +14,8 @@ import {
   parseMaxRetries,
   parseRareSettings,
   parseRetryAfterMs,
+  parseRetryDelays,
+  retryDelayMs,
   retrySlots,
 } from "../compact-tool-rows/rare-format.ts";
 
@@ -46,6 +48,16 @@ test("parseMaxRetries reads retry.maxRetries from pi settings JSON", () => {
   assert.equal(parseMaxRetries('{"retry":{"maxRetries":5}}'), 5);
   assert.equal(parseMaxRetries('{"retry":{"maxRetries":0}}'), undefined);
   assert.equal(parseMaxRetries("{}"), undefined);
+});
+
+test("the wait before a retry is the one pi computes from its settings", () => {
+  const byDefault = parseRetryDelays("{}");
+  assert.deepEqual([1, 2, 3, 6].map((attempt) => retryDelayMs(byDefault, attempt)), [2_000, 4_000, 8_000, 60_000]);
+  assert.equal(byDefault.providerRetries, false, "pi's providers do not retry by default");
+  const set = parseRetryDelays('{"retry":{"baseDelayMs":500,"maxAgentDelayMs":1500,"provider":{"maxRetries":2}}}');
+  assert.deepEqual([1, 2, 3].map((attempt) => retryDelayMs(set, attempt)), [500, 1_000, 1_500]);
+  assert.equal(set.providerRetries, true);
+  assert.deepEqual(parseRetryDelays("not JSON"), byDefault);
 });
 
 test("parseRetryAfterMs handles numeric seconds and HTTP-date headers", () => {
