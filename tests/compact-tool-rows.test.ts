@@ -289,7 +289,7 @@ test("a line break outside quotes separates commands as ; does", () => {
     // A heredoc's body is input: none of its lines is a command, and none of its quotes opens a string.
     ["python3 - <<'EOF'\nrm -rf src\nit's; git push\nEOF\ngit status", "check | git status · python3"],
     ["sqlite3 a.db <<-SQL && npm test\n\tdrop table a;\n\tSQL\nls src", "test | npm test · sqlite3"],
-    [`git commit -m "$(cat <<'EOF'\nfix: a "b\n(c" don't; rm x\nEOF\n)"\ngit push`, "push | $(cat <<'EOF' fix: a b → origin"],
+    [`git commit -m "$(cat <<'EOF'\nfix: a "b\n(c" don't; rm x\nEOF\n)"\ngit push`, `push | fix: a "b → origin`],
     ["sqlite3 a.db <<<a\nls src\na", "list | src · sqlite3 · a"],
     // A comment runs to the end of its line.
     ["# don't; rm x\ngit status # don't\nrm -rf src", "delete | src"],
@@ -306,6 +306,46 @@ test("a line break outside quotes separates commands as ; does", () => {
   assert.ok(user + system < 300_000, `a heredoc without its end line is read in one pass, not in ${user + system} µs`);
   assert.equal(read("sqlite3 a.db <<'EOF'\ngit push\nrm -rf src"), "run | sqlite3", "a body still being written holds no commands");
   assert.equal(read("echo $((1 << b))\nrm src/a.ts"), "delete | a.ts", "a shift is no heredoc");
+});
+
+test("a step names what it does, not what its options and operands look like", () => {
+  const read = (command: string) => {
+    const view = describeCommand(command);
+    return `${view.verb} | ${view.text}${view.shell ? " | shell" : ""}`;
+  };
+  const cases: [string, string][] = [
+    // A cat that writes a file is no read.
+    ["cat > src/new.ts <<'EOF'\nexport const a = 1;\nEOF", "run | cat > new.ts"],
+    ["cat <<EOF >>notes.md\na; b\nEOF\nnpm test", "test | npm test · cat > notes.md"],
+    ["cat a.ts b.ts > all.ts", "run | cat > all.ts"],
+    ["cat a.ts 2>/dev/null", "read | a.ts"],
+    ["cat a.ts >/dev/null", "read | a.ts"],
+    // git checkout of a file throws its changes away; it switches no branch.
+    ["git checkout -- src/auth.ts", "run | git checkout auth.ts"],
+    ["git checkout HEAD~1 -- src/auth.ts lib", "run | git checkout 2 files"],
+    ["git checkout src/auth.ts", "run | git checkout auth.ts"],
+    ["git checkout .", "run | git checkout ."],
+    ["git checkout release/1.2", "branch | release/1.2"],
+    ["git checkout -b fix/a.b", "branch | fix/a.b"],
+    // A commit message in a heredoc is named by its subject.
+    [`git commit -m "$(cat <<'EOF'\nfix: say "hi there" (a)\n\nIt's; rm x\nEOF\n)"`, `commit | fix: say "hi there" (a)`],
+    [`git add -A && git commit -m "$(cat <<EOF\n\nfix: a\nEOF\n)" && git push`, "push | fix: a → origin"],
+    // A remote branch or a range is no path.
+    ["git diff origin/main", "check | git diff"],
+    ["git log main..HEAD", "check | git log"],
+    ["git log v1.0..v2.x", "check | git log"],
+    ["git diff origin/main -- src", "check | git diff src"],
+    ["git show HEAD:src/a.ts", "check | git show a.ts"],
+    // One letter takes a value in one program and none in another: neither hides the file.
+    ["cat -n src/auth.ts", "read | auth.ts"],
+    ["tail -f build.log", "read | build.log"],
+    ["wc -c out.bin", "read | out.bin"],
+    ["head -c 20 a.bin", "read | a.bin"],
+    ["stat -f %z a.txt", "read | a.txt"],
+    ["ls -d src", "list | src"],
+    ["du -d 1 src", "list | src"],
+  ];
+  assert.deepEqual(cases.map(([command]) => read(command)), cases.map(([, expected]) => expected));
 });
 
 test("a path too long for its row keeps its file name: the folders go first", () => {

@@ -124,9 +124,14 @@ function splitOutsideQuotes(line: string, pipes: boolean): string[] {
   return parts.map((part) => part.replace(/\\\n/g, "").trim()).filter(Boolean);
 }
 
+/** Quoted text: `"$(cat <<'EOF' … EOF)"` (its text is the heredoc's body, which may hold quotes), '…' or "…". */
+const QUOTED = String.raw`"\$\(cat <<-?[ \t]*(['"]?)(\w+)\1\n([^]*?)\n\t*\2\s*\)"|'([^']*)'|"((?:\\.|[^"\\])*)"`;
+const WORD = new RegExp(String.raw`(?:[^\s'"]+|${QUOTED})+`, "g");
+const QUOTED_TEXT = new RegExp(QUOTED, "g");
+
 /** Shell words without their quotes. */
 function words(step: string): string[] {
-  return (step.match(/(?:[^\s'"]+|'[^']*'|"(?:\\.|[^"\\])*")+/g) ?? []).map((word) => word.replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, "$1$2"));
+  return (step.match(WORD) ?? []).map((word) => word.replace(QUOTED_TEXT, "$3$4$5"));
 }
 
 const basename = (path: string) => path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -159,6 +164,17 @@ function commandWords(step: string): string[] {
   return kept;
 }
 
+/** The file a step's first command writes its output to, or undefined: `> a.txt`, `>>a.txt`, `&> a.txt`. */
+function writtenFile(step: string): string | undefined {
+  const all = words(splitOutsideQuotes(step, true)[0] ?? "");
+  for (const [i, word] of all.entries()) {
+    const match = /^[1&]?>>?(?!&)(.*)$/.exec(word);
+    const path = match && (match[1] || all[i + 1]);
+    if (path && !path.startsWith("/dev/")) return path;
+  }
+  return undefined;
+}
+
 /** The arguments that are not options, skipping the values of the options named in `valued`. */
 function operands(args: string[], valued: string[] = []): string[] {
   const out: string[] = [];
@@ -184,6 +200,16 @@ function files(paths: string[]): Part[] {
 /** "git status" as parts: git is the command and its subcommand an argument, as zsh colours them. */
 const gitWords = (sub: string): (Part | string)[] => [{ text: "git", role: "command" }, ` ${sub}`];
 
+/**
+ * The paths among a git subcommand's arguments: those after `--`, else `.` and names with a file extension. A
+ * branch, a commit or a range (origin/main, HEAD~1, release/1.2, a..b) is none.
+ */
+function gitPaths(args: string[], valued: string[] = []): string[] {
+  const separator = args.indexOf("--");
+  if (separator >= 0) return args.slice(separator + 1);
+  return operands(args, valued).filter((arg) => arg === "." || (/\.[A-Za-z]\w*$/.test(arg) && !arg.includes("..")));
+}
+
 function gitStep(args: string[]): Step | undefined {
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) i += args[i] === "-C" || args[i] === "-c" ? 2 : 1;
@@ -193,8 +219,7 @@ function gitStep(args: string[]): Step | undefined {
     case "commit": {
       const at = rest.findIndex((arg) => /^(-[a-z]*m|--message)$/.test(arg));
       const message = (at >= 0 ? rest[at + 1] : rest.find((arg) => arg.startsWith("--message="))?.slice(10)) ?? "";
-      // The first line of `$(cat <<'EOF' …)` holds none of the message.
-      const subject = message.startsWith("$(") ? message : message.split("\n")[0];
+      const subject = message.trimStart().split("\n")[0];
       return subject ? step("commit", { text: subject, role: "message" }) : step("commit", "commit");
     }
     case "push":
@@ -215,14 +240,15 @@ function gitStep(args: string[]): Step | undefined {
     case "switch":
     case "checkout": {
       const at = rest.findIndex((arg) => /^-[cCbB]$/.test(arg));
+      const paths = sub === "checkout" && at < 0 ? gitPaths(rest) : [];
+      if (paths.length) return step("run", ...gitWords(sub), " ", ...files(paths));
       const name = at >= 0 ? rest[at + 1] : operands(rest)[0];
       return name ? step("branch", { text: name, role: "ref" }) : undefined;
     }
     case "diff":
     case "show":
     case "log": {
-      // Paths name what is looked at; a commit or a range (HEAD~1, a..b) does not read as a file.
-      const paths = operands(rest, ["-n", "--format", "--pretty"]).filter((arg) => arg.includes("/") || /\.\w+$/.test(arg));
+      const paths = gitPaths(rest, ["-n", "--format", "--pretty"]);
       return paths.length ? step("check", ...gitWords(sub), " ", ...files(paths)) : step("check", ...gitWords(sub));
     }
     case "status":
@@ -260,6 +286,8 @@ function describeStep(text: string): Step | undefined {
   for (let match = LEADING_SUBSTITUTION.exec(rest); match; match = LEADING_SUBSTITUTION.exec(rest)) rest = rest.slice(match[0].length);
   const all = commandWords(rest);
   if (all.length === 0) return NOISE;
+  const written = basename(all[0]) === "cat" ? writtenFile(rest) : undefined;
+  if (written) return { verb: "run", parts: [{ text: "cat", role: "command" }, { text: " " }, { text: ">", role: "redirect" }, { text: " " }, file(written)], rank: PROGRAM_RANK };
   return knownStep(all) ?? programStep(all);
 }
 
@@ -286,7 +314,7 @@ function knownStep(all: string[]): Step | undefined {
     return range ? step("read", file(path), ` ${range.slice(0, -1).replace(",", "-")}`) : step("read", file(path));
   }
   if (program === "cat" || program === "head" || program === "tail" || program === "wc" || program === "stat") {
-    const paths = operands(args, ["-n", "-c", "-f"]);
+    const paths = operands(args, program === "stat" ? ["-c", "-f"] : program === "cat" || program === "wc" ? [] : ["-c", "-n"]);
     if (paths.length === 0) return undefined;
     return program === "wc" || program === "stat" ? step("read", ...files(paths)) : step("read", file(paths[paths.length - 1]));
   }
@@ -295,7 +323,7 @@ function knownStep(all: string[]): Step | undefined {
     return paths.length ? step("read", ...files(paths)) : undefined;
   }
   if (program === "ls" || program === "du") {
-    const paths = operands(args, ["-d"]);
+    const paths = operands(args, program === "du" ? ["-d"] : []);
     return paths.length ? step("list", ...files(paths)) : step("list", ".");
   }
   if (program === "find") {
