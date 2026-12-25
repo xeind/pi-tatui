@@ -44,3 +44,31 @@ test("keywords, assignments, comments and command substitution", () => {
 test("a continued line keeps its command; a new line starts one", () => {
   assert.deepEqual(parts("docker run \\\n  --rm image\nls"), ["command:docker", "text:run", "text:\\", "option:--rm", "text:image", "command:ls"]);
 });
+
+test("what follows a closed substitution or subshell is an argument again", () => {
+  assert.deepEqual(parts("echo $(date) now `id -u` end"), ["command:echo", "operator:$(", "command:date", "operator:)", "text:now", "operator:`", "command:id", "option:-u", "operator:`", "text:end"]);
+  assert.equal(partOf("NOW=$(date) make", "make"), "command", "an assigned substitution leaves the command to come");
+  assert.equal(partOf("foo() { ls; }", "ls"), "command");
+  assert.equal(partOf("case $x in a) ls;; esac", "ls"), "command", "a pattern's ) opens its commands");
+});
+
+test("the words in [[ ]] are no commands", () => {
+  assert.deepEqual(parts('[[ -f a && ( -d b || $x == y ) ]] && ls'), [
+    "keyword:[[", "option:-f", "text:a", "operator:&&", "operator:(", "option:-d", "text:b", "operator:||", "variable:$x", "text:==", "text:y", "operator:)", "keyword:]]", "operator:&&", "command:ls",
+  ]);
+  assert.equal(partOf("[[ ! -e x ]]", "!"), "keyword");
+  assert.equal(partOf("[[ $(id -u) == 0 ]] && ls", "id"), "command");
+});
+
+test("in is a keyword after for, case and select alone", () => {
+  assert.equal(partOf("for f in *.ts; do ls; done", "in"), "keyword");
+  assert.equal(partOf("case $(uname) in Darwin) ls;; esac", "in"), "keyword");
+  assert.equal(partOf("echo in", "in"), "text");
+});
+
+test("the value of a prefix's option is not the command it runs", () => {
+  assert.deepEqual(parts("sudo -u root ls"), ["command:sudo", "option:-u", "text:root", "command:ls"]);
+  assert.equal(partOf('sudo -u "$USER" ls', "ls"), "command");
+  assert.deepEqual(parts("xargs -0 -n 1 wc -l"), ["command:xargs", "option:-0", "option:-n", "number:1", "command:wc", "option:-l"]);
+  assert.deepEqual(parts("time -p ls"), ["keyword:time", "option:-p", "command:ls"]);
+});

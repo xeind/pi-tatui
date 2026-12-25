@@ -9,9 +9,19 @@ export type ShellToken = { text: string; part: ShellPart };
 /** Fence languages drawn with these parts. */
 export const SHELL_LANGUAGES = new Set(["sh", "bash", "zsh", "shell", "console", "shellsession", "ksh"]);
 
-const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "in", "function", "select", "time", "!", "{", "}", "[[", "]]"]);
+const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "in", "function", "select", "time", "!", "{", "}", "[["]);
 /** Commands that run the word after them, so that word is a command too. */
 const PREFIXES = new Set(["sudo", "doas", "env", "nohup", "exec", "command", "builtin", "nice", "xargs", "watch", "time"]);
+/** The options of a prefix that take the next word as their value. */
+const VALUE_OPTIONS: Record<string, readonly string[]> = {
+  sudo: ["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "-r", "-t"],
+  doas: ["-u", "-C"],
+  env: ["-u", "-C"],
+  nice: ["-n"],
+  exec: ["-a"],
+  xargs: ["-n", "-P", "-I", "-L", "-d", "-s", "-E", "-a", "-J", "-R", "-S"],
+  watch: ["-n", "-q"],
+};
 const OPERATOR = /^(?:&&|\|\||\|&|;;|&>>|&>|\d*(?:>>|>&|>\||>|<<<|<<-|<<|<&|<>|<)(?:&?\d+-?)?|[|;&()`])/;
 const WORD = /^[^\s'"$|;&<>()`]+/;
 const VARIABLE = /^\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-])/;
@@ -22,8 +32,24 @@ export function shellTokens(code: string): ShellToken[] {
   let rest = code;
   // True where the next word names a command: the start, after a newline or an operator, after a keyword or prefix.
   let commandNext = true;
-  // True after a prefix such as sudo, whose own options come before the command it runs.
-  let prefixed = false;
+  // The prefix just read, such as sudo, whose own options come before the command it runs.
+  let prefix: string | undefined;
+  // True where the next word is the value of a prefix's option: `root` in `sudo -u root cmd`.
+  let valueNext = false;
+  // Inside [[ ]], where no word is a command.
+  let inTest = false;
+  // After for, case or select, until its `in`.
+  let expectsIn = false;
+  // What each open ( $( or ` goes back to when it closes.
+  const open: { closer: string; commandNext: boolean; inTest: boolean; expectsIn: boolean }[] = [];
+  const enter = (closer: string, commandAfter: boolean) => {
+    open.push({ closer, commandNext: commandAfter, inTest, expectsIn });
+    if (closer === "`" || rest[0] === "$") inTest = false;
+    expectsIn = false;
+    commandNext = !inTest;
+  };
+  /** Whether a $( or ` here is the value of an assignment, which leaves the command to come. */
+  const assigned = () => commandNext && out.at(-1)?.part === "variable" && out.at(-1)!.text.endsWith("=");
   const push = (text: string, part: ShellPart) => {
     const last = out[out.length - 1];
     if (last && last.part === part) last.text += text;
@@ -37,44 +63,70 @@ export function shellTokens(code: string): ShellToken[] {
       push("\\\n", "text"); // A continued line goes on with the same command.
     } else if (head === "\n") {
       push("\n", "text");
-      commandNext = true;
-      prefixed = false;
+      commandNext = !inTest;
+      prefix = undefined;
     } else if ((match = rest.match(/^[ \t]+/))) {
       push(match[0], "text");
     } else if (head === "#" && (out.length === 0 || /\s$/.test(out[out.length - 1].text))) {
       push(rest.match(/^[^\n]*/)![0], "comment");
     } else if (head === "'") {
       push(rest.match(/^'[^']*'?/)![0], "string");
-      commandNext = false;
+      commandNext = valueNext;
+      valueNext = false;
     } else if (head === '"' || rest.startsWith("$'")) {
       push(rest.match(head === '"' ? /^"(?:\\[\s\S]|[^"\\])*"?/ : /^\$'(?:\\[\s\S]|[^'\\])*'?/)![0], "string");
-      commandNext = false;
+      commandNext = valueNext;
+      valueNext = false;
     } else if (rest.startsWith("$(")) {
+      enter(")", valueNext || assigned());
+      valueNext = false;
       push("$(", "operator");
-      commandNext = true;
     } else if ((match = rest.match(VARIABLE))) {
       push(match[0], "variable");
-      commandNext = false;
+      commandNext = valueNext;
+      valueNext = false;
     } else if ((match = rest.match(OPERATOR))) {
-      push(match[0], "operator");
-      // After a redirection comes its target, not a command.
-      commandNext = !/[<>]/.test(match[0]);
-      prefixed = false;
+      const operator = match[0];
+      const closed = open.at(-1)?.closer === operator ? open.pop() : undefined;
+      if (closed) ({ commandNext, inTest, expectsIn } = closed);
+      else if (operator === "(") enter(")", rest.startsWith("()"));
+      else if (operator === "`") enter("`", valueNext || assigned());
+      else {
+        // After a redirection comes its target, not a command.
+        commandNext = !inTest && !/[<>]/.test(operator);
+        expectsIn = false;
+      }
+      push(operator, "operator");
+      prefix = undefined;
+      valueNext = false;
     } else if ((match = rest.match(WORD))) {
       const word = match[0];
       const assignment = word.match(/^[A-Za-z_][A-Za-z0-9_]*\+?=/);
-      if (commandNext && assignment) {
+      if (valueNext) {
+        push(word, /^\d+(?:\.\d+)?$/.test(word) ? "number" : "text");
+        valueNext = false;
+      } else if (commandNext && assignment) {
         // NAME=value before a command: the command still comes next.
         push(assignment[0], "variable");
         if (word.length > assignment[0].length) push(word.slice(assignment[0].length), "text");
       } else if (commandNext && KEYWORDS.has(word)) {
         push(word, "keyword");
-        commandNext = !["for", "case", "select", "in", "function"].includes(word);
-      } else if (commandNext && prefixed && word.startsWith("-")) {
+        commandNext = !["for", "case", "select", "in", "function", "[["].includes(word);
+        expectsIn = ["for", "case", "select"].includes(word);
+        inTest = word === "[[";
+        if (PREFIXES.has(word)) prefix = word;
+      } else if (inTest && word === "!") {
+        push(word, "keyword");
+      } else if ((expectsIn && word === "in") || (inTest && word === "]]")) {
+        push(word, "keyword");
+        expectsIn = inTest = false;
+      } else if (commandNext && prefix && word.startsWith("-")) {
         push(word, "option"); // An option of the prefix: `sudo -E cmd`.
+        valueNext = VALUE_OPTIONS[prefix]?.includes(word) ?? false;
       } else if (commandNext) {
         push(word, "command");
-        commandNext = prefixed = PREFIXES.has(word);
+        commandNext = PREFIXES.has(word);
+        prefix = commandNext ? word : undefined;
       } else if (word.startsWith("-") && word.length > 1) {
         push(word, "option");
       } else {
