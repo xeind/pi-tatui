@@ -63,4 +63,6 @@ test("then how it ended and how long it took", () => {
 test("a command's exit code is read from the line pi ends its output with", () => {
   assert.equal(exitCodeOf("FAIL src/a.test.ts\n\nCommand exited with code 2"), 2);
   assert.equal(exitCodeOf("all good"), undefined);
+  assert.equal(exitCodeOf("npm: child exited with code 1\n\nCommand exited with code 2"), 2);
+  assert.equal(exitCodeOf("Command timed out after 5 seconds. The shell exited with code 0 after 1 seconds, but background processes it started kept writing output until the timeout."), undefined);
 });

@@ -78,7 +78,7 @@ export function boxStatus(
 
 /** The exit code pi's bash tool ends a failed command's output with. */
 export function exitCodeOf(output: string): number | undefined {
-  const code = /exited with code (\d+)/.exec(output)?.[1];
+  const code = /Command exited with code (\d+)\s*$/.exec(output)?.[1];
   return code === undefined ? undefined : Number(code);
 }
 

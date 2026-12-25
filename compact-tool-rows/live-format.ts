@@ -47,6 +47,14 @@ export function recordOutput(live: LiveOutput, text: string, totalLines: number 
   return true;
 }
 
+/** What a command printed, from its result's text: pi adds "(no output)", a note of what it cut, and how the command ended. */
+export function printedOutput(text: string): string {
+  return text
+    .replace(/(?:^|\n+)Command (?:exited with code \d+|aborted|timed out after [^\n]*|terminated without an exit code)$/, "")
+    .replace(/\n+\[Showing (?:last|lines) [^\n]*\]$/, "")
+    .replace(/^\(no output\)$/, "");
+}
+
 /** How long the newest line's changed characters fade out, then ease in: 280 ms in all. */
 export const TAIL_FADE_OUT_MS = 100;
 export const TAIL_EASE_IN_MS = 180;

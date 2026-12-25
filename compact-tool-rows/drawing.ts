@@ -52,7 +52,8 @@ export const GRADIENTS = {
 };
 
 const HEAT_STEPS = 16;
-const heatColors = new WeakMap<Theme, Color[]>();
+/** The mixed colours are kept by a theme's `colors`: pi's live theme is one object whose colours /theme replaces. */
+const heatColors = new WeakMap<Theme["colors"], Color[]>();
 
 /**
  * A settled row's colour on its way from the one it had while it ran (`from`) to its own, `amount`
@@ -71,7 +72,7 @@ export function heatText(text: string, ms: number | undefined, theme: Theme, set
 
 /** The colour of a duration by how slow it is: dim, through warning, to error. */
 function heatColor(ms: number | undefined, theme: Theme): Color {
-  let colors = heatColors.get(theme);
+  let colors = heatColors.get(theme.colors);
   if (!colors) {
     const [cool, warm, hot] = GRADIENTS.heat.tokens.map((token) => theme.colors[token]);
     colors = Array.from({ length: HEAT_STEPS + 1 }, (_, step) => {
@@ -79,7 +80,7 @@ function heatColor(ms: number | undefined, theme: Theme): Color {
       // Mixed in sRGB: the cool token is usually a grey, and a grey has no hue for OKLCH to turn from.
       return t < 0.5 ? blend(cool, warm, t * 2, "srgb") : blend(warm, hot, t * 2 - 1, "srgb");
     });
-    heatColors.set(theme, colors);
+    heatColors.set(theme.colors, colors);
   }
   const { coolMs, warmMs, hotMs } = GRADIENTS.heat;
   return colors[Math.round(durationHeat(ms, coolMs, warmMs, hotMs) * HEAT_STEPS)];
@@ -138,7 +139,7 @@ export function roleSegments(text: string, spans: Span[], theme: Theme): Segment
   return segments;
 }
 
-const emphasisColors = new WeakMap<Theme, Color>();
+const emphasisColors = new WeakMap<Theme["colors"], Color>();
 
 export { settingsPath } from "./themes.ts";
 
@@ -366,7 +367,7 @@ export function timeoutTimerColor(elapsedMs: number, timeoutSeconds: number, the
   return warmColor(timeoutWarmth(timeoutUsed(elapsedMs, timeoutSeconds), NUMBER_WARMS_FROM), theme);
 }
 
-/** The timer of a running command whose usual duration is known: a bar with a mark at the usual time, the timer, and the usual time. */
+/** The timer of a running command whose usual duration is known: a bar with a mark at the usual time, then the timer. */
 export function usualTimer(text: string, elapsedMs: number, usualMs: number, theme: Theme): string {
   const { dim, warning, border, text: plain } = theme.colors;
   const color = { mark: plain, within: dim, over: warning, empty: border };
@@ -480,11 +481,11 @@ export function blend(from: Color, to: Color, amount: number, space?: "srgb" | "
  */
 export function emphasisColor(theme: Theme): Color {
   if (!canBlend(theme.colors.text)) return theme.colors.text;
-  let color = emphasisColors.get(theme);
+  let color = emphasisColors.get(theme.colors);
   if (!color) {
     const { l, c, h } = colorToOklch(theme.colors.text);
     color = oklchColor(l + ((theme.appearance === "light" ? 0 : 1) - l) * 0.75, c * 0.5, h);
-    emphasisColors.set(theme, color);
+    emphasisColors.set(theme.colors, color);
   }
   return color;
 }
@@ -655,7 +656,7 @@ export function landingText(text: string, level: number, theme: Theme): string {
 const SILENT_SLOWDOWN = 4;
 const BREATH_MS = 2_000;
 const BREATH_STEPS = 8;
-const breathColors = new WeakMap<Theme, { working: Color[]; silent: Color[] }>();
+const breathColors = new WeakMap<Theme["colors"], { working: Color[]; silent: Color[] }>();
 
 /**
  * Plain text for a line that is still running: the whole text brightens and dims once every
@@ -663,12 +664,12 @@ const breathColors = new WeakMap<Theme, { working: Color[]; silent: Color[] }>()
  * output and toward the warning colour once it has gone silent.
  */
 export function breathe(text: string, now: number, theme: Theme, silent: boolean): string {
-  let colors = breathColors.get(theme);
+  let colors = breathColors.get(theme.colors);
   if (!colors) {
     const { dim, accent, warning } = theme.colors;
     const toward = (peak: Color) => Array.from({ length: BREATH_STEPS + 1 }, (_, step) => blend(dim, peak, (step / BREATH_STEPS) * 0.8, "srgb"));
     colors = { working: toward(accent), silent: toward(warning) };
-    breathColors.set(theme, colors);
+    breathColors.set(theme.colors, colors);
   }
   const level = (1 - Math.cos((loopMs(now) / BREATH_MS) * 2 * Math.PI)) / 2;
   return theme.style(text, { fg: (silent ? colors.silent : colors.working)[Math.round(level * BREATH_STEPS)] });
@@ -749,8 +750,8 @@ export function boxLines(title: string, body: string[], note: string, width: num
   ];
 }
 
-/** Dim to accent in SHIMMER_STEPS steps, mixed once per theme. */
-const shimmerColors = new WeakMap<Theme, Color[]>();
+/** Dim to accent in SHIMMER_STEPS steps, mixed once for each theme's `colors`. */
+const shimmerColors = new WeakMap<Theme["colors"], Color[]>();
 
 /**
  * Plain text for a line that is still running: dim, with a bright band that sweeps across it.
@@ -780,11 +781,11 @@ export function shimmer(text: string, at: number, theme: Theme, lift?: Lift): st
 }
 
 function shimmerPalette(theme: Theme): Color[] {
-  let colors = shimmerColors.get(theme);
+  let colors = shimmerColors.get(theme.colors);
   if (!colors) {
     const { dim, accent } = theme.colors;
     colors = Array.from({ length: SHIMMER_STEPS + 1 }, (_, step) => blend(dim, accent, step / SHIMMER_STEPS));
-    shimmerColors.set(theme, colors);
+    shimmerColors.set(theme.colors, colors);
   }
   return colors;
 }

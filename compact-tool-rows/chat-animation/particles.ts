@@ -214,12 +214,12 @@ export function confettiPixels(seed: number, t: number, columns: number, rows: n
   return scatter(seed, t, columns, rows).pixels;
 }
 
-const shades = new WeakMap<Theme, Map<string, Color>>();
+const shades = new WeakMap<Theme["colors"], Map<string, Color>>();
 
 /** A flake's colour: its token in front, pushed toward the dim colour on its back, halfway between edge-on. */
 function shade(theme: Theme, token: string, face: Face): Color {
-  let known = shades.get(theme);
-  if (!known) shades.set(theme, (known = new Map()));
+  let known = shades.get(theme.colors);
+  if (!known) shades.set(theme.colors, (known = new Map()));
   const key = `${token}:${face}`;
   let color = known.get(key);
   if (!color) {

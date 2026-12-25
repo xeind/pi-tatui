@@ -9,16 +9,18 @@
 //   - Elsewhere (a palette index, a faint grey, the terminal's default colour, as in the system theme)
 //     every cell carries the code the theme itself writes for the token.
 //   - The running row's wave (wideStatusGlyph) draws the accent ramp the same way.
+//   - After a theme switch every mixed colour is the new theme's.
 // Usage, from this folder: node --import ./register.mjs check_wave_colours.ts
 import { foregroundAnsi, rgbColor } from "@earendil-works/pi-tui";
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { rowTheme, waveCellsText, wideStatusGlyph } from "../../compact-tool-rows/drawing.ts";
+import { breathe, emphasisColor, heatText, rowTheme, shimmer, waveCellsText, wideStatusGlyph } from "../../compact-tool-rows/drawing.ts";
 import { THINKING_WAVES, breathingGlyphs } from "../../compact-tool-rows/breathing-waves.ts";
 import { WAVE_SHAPES, waveGlyphs } from "../../compact-tool-rows/wave-format.ts";
 import { WAVE_LEVELS, ownHueRamp, waveLevel } from "../../compact-tool-rows/wave-colour.ts";
+import { drawConfetti } from "../../compact-tool-rows/chat-animation/particles.ts";
 import { PI_THEME } from "./pi-release.mjs";
 
-const { getThemeByName, initTheme, loadThemeFromPath } = await import(
+const { getThemeByName, initTheme, loadThemeFromPath, setTheme, theme: liveTheme } = await import(
   PI_THEME
 );
 initTheme("nightingale");
@@ -99,6 +101,21 @@ for (const [name, raw] of THEMES) {
   }
   Date.now = realNow;
   report.push(`${name}: ramped ${ramped.join(", ") || "none"}; the theme's own code for ${own.join(", ") || "none"}`);
+}
+
+// pi hands every row one theme object, and /theme changes the colours inside it: what is mixed from them changes with it.
+const mixed: [string, (theme: Theme) => unknown][] = [
+  ["a slow call's duration", (theme) => heatText("90s", 90_000, theme)],
+  ["emphasis", (theme) => emphasisColor(theme)],
+  ["breathing text", (theme) => breathe("npm test", 500, theme, false)],
+  ["the sweep", (theme) => [0, 300, 600, 900, 1_200].map((at) => shimmer("npm test", at, theme))],
+  ["confetti", (theme) => drawConfetti(7, 400, 60, theme)],
+];
+setTheme("dark");
+for (const [, draw] of mixed) draw(liveTheme);
+setTheme("light");
+for (const [what, draw] of mixed) {
+  if (JSON.stringify(draw(liveTheme)) !== JSON.stringify(draw(getThemeByName("light")))) failures.push(`${what} keeps the old theme's colours after a switch`);
 }
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);

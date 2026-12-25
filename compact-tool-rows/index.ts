@@ -72,7 +72,7 @@ import { registerSettingsPicker } from "./settings-picker.ts";
 import { registerSetupWizard } from "./setup-wizard.ts";
 import { presetOf, settingsObject } from "./settings-picker-format.ts";
 import { settingsProblems } from "./settings-schema.ts";
-import { settingsText, themeStatusLine } from "./themes.ts";
+import { settingsFileText, settingsText, themeStatusLine } from "./themes.ts";
 import { listPlugins, pluginEnabled } from "./plugins.ts";
 import { toolRowDrawer } from "./tool-rows.ts";
 import { loadTreeSettings, registerSubagentTree } from "./subagent-tree.ts";
@@ -130,6 +130,7 @@ import {
   meterCell,
   newLiveOutput,
   outputRates,
+  printedOutput,
   recordOutput,
   silentFor,
   silentLabel,
@@ -344,7 +345,7 @@ function outputText(result: ToolResult | undefined): string {
 
 function elapsed(record: CallRecord, now: number): number | undefined {
   if (record.status === "running") return record.startedAt === undefined ? undefined : now - record.startedAt;
-  return record.durationMs;
+  return record.durationMs ?? (record.startedAt !== undefined && record.endedAt !== undefined ? record.endedAt - record.startedAt : undefined);
 }
 
 /** Tools whose row drawer has thrown: the warning shows once for each. */
@@ -409,14 +410,15 @@ const NEW_LINE_MS = 200;
 /** How long the characters of a running line's changed text take to ease from emphasis into the sweep. */
 const TEXT_CHANGE_MS = 280;
 
-/** How many times this command has now failed in its turn, this failure included. */
+/** How many times this call has now failed in its turn, this failure included: a bash call by its command, another by the text its row shows. */
 function repeatFailures(record: CallRecord): number {
   // A call restored from the transcript (after a reload or a resume) has no turn of its own: every
   // restored call is first drawn under one prompt count. Only calls seen to run are counted.
   if (record.startedAt === undefined) return 1;
+  const wanted = record.toolName === "bash" ? record.args.command : summaryOf(record);
   let count = 0;
   for (const other of calls.values()) {
-    const same = other.startedAt !== undefined && other.toolName === record.toolName && other.turn === record.turn && other.args.command === record.args.command;
+    const same = other.startedAt !== undefined && other.toolName === record.toolName && other.turn === record.turn && (other.toolName === "bash" ? other.args.command : summaryOf(other)) === wanted;
     if (same && other.status === "failed" && !other.interrupted) count++;
     if (other === record) break;
   }
@@ -1395,6 +1397,10 @@ export default function (pi: ExtensionAPI) {
     if (ctx.hasUI && ctx.ui.theme) {
       const problems = [...loadColorSettings(Object.keys(ctx.ui.theme.colors)), ...loadTimerSettings(), ...loadTreeSettings(), ...loadRowSettings(), ...loadPlanSettings(), ...loadPhaseSettings(), ...loadMotionSettings(), ...loadLoaderSettings()];
       loadDurationHistory();
+      // Each load call reports what it could not read; the schema adds the problems none of them named.
+      const keyOf = (problem: string) => /"([^"]+)"/.exec(problem)?.[1].replace(/^colors\./, "");
+      const named = new Set(problems.map(keyOf));
+      problems.push(...settingsProblems(settingsFileText() ?? "{}").filter((problem) => !named.has(keyOf(problem))));
       if (problems.length) ctx.ui.notify(`${settingsPath()}: ${problems.join("; ")}`, "warning");
     }
   });
@@ -1600,7 +1606,8 @@ export default function (pi: ExtensionAPI) {
           if (toolName === "bash") {
             const truncation = (result.details as { truncation?: { totalLines?: number } } | undefined)?.truncation;
             // The raw text: a carriage return says which part of a progress line still shows.
-            recordOutput(record.live, outputText(result as ToolResult), truncation?.totalLines, Date.now());
+            const text = outputText(result as ToolResult);
+            recordOutput(record.live, options.isPartial ? text : printedOutput(text), truncation?.totalLines, Date.now());
           }
           // A new status can change rows in other runs (a failure counts toward a later call's "· x2").
           if (record.status !== status) version++;

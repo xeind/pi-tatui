@@ -7,7 +7,7 @@
 //   - a part's colour wins over the top-level one there, and only there;
 //   - anything unset keeps pi's theme: a done tool row's ✓ takes pi's own success code;
 //   - a bad entry is ignored, so the row draws what it would without it, and the session-start
-//     warning names it.
+//     warning names it, as it names a wrong setting that only the schema checks.
 // Usage, from this folder: node --import ./register.mjs check_color_overrides.ts
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +26,9 @@ const COLORS = {
   finishLine: { success: "#13C913", error: "red" },
   phase: { warning: "#E5B515" },
 };
-const BAD = ['"tree.acent" is not a theme token', '"finishLine.error" must be a theme token or "#rrggbb"'];
+/** Settings no loader reads at session start: only the schema knows they are wrong. */
+const WRONG = { toasts: { question: "no" }, motoin: "full" };
+const BAD = ['"tree.acent" is not a theme token', '"finishLine.error" must be a theme token or "#rrggbb"', '"toasts.question" must be', 'unknown "motoin"'];
 
 // A stand-in for the pi-durable-subagents status CLI, reading the workflow from a file the check rewrites.
 const agentDir = mkdtempSync(join(tmpdir(), "check-color-overrides-"));
@@ -43,7 +45,7 @@ const workflow = (status: string, calls: object[], attention: object[] = []) =>
   writeFileSync(stateFile, JSON.stringify({ wid: "wf-colours", status, startedAt: clock - 90_000, calls, attention }));
 workflow("running", [call("ask-call", "running"), call("pass-call", "running"), call("fail-call", "running")], [{ kind: "question", call: "ask-call", text: "Push to origin?" }]);
 // The marks checked here are the waves and the tree's state glyphs, which "loaders": "matrix" replaces.
-writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ colors: COLORS, loaders: "wave" }));
+writeFileSync(join(agentDir, "pi-tatui.json"), JSON.stringify({ colors: COLORS, loaders: "wave", ...WRONG }));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 process.env.DSA_HOME = join(agentDir, "dsa");
 
@@ -199,5 +201,5 @@ if (failures.length) {
   console.log(failures.join("\n"));
   process.exit(1);
 }
-console.log("ok · top-level, waves, tree, board, finishLine and phase colours land in the drawn codes; unset tokens keep pi's; 2 bad entries ignored and named");
+console.log(`ok · top-level, waves, tree, board, finishLine and phase colours land in the drawn codes; unset tokens keep pi's; ${BAD.length} bad entries ignored and named`);
 process.exit(0);

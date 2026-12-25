@@ -1,5 +1,6 @@
 // Check: two failed runs of one command fold into one row marked "· x2", and the cached screen
 // shows the same as a fresh draw.
+// Failed reads count together only when they read the same file.
 // Usage, from this folder: gtimeout 60 node --import ./register.mjs check_repeated_failure_count.ts
 import assert from "node:assert/strict";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -114,5 +115,19 @@ const fresh = screen();
 const counted = (lines: string[]) => lines.filter((line) => /npm test.*· x2/.test(line.replace(/\x1b\[[0-9;:]*m/g, ""))).length;
 assert.equal(counted(fresh), 1, `a fresh draw folds the two failures into one row with · x2:\n${fresh.join("\n")}`);
 assert.deepEqual(cached, fresh, "the cached screen matches a fresh draw");
-console.log("ok · two failed runs of one command show once, with · x2, cached or fresh");
+// Two failed reads count as repeats only when they read the same file.
+const reads = [["r1", "one.ts"], ["r2", "two.ts"], ["r3", "two.ts"]].map(([id, path], at) => {
+  const calls = [["r1", "one.ts"], ["r2", "two.ts"], ["r3", "two.ts"]].slice(0, at + 1).flatMap(([callId, file]) => [{ type: "text", text: "next" }, { type: "toolCall", id: callId, name: "read", arguments: { path: file } }]);
+  emit("message_update", { message: { role: "assistant", content: [...content, ...calls] } });
+  const exec = new Exec(id, "read", { path });
+  emit("tool_execution_start", { toolCallId: id });
+  exec.result = { content: [{ type: "text", text: `ENOENT: no such file, open '${path}'` }] };
+  exec.isError = true;
+  exec.update();
+  emit("tool_execution_end", { toolCallId: id, isError: true });
+  return exec.render(100).find((line) => line.includes("read")) ?? "";
+});
+assert.doesNotMatch(reads[1], /· x2/, `a failed read of another file is no repeat: ${reads[1]}`);
+assert.match(reads[2], /two\.ts.*· x2/, `a second failed read of one file is: ${reads[2]}`);
+console.log("ok · two failed runs of one command show once, with · x2, cached or fresh; failed reads of two files are no repeat");
 process.exit(0);

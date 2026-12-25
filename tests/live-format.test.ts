@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  printedOutput,
   asksForInput,
   formatBytes,
   gitTransfer,
@@ -104,6 +105,18 @@ const RUNS: [string, { passed: number; failed: number }, string][] = [
   ["mocha", { passed: 1, failed: 2 }, "\n  s\n    ✔ good\n    1) bad\n    2) worse\n\n\n  1 passing (1ms)\n  2 failing\n\n  1) s\n       bad:\n     Error: no\n\n  2) s\n       worse:\n     Error: no"],
   ["vitest", { passed: 1, failed: 1 }, " RUN  v5.1.2 /x\n\n ✓ b.test.js (1 test) 2ms\n ❯ a.test.js (2 tests | 1 failed) 5ms\n   × b 4ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  a.test.js > b\nAssertionError: expected 1 to be 2 // Object.is equality\n\n Test Files  1 failed | 1 passed (2)"],
 ];
+test("what a command printed leaves out what pi adds to its result", () => {
+  for (const [text, printed] of [
+    ["(no output)", ""],
+    ["(no output)\n\nCommand exited with code 1", ""],
+    ["boom\n\nCommand exited with code 2", "boom"],
+    ["Command aborted", ""],
+    ["a\n\nCommand timed out after 5 seconds", "a"],
+    ["a\nb\n\n[Showing lines 5-6 of 6. Full output: /tmp/pi-bash-1.log]\n\nCommand exited with code 2", "a\nb"],
+    ["see: Command exited with code 2\nbye", "see: Command exited with code 2\nbye"],
+  ]) assert.equal(printedOutput(text), printed);
+});
+
 test("testCounts counts a test once in a runner's whole output", () => {
   for (const [name, counts, output] of RUNS) assert.deepEqual(testCounts(output), counts, name);
 });

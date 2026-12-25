@@ -291,7 +291,8 @@ export function staggerLevel(sinceMs: number, order: number, count: number): num
 export function formatDuration(ms: number | undefined): string {
   if (ms === undefined) return "";
   if (ms < 1000) return `${Math.round(ms)}ms`;
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  // From 9 950 ms on, one decimal would round up to "10.0s".
+  if (ms < 9_950) return `${(ms / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
   return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
@@ -381,7 +382,7 @@ const ERROR_TIERS: { pattern: RegExp; pick: "first" | "last" }[] = [
 ];
 
 /** Lines that frame an error without saying what it was. */
-const BOILERPLATE = /^Traceback \(most recent call last\)|^npm (?:notice|warn)\b|^% Total\s+% Received|^Dload\s+Upload|^[\d\s.kMG:%-]+$|^\(no output\)$|exited with code \d+/;
+const BOILERPLATE = /^Traceback \(most recent call last\)|^npm (?:notice|warn)\b|^% Total\s+% Received|^Dload\s+Upload|^[\d\s.kMG:%-]+$|^\(no output\)$|^Command exited with code \d+$/;
 
 /** Why a call failed, in one line: "exit 2 · rg: src: No such file". */
 export function errorSummary(toolName: string, output: string): string {
@@ -393,7 +394,7 @@ export function errorSummary(toolName: string, output: string): string {
     if (reason) break;
   }
   reason ??= lines.find((line) => !BOILERPLATE.test(line));
-  const exit = toolName === "bash" ? /exited with code (\d+)/.exec(output)?.[1] : undefined;
+  const exit = toolName === "bash" ? /Command exited with code (\d+)\s*$/.exec(output)?.[1] : undefined;
   return [exit ? `exit ${exit}` : "", reason ?? ""].filter(Boolean).join(" · ");
 }
 

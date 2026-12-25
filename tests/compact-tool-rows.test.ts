@@ -107,6 +107,8 @@ test("a failed call says why in one line", () => {
   assert.equal(errorSummary("bash", "(no output)\n\nCommand exited with code 1"), "exit 1");
   assert.equal(errorSummary("bash", "rg: src: No such file\n\nCommand exited with code 2"), "exit 2 · rg: src: No such file");
   assert.equal(errorSummary("read", "\nENOENT: no such file\nmore"), "ENOENT: no such file");
+  assert.equal(errorSummary("bash", "npm: child exited with code 1\n\nCommand exited with code 2"), "exit 2 · npm: child exited with code 1");
+  assert.equal(errorSummary("bash", "Command timed out after 5 seconds. The shell exited with code 0 after 1 seconds, but background processes it started kept writing output until the timeout.").slice(0, 33), "Command timed out after 5 seconds");
 });
 
 test("a failed call names its most telling line, not its first", () => {
@@ -475,6 +477,7 @@ test("durations and diff stats read at a glance", () => {
   assert.equal(formatDuration(undefined), "");
   assert.equal(formatDuration(21), "21ms");
   assert.equal(formatDuration(1520), "1.5s");
+  assert.deepEqual([9_949, 9_950, 9_999, 10_000].map(formatDuration), ["9.9s", "10s", "10s", "10s"]);
   assert.equal(formatDuration(12_400), "12s");
   assert.equal(formatDuration(185_000), "3m 05s");
   assert.equal(formatRunningDuration(undefined), "");
