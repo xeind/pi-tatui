@@ -186,13 +186,14 @@ export function transcriptCovered(screen: Screen, overlays: readonly ScreenBox[]
 function drawLayer(entry: LayerEntry, box: ScreenBox, now: number, theme: Theme): Stage {
   const at = drawTime(entry, now);
   const still = (entry.spec.movesUntil ?? 0) <= at || at !== now;
-  const key = `${box.x},${box.y},${box.columns},${box.rows},${entry.version},${still ? "still" : at},${entry.spec.redrawKey?.() ?? ""}`;
-  if (entry.drawn?.key === key) return entry.drawn.stage;
   const stage = new Stage(box.columns, box.rows);
+  let key: string;
   try {
+    key = `${box.x},${box.y},${box.columns},${box.rows},${entry.version},${still ? "still" : at},${entry.spec.redrawKey?.() ?? ""}`;
+    if (entry.drawn?.key === key) return entry.drawn.stage;
     entry.spec.draw(stage, at, theme);
   } catch {
-    // A broken draw is that layer's own fault: it shows nothing this frame, and the others draw.
+    // A broken draw or redrawKey is that layer's own fault: it shows nothing this frame, and the others draw.
     entry.drawn = undefined;
     return new Stage(box.columns, box.rows);
   }

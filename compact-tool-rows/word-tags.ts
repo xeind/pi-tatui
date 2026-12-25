@@ -175,8 +175,14 @@ function placeView(entry: ViewWords, own: readonly string[] | undefined, row: nu
   const outer = lines[row + first];
   const dx = outer === undefined ? undefined : columnOffset(outer, own[first]);
   if (dx === undefined) return;
+  let words: LocalWord[];
+  try {
+    words = findHints(own, entry.hints(own));
+  } catch {
+    return; // Hints that throw are that view's own fault: it has no tags, and the other views keep theirs.
+  }
   const rowCells = new Map<number, string[]>();
-  for (const word of findHints(own, entry.hints(own))) {
+  for (const word of words) {
     const y = surface.y + row + word.row;
     const x = surface.x + dx + word.col;
     // The last column is pi's scrollbar: no tag reaches it.

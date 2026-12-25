@@ -13,6 +13,7 @@
 //   - on pi's real TuiAltScreen, a click on a clickable layer's cell reaches the layer, at the column
 //     and row inside its box, and pi sees neither press nor release; a click outside its cells, a
 //     click on a layer without onClick and a wheel turn reach pi;
+//   - a layer whose redrawKey throws draws nothing, a view whose hints throw has no tags, and the rest go on;
 //   - a throw in the patch mid-frame stops every layer, each owner hears it once, and pi's result
 //     comes back; with the patch unavailable (PI_TATUI_SAFE=1) a new layer is inactive, says why,
 //     and changes nothing.
@@ -21,6 +22,7 @@ import { Container, Text, TuiAltScreen, visibleWidth } from "@earendil-works/pi-
 import { PI_MODULES, PI_THEME } from "./pi-release.mjs";
 import { installScreenFx } from "../../compact-tool-rows/chat-animation/screen-fx.ts";
 import { type ScreenAnchor, type ScreenLayerSpec, attachScreenLayers, layerRegistry, screenLayer, screenLayerAvailable } from "../../compact-tool-rows/chat-animation/screen-layer.ts";
+import { attachWordMap, tagWords, wordTargets } from "../../compact-tool-rows/word-tags.ts";
 import { reportPatchesTo } from "../../compact-tool-rows/pi-patches.ts";
 import { drawFrames, setMotion } from "../../compact-tool-rows/frame-clock.ts";
 
@@ -285,6 +287,31 @@ function cells(line: string): { text: string; style: string }[] {
   click(75, 3);
   if (clicks.length !== onLayer || piGot.length === had) fail("after remove() a click where the layer was did not reach pi");
   full.stop();
+}
+
+// An owner's code that throws costs that owner its layer or its tags, and nobody else's.
+{
+  const faulty = screenLayer({ anchor: { at: "top-left", columns: 2, rows: 1 }, redrawKey: () => { throw new Error("no key"); }, draw: fill("F") });
+  const sound = screenLayer({ anchor: { at: "top-left", columns: 2, rows: 1, inset: { x: 4, y: 0 } }, draw: fill("S") });
+  const row = plain(stamp(20, 2, ["one two three", ""])[0]);
+  if (row.slice(4, 6) !== "SS" || row.includes("F")) fail(`with a layer whose redrawKey throws, the row is ${JSON.stringify(row)}`);
+  if (!faulty.active || !sound.active) fail(`a redrawKey that throws stopped a layer: ${faulty.active}/${sound.active}`);
+  faulty.remove();
+  sound.remove();
+  const view = (text: string) => ({ render: () => [text], invalidate() {} });
+  const [bad, good] = [view("bad word"), view("good word")];
+  tagWords(bad, "bad", () => { throw new Error("no hints"); });
+  tagWords(good, "good", () => [{ kind: "word", text: "good" }] as never);
+  const boxOf = (component: { render(width: number): string[] }, y: number) => ({ component, rect: { x: 0, y, width: 20, height: 1 }, clip: { x: 0, y, width: 20, height: 1 }, children: [], lines: component.render(20) });
+  attachWordMap({ mode: "fullscreen", terminal: { columns: 20, rows: 2 }, currentLayout: { root: { rect: { x: 0, y: 0, width: 20, height: 2 }, children: [boxOf(bad, 0), boxOf(good, 1)] } } } as never);
+  let tags: string[] | string;
+  try {
+    tags = wordTargets().map((tag) => tag.text);
+  } catch (error) {
+    tags = (error as Error).message;
+  }
+  if (JSON.stringify(tags) !== '["good"]') fail(`with a view whose hints throw, the word map gives ${JSON.stringify(tags)}`);
+  attachWordMap(undefined);
 }
 
 // A throw mid-frame stops every layer once; then no layer can be made.
