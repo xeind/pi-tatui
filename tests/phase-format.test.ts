@@ -22,8 +22,10 @@ test("parsePhaseSettings reads phase.style (default swap) and reports bad entrie
   assert.deepEqual(DEFAULT_PHASE_SETTINGS, { style: "swap" });
   assert.deepEqual(parsePhaseSettings('{"phase":{"style":"off"}}'), { phase: { style: "off" }, problems: [] });
   assert.deepEqual(parsePhaseSettings('{"phase":{"style":"swap"}}'), { phase: { style: "swap" }, problems: [] });
-  assert.deepEqual(parsePhaseSettings('{"phase":{"style":"glyphs"}}'), { phase: { style: "glyphs" }, problems: [] });
-  assert.deepEqual(parsePhaseSettings('{"phase":{"style":"rail"}}'), { phase: { style: "rail" }, problems: [] });
+  // "glyphs" and "rail" in a settings file draw as swap and are reported.
+  for (const removed of ["glyphs", "rail"]) {
+    assert.deepEqual(parsePhaseSettings(`{"phase":{"style":"${removed}"}}`), { phase: { style: "swap" }, problems: ['"phase.style" must be one of "off", "swap"'] });
+  }
   assert.deepEqual(parsePhaseSettings("{}"), { phase: DEFAULT_PHASE_SETTINGS, problems: [] });
   const bad = parsePhaseSettings('{"phase":{"style":"bounce","extra":1}}');
   assert.deepEqual(bad.phase, DEFAULT_PHASE_SETTINGS);
@@ -33,43 +35,22 @@ test("parsePhaseSettings reads phase.style (default swap) and reports bad entrie
 test("shouldDrawPhase shows only waiting and aborted when style is off, and all active phases otherwise", () => {
   assert.equal(shouldDrawPhase("idle", "off"), false);
   assert.equal(shouldDrawPhase("idle", "swap"), false);
-  assert.equal(shouldDrawPhase("idle", "glyphs"), false);
-  assert.equal(shouldDrawPhase("idle", "rail"), false);
   for (const active of ["thinking", "writing", "tools"] as const) {
     assert.equal(shouldDrawPhase(active, "off"), false);
     assert.equal(shouldDrawPhase(active, "swap"), true);
-    assert.equal(shouldDrawPhase(active, "glyphs"), true);
-    assert.equal(shouldDrawPhase(active, "rail"), true);
   }
   for (const notice of ["waiting", "aborted"] as const) {
     assert.equal(shouldDrawPhase(notice, "off"), true);
     assert.equal(shouldDrawPhase(notice, "swap"), true);
-    assert.equal(shouldDrawPhase(notice, "glyphs"), true);
-    assert.equal(shouldDrawPhase(notice, "rail"), true);
   }
 });
 
-test("phaseVisual gives each phase its own glyph, theme token, and rail padding", () => {
-  const t = phaseVisual("thinking", "glyphs", 0);
-  const w = phaseVisual("writing", "glyphs", 0);
-  const r = phaseVisual("tools", "glyphs", 0);
-  const q = phaseVisual("waiting", "glyphs", 0);
-  const a = phaseVisual("aborted", "glyphs", 0);
-  assert.equal(t.glyph, "⋮");
-  assert.equal(t.color, "accent");
-  assert.equal(w.glyph, "▸");
-  assert.equal(w.color, "accent");
-  assert.equal(r.color, "accent");
-  assert.equal(q.glyph, "▲");
-  assert.equal(a.glyph, "■");
-  // Swap mode (#8) omits the per-phase glyph and swaps the label directly.
-  assert.equal(phaseVisual("thinking", "swap", 0).glyph, "");
-  assert.equal(phaseVisual("writing", "swap", 0).glyph, "");
-  assert.equal(phaseVisual("tools", "swap", 0).glyph, "");
-  // Rail mode pads active phase labels to identical 8-char width for zero horizontal shift (#15).
-  assert.equal(phaseVisual("thinking", "rail", 0).label.length, 8);
-  assert.equal(phaseVisual("writing", "rail", 0).label.length, 8);
-  assert.equal(phaseVisual("tools", "rail", 0).label.length, 8);
+test("phaseVisual gives each phase its label and theme token, and the two notices a glyph", () => {
+  assert.deepEqual(phaseVisual("thinking"), { glyph: "", color: "accent", label: "Thinking" });
+  assert.deepEqual(phaseVisual("writing"), { glyph: "", color: "accent", label: "Writing" });
+  assert.deepEqual(phaseVisual("tools"), { glyph: "", color: "accent", label: "Running tools" });
+  assert.deepEqual(phaseVisual("waiting"), { glyph: "▲", color: "warning", label: "Waiting for you" });
+  assert.deepEqual(phaseVisual("aborted"), { glyph: "■", color: "dim", label: "Stopped by user" });
 });
 
 test("waitingAppearProgress rises smoothly from dim to white, then settles to rest (#11)", () => {

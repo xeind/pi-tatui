@@ -519,9 +519,7 @@
           "description": "The activity line under the transcript; off gives pi its own spinner back.",
           "enum": [
             "off",
-            "swap",
-            "glyphs",
-            "rail"
+            "swap"
           ],
           "default": "swap"
         }

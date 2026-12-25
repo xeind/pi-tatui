@@ -125,7 +125,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     rampFade = ramp ? fadeToward(rampFade, ramp, now, mixRamps) : undefined;
     const cells = stateGlyphs(stateWave(state, level), loopMs(now) / 1000).map(({ glyph, level: lit }) => ({ glyph, crest: lit }));
     const wave = waveCellsText(cells, theme, waveIn, rampFade && fadeColour(rampFade, now, mixRamps));
-    const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state, "swap", now).label;
+    const word = state === "plan" ? (planStepText ?? "") : phaseVisual(state).label;
     if (word !== borderWord) {
       wordBefore = borderWord;
       borderWord = word;
@@ -171,8 +171,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     const theme = rowTheme(rawTheme, "phase");
     const now = Date.now();
     const since = Math.max(0, now - phaseAt);
-    const style = phaseSettings.style;
-    const vis = phaseVisual(currentPhase, style, now);
+    const vis = phaseVisual(currentPhase);
 
     if (currentPhase === "waiting") {
       const emph = emphasisColor(theme);

@@ -1,7 +1,7 @@
 // Check the phase line and the working status it puts on pi's editor border (T4, T4b and T4c of
 // lab/animation-demos). A fake pi steps through thinking, writing, tools (a test, a read beside it, a
 // push, a make: every one draws the comet), waiting with three reasons, back to tools, a plan step and
-// back, and a stop, on a fake clock. Each style is drawn every 20 ms at widths 8-160 and checked:
+// back, and a stop, on a fake clock. The line is drawn every 20 ms at widths 8-160 and checked:
 //   - thinking, writing, tools and a plan step draw no row; pi's spinner is hidden and the working
 //     message is the state's 6-cell wave, its word and the timer, the wave as stateWave() draws it,
 //     in the state's colours once FADE_MS has passed since the colour changed;
@@ -37,10 +37,9 @@ const tick = () => drawFrames((globalThis as Record<symbol, { frames: Map<object
 
 type PhaseLine = typeof current;
 type Line = { render(width: number): string[] };
-type Style = "swap" | "glyphs" | "rail" | "off";
+type Style = "swap" | "off";
 
 const ROWS = fileURLToPath(new URL("../../compact-tool-rows/", import.meta.url));
-const STYLES: Style[] = ["swap", "glyphs", "rail"];
 /** The thinking level the fake pi reports. */
 const LEVEL = THINKING_WAVES[1].name;
 const PLAN_STEP = "Fix the flaky retry test 2/4";
@@ -307,9 +306,9 @@ function show(style: Style, width = 80): string[] {
   return out;
 }
 
-for (const style of STYLES) run(style, false);
+run("swap", false);
 if (!(await loadTui())) failures.push("tui did not load: run npm install");
-for (const style of STYLES) run(style, true);
+run("swap", true);
 runOff();
 runTitle();
 
@@ -327,6 +326,6 @@ if (print) for (const width of [80, 40]) console.log(`-- swap, rows at ${width} 
 
 for (const failure of failures.slice(0, 12)) console.log(`FAIL ${failure}`);
 console.log(
-  `${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames in 3 styles, before and after tui loads: ${borders} border statuses with the state's wave and word, ${lines} row lines at widths 8-160 ${checkout ? "with HEAD's words" : "(no git checkout: the HEAD comparison was skipped)"}; the off style leaves pi's spinner`,
+  `${failures.length ? `FAIL ${failures.length}` : "ok"} · ${frames} frames, before and after tui loads: ${borders} border statuses with the state's wave and word, ${lines} row lines at widths 8-160 ${checkout ? "with HEAD's words" : "(no git checkout: the HEAD comparison was skipped)"}; the off style leaves pi's spinner`,
 );
 process.exit(failures.length ? 1 : 0);

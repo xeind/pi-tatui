@@ -384,8 +384,7 @@ defaults:
   `"quiet"` or `"full"`.
 - `timer.heat` is `"steps"` or `"smooth"`. `timer.timeoutGauge` is `"cell"`, `"blocks"`,
   `"shade"`, `"braille"` or `"none"`. `timer.timeoutNumber` is `"elapsed"` or `"countdown"`.
-- `phase.style` is `"off"`, `"swap"`, `"glyphs"` or `"rail"`. `"off"` gives pi its own spinner
-  back.
+- `phase.style` is `"off"` or `"swap"`. `"off"` gives pi its own spinner back.
 - `toasts` turns each toast event off with `false`; `"plugins": { "toasts": false }` turns them
   all off.
 - `keywords` lists words the word map tags in the input box where they stand alone, such as

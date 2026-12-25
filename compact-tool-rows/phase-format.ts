@@ -1,17 +1,17 @@
-// Pure logic for the Foot activity line: phase styles (#12 glyphs / #15 rail),
+// Pure logic for the Foot activity line: its setting, each phase's words,
 // waiting-for-you smooth white appear (#11), and aborted turn notice (#13). No pi imports.
 import { landsAtOnce } from "../tui-bridge/frame-clock.ts";
-import { changedCharacters, runningGlyph } from "./format.ts";
+import { changedCharacters } from "./format.ts";
 import { type BreathingWave, THINKING_WAVES, thinkingWave } from "./breathing-waves.ts";
 import { COMET_WAKE, shapeWave } from "./state-waves.ts";
 import { WAVE_SHAPES } from "./wave-format.ts";
 
-export const PHASE_STYLES = ["off", "swap", "glyphs", "rail"] as const;
+export const PHASE_STYLES = ["off", "swap"] as const;
 export type PhaseStyle = (typeof PHASE_STYLES)[number];
 export type PhaseSettings = { style: PhaseStyle };
 export const DEFAULT_PHASE_SETTINGS: PhaseSettings = { style: "swap" };
 
-/** Read `{ "phase": { "style": "off" | "swap" | "glyphs" | "rail" } }` from pi-tatui.json. */
+/** Read `{ "phase": { "style": "off" | "swap" } }` from pi-tatui.json. */
 export function parsePhaseSettings(source: string): { phase: PhaseSettings; problems: string[] } {
   const phase: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
   const problems: string[] = [];
@@ -50,19 +50,19 @@ export function shouldDrawPhase(phase: AgentPhase, style: PhaseStyle): boolean {
   return style !== "off";
 }
 
-/** Distinct one-cell glyph and theme token for each phase (Foot #12 + user request for glyph colouring). */
-export function phaseVisual(phase: Exclude<AgentPhase, "idle">, style: PhaseStyle, now: number): {
+/** Each phase's label and theme token, and the one-cell glyph of the two that keep a row. */
+export function phaseVisual(phase: Exclude<AgentPhase, "idle">): {
   glyph: string;
   color: PhaseColorToken;
   label: string;
 } {
   switch (phase) {
     case "thinking":
-      return { glyph: style === "swap" ? "" : "⋮", color: "accent", label: "Thinking" };
+      return { glyph: "", color: "accent", label: "Thinking" };
     case "writing":
-      return { glyph: style === "swap" ? "" : "▸", color: "accent", label: style === "rail" ? "Writing " : "Writing" };
+      return { glyph: "", color: "accent", label: "Writing" };
     case "tools":
-      return { glyph: style === "swap" ? "" : runningGlyph(now, 0), color: "accent", label: style === "rail" ? "Tools   " : "Running tools" };
+      return { glyph: "", color: "accent", label: "Running tools" };
     case "waiting":
       return { glyph: "▲", color: "warning", label: "Waiting for you" };
     case "aborted":
