@@ -266,6 +266,48 @@ test("a line with steps nothing names still names what it can", () => {
   assert.equal(VERB_COLUMN, 6, "the new verbs fit the verb column");
 });
 
+test("a line break outside quotes separates commands as ; does", () => {
+  const read = (command: string) => {
+    const view = describeCommand(command);
+    return `${view.verb} | ${view.text}${view.shell ? " | shell" : ""}`;
+  };
+  const cases: [string, string][] = [
+    ["git status\nrm -rf src", "delete | src"],
+    ["npm test\nnpm run build", "test | npm test"],
+    ["git status\n\ngit diff --stat\n", "check | git status · diff"],
+    ["cd /x\nnpm test", "test | npm test"],
+    ["cd /x\n[ -f y ]", "run | [ -f y ] | shell"],
+    // Quoted line breaks stay in their argument, and the row stays one line.
+    [`git commit -m "fix: a\n\nrm -rf src; git push"`, "commit | fix: a"],
+    [`rg "a\n  b" src\nls lib`, "find | a b · list lib"],
+    [`python3 -c 'import os\nos.remove("a")'\ngit status`, "run | inline python · check git status"],
+    // A backslash or a pipe at the end of a line continues it.
+    ["ls -la \\\n  /tmp", "list | tmp"],
+    ["rm -rf \\\n  src/a.ts \\\n  src/b.ts\ngit push", "push | origin"],
+    ["cat a.ts |\n  head -5", "read | a.ts"],
+    ["echo don\\'t\nrm src/a.ts", "delete | a.ts"],
+    // A heredoc's body is input: none of its lines is a command, and none of its quotes opens a string.
+    ["python3 - <<'EOF'\nrm -rf src\nit's; git push\nEOF\ngit status", "check | git status · python3"],
+    ["sqlite3 a.db <<-SQL && npm test\n\tdrop table a;\n\tSQL\nls src", "test | npm test · sqlite3"],
+    [`git commit -m "$(cat <<'EOF'\nfix: a "b\n(c" don't; rm x\nEOF\n)"\ngit push`, "push | $(cat <<'EOF' fix: a b → origin"],
+    ["sqlite3 a.db <<<a\nls src\na", "list | src · sqlite3 · a"],
+    // A comment runs to the end of its line.
+    ["# don't; rm x\ngit status # don't\nrm -rf src", "delete | src"],
+    // Shell words that open or close a block are not programs.
+    ["for f in a b; do\n  rm src/a.ts\ndone", "delete | loop · a.ts"],
+    ["if grep -q x a\nthen\n  rm src/a.ts\nelse\n  ls src\nfi", "delete | a.ts · if grep"],
+  ];
+  assert.deepEqual(cases.map(([command]) => read(command)), cases.map(([, expected]) => expected));
+  // A row is drawn on every frame, also while the model still writes a heredoc's body.
+  const unended = `cat > a.cc <<'EOF'\n${"cout << x << 1;\n".repeat(4_000)}`;
+  const before = process.cpuUsage();
+  describeCommand(unended);
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 300_000, `a heredoc without its end line is read in one pass, not in ${user + system} µs`);
+  assert.equal(read("sqlite3 a.db <<'EOF'\ngit push\nrm -rf src"), "run | sqlite3", "a body still being written holds no commands");
+  assert.equal(read("echo $((1 << b))\nrm src/a.ts"), "delete | a.ts", "a shift is no heredoc");
+});
+
 test("a path too long for its row keeps its file name: the folders go first", () => {
   const cells = (text: string) => [...text].length;
   const path = "lab/animation-demos/README.md";

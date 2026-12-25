@@ -29,7 +29,7 @@ const RANK: Record<Verb, number> = { push: 6, commit: 5, branch: 4, build: 4, te
  * in the middle, `VAR=$(…)`): understood, and left off the row.
  */
 const NOISE: Step = { verb: "run", parts: [], rank: -1 };
-const NOISE_PROGRAMS = new Set(["echo", "printf", "sleep", ":", "true", "done", "cd"]);
+const NOISE_PROGRAMS = new Set(["echo", "printf", "sleep", ":", "true", "done", "fi", "cd"]);
 
 /** The rank of a step named only by its program (`rex capture`): below every step this knows. */
 const PROGRAM_RANK = 0;
@@ -37,46 +37,91 @@ const PROGRAM_RANK = 0;
 /** Leading `VAR=$(…)` assignments: one level of nested parentheses inside. */
 const LEADING_SUBSTITUTION = /^\s*[A-Za-z_]\w*=\$\((?:[^()]|\([^()]*\))*\)\s*/;
 
-const LEADING_CD = /^\s*cd\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|]+)\s*(?:&&|;)\s*/;
+const LEADING_CD = /^\s*cd\s+(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|]+)\s*(?:&&|;|\n)\s*/;
 
-/** A command without the `cd <dir> &&` (or `;`) steps it starts with: the folder only repeats where the call runs. */
+/** A command without the `cd <dir> &&` (or `;`, or a line break) steps it starts with: the folder only repeats where the call runs. */
 export function withoutLeadingCd(command: string): string {
   let rest = command;
   for (let match = LEADING_CD.exec(rest); match && rest.length > match[0].length; match = LEADING_CD.exec(rest)) rest = rest.slice(match[0].length);
   return rest;
 }
 
-/** The parts of `line` between top-level separators (outside quotes and `$( … )`): `&&`, `||` and `;`, or `|` alone. */
+/** Each heredoc's body, from the line break before it to the end of its end line. One without its end line is left out. */
+function heredocBodies(text: string): Map<number, number> {
+  const bodies = new Map<number, number>();
+  const endLines = new Map<string, number[]>();
+  for (const match of text.matchAll(/^\t*(\w+)$/gm)) {
+    const ends = endLines.get(match[1]) ?? [];
+    ends.push(match.index + match[0].length);
+    endLines.set(match[1], ends);
+  }
+  const opening = /(?<!<)<<-?[ \t]*(?:\\|(['"]?))(\w+)\1[^\n]*/g;
+  for (let match = opening.exec(text); match; match = opening.exec(text)) {
+    const from = opening.lastIndex;
+    const to = endLines.get(match[2])?.find((end) => end > from);
+    if (to === undefined) continue;
+    bodies.set(from, to);
+    opening.lastIndex = to;
+  }
+  return bodies;
+}
+
+/**
+ * The parts of `line` between top-level separators (outside quotes and `$( … )`): `&&`, `||`, `;` and a line
+ * break, or `|` alone. Comments and the bodies of top-level heredocs are in no part.
+ */
 function splitOutsideQuotes(line: string, pipes: boolean): string[] {
+  const bodyEnds = heredocBodies(line);
   const parts: string[] = [];
   let quote = "";
   let depth = 0;
   let from = 0;
+  let opensHeredoc = false;
+  const endPart = (at: number, next: number) => {
+    parts.push(line.slice(from, at));
+    from = next;
+  };
   for (let at = 0; at < line.length; at++) {
     const char = line[at];
+    const bodyEnd = quote === "'" ? undefined : bodyEnds.get(at);
+    if (bodyEnd !== undefined) {
+      if (!quote && depth === 0) endPart(at, bodyEnd);
+      opensHeredoc = false;
+      at = bodyEnd - 1;
+      continue;
+    }
     if (quote) {
       if (char === "\\" && quote === '"') at++;
       else if (char === quote) quote = "";
       continue;
     }
-    if (char === "'" || char === '"') quote = char;
-    else if (char === "(") depth++;
+    if (char === "\\") at++;
+    else if (char === "'" || char === '"') quote = char;
+    else if (char === "#" && /^$|[\s;]/.test(line[at - 1] ?? "")) {
+      const lineEnd = line.indexOf("\n", at);
+      const commentEnd = lineEnd < 0 ? line.length : lineEnd;
+      if (depth === 0) endPart(at, commentEnd);
+      at = commentEnd - 1;
+    } else if (char === "(") depth++;
     else if (char === ")") depth = Math.max(0, depth - 1);
     else if (depth > 0) continue;
     else if (!pipes && (line.startsWith("&&", at) || line.startsWith("||", at))) {
-      parts.push(line.slice(from, at));
-      from = at + 2;
+      endPart(at, at + 2);
       at++;
-    } else if (!pipes && char === ";") {
-      parts.push(line.slice(from, at));
-      from = at + 1;
-    } else if (pipes && char === "|" && line[at + 1] !== "|" && line[at - 1] !== "|") {
-      parts.push(line.slice(from, at));
-      from = at + 1;
-    }
+    } else if (!pipes && char === ";") endPart(at, at + 1);
+    else if (char === "<" && line[at - 1] !== "<" && /^<<-?[ \t]*[\\'"]?[A-Za-z_]/.test(line.slice(at, at + 9))) opensHeredoc = true;
+    else if (!pipes && char === "\n") {
+      if (opensHeredoc) {
+        // Its end line is not written yet: all that follows is its body.
+        endPart(at, line.length);
+        break;
+      }
+      // A line that ends in a pipe goes on in the next one.
+      if (!/\|\s*$/.test(line.slice(from, at))) endPart(at, at + 1);
+    } else if (pipes && char === "|" && line[at + 1] !== "|" && line[at - 1] !== "|") endPart(at, at + 1);
   }
-  parts.push(line.slice(from));
-  return parts.map((part) => part.trim()).filter(Boolean);
+  endPart(line.length, line.length);
+  return parts.map((part) => part.replace(/\\\n/g, "").trim()).filter(Boolean);
 }
 
 /** Shell words without their quotes. */
@@ -147,7 +192,9 @@ function gitStep(args: string[]): Step | undefined {
   switch (sub) {
     case "commit": {
       const at = rest.findIndex((arg) => /^(-[a-z]*m|--message)$/.test(arg));
-      const subject = ((at >= 0 ? rest[at + 1] : rest.find((arg) => arg.startsWith("--message="))?.slice(10)) ?? "").split("\n")[0];
+      const message = (at >= 0 ? rest[at + 1] : rest.find((arg) => arg.startsWith("--message="))?.slice(10)) ?? "";
+      // The first line of `$(cat <<'EOF' …)` holds none of the message.
+      const subject = message.startsWith("$(") ? message : message.split("\n")[0];
       return subject ? step("commit", { text: subject, role: "message" }) : step("commit", "commit");
     }
     case "push":
@@ -335,13 +382,16 @@ function shellSpans(line: string): Span[] {
   return spans;
 }
 
-/** Parts joined into text, with the spans of the parts that carry a role. */
+const joinLines = (text: string) => text.replace(/\s*\n\s*/g, " ");
+
+/** Parts joined into one line of text, with the spans of the parts that carry a role. */
 function assemble(parts: Part[]): { text: string; spans: Span[] } {
   let text = "";
   const spans: Span[] = [];
   for (const part of parts) {
-    if (part.role) spans.push({ from: text.length, to: text.length + part.text.length, role: part.role });
-    text += part.text;
+    const shown = joinLines(part.text);
+    if (part.role) spans.push({ from: text.length, to: text.length + shown.length, role: part.role });
+    text += shown;
   }
   return { text, spans };
 }
@@ -358,10 +408,13 @@ export function describeCommand(command: string): CommandView {
   const described = splitOutsideQuotes(line, false).map((text) => {
     const head = /^(for|while|until)\s/.exec(text);
     if (head) loop = true;
-    return head ? NOISE : describeStep(text.replace(/^do\s+/, ""));
+    return head ? NOISE : describeStep(text.replace(/^(?:do|then|else)(?:\s+|$)/, ""));
   });
   const steps = described.filter((one) => one !== NOISE);
-  if (steps.length === 0 || steps.some((one) => one === undefined)) return { verb: "run", text: line, shell: true, spans: shellSpans(line) };
+  if (steps.length === 0 || steps.some((one) => one === undefined)) {
+    const shown = joinLines(line);
+    return { verb: "run", text: shown, shell: true, spans: shellSpans(shown) };
+  }
   const known = steps as Step[];
   const main = known.reduce((best, one) => (one.rank > best.rank ? one : best));
   const commit = known.find((one) => one.verb === "commit");

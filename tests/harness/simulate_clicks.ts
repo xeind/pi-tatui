@@ -285,5 +285,16 @@ emit("tool_execution_start", { toolCallId: "plain1" });
 assert.match(plainView.render(100).map(strip)[0], /test +pytest$/, "no timeout: no gauge, and no timer yet");
 emit("agent_end", {});
 
+// A command of several lines names the step that matters most, on its own row and on a nested call's.
+emit("message_start", { message: { role: "user", content: "lines" } });
+emit("message_start", { message: { role: "assistant", content: [] } });
+emit("message_update", { message: { role: "assistant", content: [{ type: "toolCall", id: "lines1", name: "bash", arguments: {} }] } });
+const linesCtx = { toolCallId: "lines1", expanded: false, outputPad: 1, cwd: "/tmp", isError: false, invalidate: () => {} };
+const linesView = resolve("bash").renderCall({ command: "git status\nrm -rf src" }, theme, linesCtx);
+emit("tool_execution_start", { toolCallId: "lines1" });
+emit("tool_execution_start", { toolCallId: "lines1/1", parentToolCallId: "lines1", toolName: "bash", args: { command: "git status\nrm -rf lib" } });
+assert.match(linesView.render(100).map(strip).join("\n"), /delete +src[^]*delete +lib/, "a command after a line break is on the row");
+emit("agent_end", {});
+
 console.log(`ok · ${invalidations} invalidations`);
 emit("session_shutdown", {});

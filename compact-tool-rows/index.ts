@@ -573,7 +573,7 @@ const nestedCalls = new Map<string, Map<string, NestedCall>>();
 function nestedLine(call: NestedCall, place: number, last: boolean, outputPad: number, cwd: string, width: number, theme: Theme, now: number): string {
   const running = call.status === "running";
   const kind = callKind(call.toolName);
-  const command = call.toolName === "bash" ? describeCommand(commandLine(String(call.args.command ?? ""))) : undefined;
+  const command = call.toolName === "bash" ? describeCommand(String(call.args.command ?? "")) : undefined;
   const summary = command?.text ?? callColumns(call.toolName, call.args, cwd, HOME).summary;
   const verb = command?.verb ?? groupText(kind, [summary]).verb;
   const elapsedMs = running ? now - call.startedAt : call.durationMs;
@@ -969,7 +969,7 @@ class CallView implements Component {
       const opened = step.expanded.has(group.ids[0]);
 
       // A bash call reads as what it does ("commit  fix: x"); a line it cannot read stays a shell line, in bash colours.
-      const views = records.map((r) => (r.toolName === "bash" ? describeCommand(commandLine(String(r.args.command ?? ""))) : undefined));
+      const views = records.map((r) => (r.toolName === "bash" ? describeCommand(String(r.args.command ?? "")) : undefined));
       const summaries = records.map((r, index) => views[index]?.text ?? summaryOf(r));
       const view = only ? views[0] : undefined;
       const words = view ? { verb: view.verb, rest: view.text } : groupText(group.kind, summaries);
