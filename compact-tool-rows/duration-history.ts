@@ -1,7 +1,8 @@
 // How long each command took in earlier runs, kept in a file so a running command can show its
 // usual duration. Off until a pi session with a screen starts, so tests never write the file.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { replaceFile } from "./replace-file.ts";
 import { DURATIONS_FILE, LEGACY_DURATIONS_FILE, readPath } from "./settings-path.ts";
 import { usualDuration, withDuration, type DurationHistory } from "./time-format.ts";
 
@@ -38,9 +39,7 @@ export function recordRun(command: string, ms: number): void {
   if (!history || !command) return;
   history = withDuration(readHistory(), command, ms);
   try {
-    const partial = `${DURATION_HISTORY_PATH}.${process.pid}.partial`;
-    writeFileSync(partial, JSON.stringify(history));
-    renameSync(partial, DURATION_HISTORY_PATH);
+    replaceFile(DURATION_HISTORY_PATH, JSON.stringify(history));
   } catch {
     // The history is a convenience: a disk that cannot be written must not break the tool rows.
   }

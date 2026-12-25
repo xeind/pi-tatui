@@ -7,10 +7,11 @@
 //     written, never a token mapped to itself;
 //   - saving a file with no colours writes no "colors" key, and after a save a theme's colours still
 //     apply over the identity entries a file held;
+//   - a pi-tatui.json that is a link stays one, and the file it points to gets the change;
 //   - after either key, the picker's frames stop;
 //   - a settings file that is not JSON is never opened for editing.
 // Usage, from this folder: node --import ./register.mjs check_settings_picker.ts
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
@@ -150,6 +151,16 @@ const themed = await changeAndSave();
 if ("colors" in themed) failures.push(`saving over theme neon wrote ${JSON.stringify(themed.colors)}`);
 const neonAccent = theme.style("x", { fg: parseColor("#ff2bd6") });
 if (rowTheme(theme).fg("accent", "x") !== neonAccent) failures.push(`after a save, accent is not neon's #ff2bd6: ${JSON.stringify(rowTheme(theme).fg("accent", "x"))}`);
+
+// 3d. A settings file kept elsewhere behind a link: the save goes into that file and the link stays.
+const settingsLink = join(agentDir, "pi-tatui.json");
+const linkedFile = join(agentDir, "dotfiles-pi-tatui.json");
+writeFileSync(linkedFile, JSON.stringify({ rows: { running: "breathe" } }));
+rmSync(settingsLink);
+symlinkSync(linkedFile, settingsLink);
+await changeAndSave();
+if (!lstatSync(settingsLink).isSymbolicLink()) failures.push("saving replaced the link pi-tatui.json with a plain file");
+if (JSON.parse(readFileSync(linkedFile, "utf8")).rows.running !== "sweep") failures.push("saving through a link did not reach the linked file");
 
 // 4. A file that is not JSON is never opened.
 writeFileSync(join(agentDir, "pi-tatui.json"), "{ broken");

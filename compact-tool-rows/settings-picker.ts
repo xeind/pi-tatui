@@ -2,7 +2,7 @@
 // choices; ←/→ changes the one under the cursor, and the change draws at once, on a sample row at
 // the top and on the rows in the transcript. Enter saves every change to pi-tatui.json; Escape
 // gives back the values the session had.
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir, type ExtensionAPI, type Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { parseRowSettings, withOwnColors } from "./color-settings-format.ts";
@@ -17,6 +17,7 @@ import { parsePhaseSettings } from "./phase-format.ts";
 import { applyPhaseSettings, loadPhaseSettings } from "./phase-line.ts";
 import { parsePlanSettings } from "./plan-format.ts";
 import { applyPlanSettings, loadPlanSettings } from "./plan-steps.ts";
+import { replaceFile } from "./replace-file.ts";
 import { SETTINGS_FILE } from "./settings-path.ts";
 import {
   PICKER_SETTINGS,
@@ -81,10 +82,8 @@ export function reload(tokens: readonly string[]): void {
  */
 export function save(object: SettingsObject): string {
   const path = `${getAgentDir()}/${SETTINGS_FILE}`;
-  const partial = `${path}.${process.pid}.partial`;
   const theme = typeof object.theme === "string" ? findTheme(object.theme) : undefined;
-  writeFileSync(partial, `${JSON.stringify(withOwnColors(object, theme?.settings ?? {}), null, 2)}\n`);
-  renameSync(partial, path);
+  replaceFile(path, `${JSON.stringify(withOwnColors(object, theme?.settings ?? {}), null, 2)}\n`);
   return path;
 }
 
