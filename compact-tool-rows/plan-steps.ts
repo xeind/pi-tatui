@@ -8,6 +8,7 @@ import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-c
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { cleanValue, singleLine } from "./control-codes.ts";
 import { phaseLineShown, setPlanStepText } from "./phase-line.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { settingsText } from "./themes.ts";
@@ -132,7 +133,8 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
   /** The step total's change at the last update, shown as "+2 steps" until the next one. */
   let revision: { delta: number; since: number } | undefined;
 
-  function setSteps(next: PlanStep[], baseline: boolean): void {
+  function setSteps(given: PlanStep[], baseline: boolean): void {
+    const next = cleanValue(given, singleLine);
     const delta = baseline ? undefined : revisionDelta(steps.length, next.length);
     revision = delta === undefined ? undefined : { delta, since: Date.now() };
     marks = trackSteps(marks, next, Date.now(), baseline);
@@ -316,7 +318,7 @@ export function registerPlanSteps(pi: ExtensionAPI): void {
     },
     renderShell: "self",
     renderCall(args, theme, context) {
-      const given = (args as { steps?: unknown } | undefined)?.steps;
+      const given = cleanValue((args as { steps?: unknown } | undefined)?.steps, singleLine);
       const listed = (Array.isArray(given) ? given : []).filter(
         (step): step is PlanStep => typeof step?.title === "string" && typeof step?.status === "string",
       );

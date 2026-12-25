@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanValue, withoutControlCodes } from "../compact-tool-rows/control-codes.ts";
+import { cleanValue, singleLine, withoutControlCodes } from "../compact-tool-rows/control-codes.ts";
 
 test("withoutControlCodes removes each kind of code and keeps the text around it", () => {
   for (const [what, code] of Object.entries({
@@ -31,4 +31,10 @@ test("cleanValue cleans strings at any depth and keeps what needs no change", ()
   assert.deepEqual(cleanValue({ path: "a\x07", edits: [{ oldText: "\x1b[2Jb" }], "k\x07": 1, on: true, none: null }), { path: "a", edits: [{ oldText: "b" }], k: 1, on: true, none: null });
   const plain = { path: "a", edits: [{ oldText: "b" }] };
   assert.equal(cleanValue(plain), plain);
+  assert.equal(cleanValue(plain, singleLine), plain);
+  assert.deepEqual(cleanValue({ steps: [{ title: "a\x1b[2J\n\tb" }] }, singleLine), { steps: [{ title: "a b" }] });
+});
+
+test("singleLine leaves out control codes and turns line breaks and tabs into one space", () => {
+  assert.equal(singleLine("a\x1b]52;c;QQ==\x07\r\n\tb\tc  d"), "a b c  d");
 });

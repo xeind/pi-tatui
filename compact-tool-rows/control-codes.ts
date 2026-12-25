@@ -1,4 +1,5 @@
-// Text from tools, files and subagents, made safe to draw. A terminal acts on the control codes in it:
+// Text from the model, tools, files, prompts and subagents, made safe to draw. A terminal acts on the control
+// codes in it:
 // OSC 52 sets the clipboard, others set the title or clear the screen.
 
 /**
@@ -13,15 +14,20 @@ export function withoutControlCodes(text: string): string {
   return text.replace(CONTROL_CODES, "");
 }
 
-/** `value` with every string in it, at any depth, free of control codes. Parts with none keep their identity. */
-export function cleanValue<T>(value: T): T {
-  if (typeof value === "string") return withoutControlCodes(value) as T;
+/** `text` for one row: no control codes, and a space for each stretch of line breaks and tabs. */
+export function singleLine(text: string): string {
+  return withoutControlCodes(text).replace(/[\n\t]+/g, " ");
+}
+
+/** `value` with every string in it, at any depth, passed through `clean`. Parts that need no change keep their identity. */
+export function cleanValue<T>(value: T, clean: (text: string) => string = withoutControlCodes): T {
+  if (typeof value === "string") return clean(value) as T;
   if (Array.isArray(value)) {
-    const clean = value.map(cleanValue);
-    return clean.some((item, at) => item !== value[at]) ? (clean as T) : value;
+    const items = value.map((item) => cleanValue(item, clean));
+    return items.some((item, at) => item !== value[at]) ? (items as T) : value;
   }
   if (value === null || typeof value !== "object") return value;
   const entries = Object.entries(value);
-  const clean = entries.map(([key, item]) => [withoutControlCodes(key), cleanValue(item)] as const);
-  return clean.some(([key, item], at) => key !== entries[at][0] || item !== entries[at][1]) ? (Object.fromEntries(clean) as T) : value;
+  const cleaned = entries.map(([key, item]) => [clean(key), cleanValue(item, clean)] as const);
+  return cleaned.some(([key, item], at) => key !== entries[at][0] || item !== entries[at][1]) ? (Object.fromEntries(cleaned) as T) : value;
 }

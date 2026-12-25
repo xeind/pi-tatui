@@ -16,11 +16,11 @@ const print = process.argv.includes("--print");
 type Widget = { render(width: number): string[] };
 type Handler = (event: unknown, ctx: unknown) => void;
 
-/** A fresh plan checklist on a fake pi: send it events, call update_plan, run /plan, draw it. */
-function start() {
+/** A fresh plan checklist on a fake pi, on a session branch: send it events, call update_plan, run /plan, draw it. */
+function start(branch: object[] = []) {
   const handlers = new Map<string, Handler[]>();
   const commands = new Map<string, { handler: (args: string, ctx: unknown) => Promise<void> }>();
-  let tool: { execute(id: string, params: unknown): Promise<unknown> } | undefined;
+  let tool: { execute(id: string, params: unknown): Promise<unknown>; renderCall(args: unknown, theme: unknown, context: object): Widget } | undefined;
   let widget: Widget | undefined;
   const ui = {
     setWidget: (_key: string, factory: ((tui: unknown, theme: unknown) => Widget) | undefined) => {
@@ -28,7 +28,7 @@ function start() {
     },
     notify: () => {},
   };
-  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => [] } };
+  const ctx = { hasUI: true, ui, sessionManager: { getBranch: () => branch } };
   registerPlanSteps({
     on: (name: string, handler: Handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
     registerCommand: (name: string, spec: never) => commands.set(name, spec),
@@ -39,6 +39,7 @@ function start() {
   return {
     send,
     plan: (steps: PlanStep[]) => tool?.execute("plan", { steps }),
+    drawCall: (steps: PlanStep[]) => tool?.renderCall({ steps }, theme, { expanded: true, outputPad: 1 }).render(80) ?? [],
     command: (name: string) => commands.get(name)?.handler("", ctx),
     draw: (width: number) => widget?.render(width) ?? [],
     stop: () => send("session_shutdown"),
@@ -173,6 +174,20 @@ function check(name: string, ok: boolean, detail: string): void {
   await plan.plan(list("ddipp"));
   check("tag leaves at the next update", !plain(plan.draw(80)[0] ?? "").includes("steps"), JSON.stringify(plain(plan.draw(80)[0] ?? "")));
   plan.stop();
+}
+
+// Case: a title's control codes, line breaks and tabs never reach the terminal: live, saved, and in the expanded call.
+{
+  const steps: PlanStep[] = [{ title: "Read\x1b]52;c;QQ==\x07\r\n\tthe\x1b[2J brief", status: "in_progress" }];
+  const plan = start();
+  await plan.plan(steps);
+  const saved = start([{ type: "message", message: { role: "toolResult", toolName: "update_plan", details: { steps } } }]);
+  for (const [name, rows] of [["plan", plan.draw(80)], ["saved plan", saved.draw(80)], ["expanded call", plan.drawCall(steps)]] as const) {
+    const drawn = rows.map(plain);
+    check(`${name}: a title draws as clean text on one row`, drawn.some((row) => row.includes("Read the brief")) && !drawn.some((row) => /[\x00-\x1f\x7f-\x9f]/.test(row)), JSON.stringify(drawn));
+  }
+  plan.stop();
+  saved.stop();
 }
 
 // Frame cost: the list while a step runs, with the header on, drawn 1000 times 16 ms apart.

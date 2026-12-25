@@ -6,6 +6,7 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { singleLine } from "../control-codes.ts";
 import { pluginEnabled } from "../plugins.ts";
 import { stopFrames } from "../frame-clock.ts";
 import { describeAnimation, playMs } from "./draw.ts";
@@ -167,7 +168,7 @@ export function registerChatAnimationTool(pi: ExtensionAPI): void {
       const details = result.details as Details | undefined;
       if (isPartial) return { render: () => [], invalidate: () => {} };
       if (!details?.spec || details.landedAt === undefined) {
-        const reason = result.content.map((part) => ("text" in part ? part.text : "")).join("").replace(/^show_animation: /, "");
+        const reason = singleLine(result.content.map((part) => ("text" in part ? part.text : "")).join("").replace(/^show_animation: /, ""));
         return clearOfScrollbar({ render: (width: number) => [truncateToWidth(theme.fg("dim", ` animation not shown: ${reason}`), width, "…")], invalidate: () => {} });
       }
       // context.state lives as long as the row, across the views pi rebuilds: a click or /replay stays.

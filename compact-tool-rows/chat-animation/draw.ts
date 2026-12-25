@@ -5,6 +5,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Color } from "@earendil-works/pi-tui";
 import { cellsToLines, tuiColor } from "../../tui-bridge/line.ts";
 import { type Frame, type Tui, loadedTui, paintFrame } from "../../tui-bridge/paint-frame.ts";
+import { cleanValue, singleLine } from "../control-codes.ts";
 import { rowTheme, waveCellsText } from "../drawing.ts";
 import { ROLE_WAVES, breathingGlyphs, waveOffset } from "../breathing-waves.ts";
 import { GIT_DIAGRAM_SETTLE_MS, diffMicroBar, renderGitDiagram } from "../git-diagram.ts";
@@ -106,6 +107,8 @@ function eighthBar(share: number, columns: number, fill: Color, theme: Theme): s
 
 /** The rows of `spec` `elapsedMs` after it landed, each cut to `width`. */
 export function drawAnimation(spec: ChatAnimationSpec, elapsedMs: number, width: number, theme: Theme): string[] {
+  // Another extension may call this with a spec that validateSpec has not cleaned.
+  spec = cleanValue(spec, singleLine);
   const play = playMs(spec);
   const t = Math.min(elapsedMs, play);
   const resting = elapsedMs >= play;

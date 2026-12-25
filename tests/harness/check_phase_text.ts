@@ -12,6 +12,7 @@
 //   - once tui has loaded, a word on the border eases only its changed words and a reason only its
 //     changed characters;
 //   - with the "off" style the border keeps pi's spinner, and a plan step still reaches pi's message.
+// A prompt's title draws without its control codes.
 // Usage, from this folder: node --import ./register.mjs check_phase_text.ts [--print]
 // --print shows each change, 20 ms after it: the border's working status, or the row at 80 and 40
 // columns, with ^ under the characters still easing.
@@ -272,6 +273,16 @@ function runOff(): void {
   mine.stop();
 }
 
+/** A prompt's title draws as clean text on one row: no control code, line break or tab of its own. */
+function runTitle(): void {
+  const mine = start(current, "swap");
+  mine.send.event("ui_prompt_start", { kind: "confirm", title: "Run\x1b]52;c;QQ==\x07\r\n\tnpm\x1b[2J test?" });
+  clock += 2_000;
+  const row = plain(mine.line()?.render(80)[0] ?? "");
+  if (!row.includes("Run npm test?") || /[\x00-\x1f\x7f-\x9f]/.test(row)) failures.push(`a title with control codes drew ${JSON.stringify(row)}`);
+  mine.stop();
+}
+
 /** 20 ms after each change: the border's working status, or the row at `width`, and ^ under what still eases. */
 function show(style: Style, width = 80): string[] {
   const out: string[] = [];
@@ -300,6 +311,7 @@ for (const style of STYLES) run(style, false);
 if (!(await loadTui())) failures.push("tui did not load: run npm install");
 for (const style of STYLES) run(style, true);
 runOff();
+runTitle();
 
 // Once tui has loaded: writing -> tools eases both words of "Running tools" on the border; a reason
 // that keeps "Run npm " eases only "build?".

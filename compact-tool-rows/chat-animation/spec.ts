@@ -1,6 +1,7 @@
 // What a chat animation is: a small JSON spec, checked field by field. A refused spec gets one short
 // sentence per field, which a model can read and act on. Pure.
 import { ROLE_WAVES } from "../breathing-waves.ts";
+import { cleanValue, singleLine } from "../control-codes.ts";
 import { WAVE_SHAPES } from "../wave-format.ts";
 
 /** The theme tokens an animation may be coloured with: nothing else carries colour. */
@@ -110,7 +111,7 @@ const TABLE_ROWS_MAX = 5;
 const INSPECT_MAX = 60;
 const EVENTS_MAX = 3;
 
-/** `input` as a spec, or the reasons it is refused. */
+/** `input` as a spec, its text cleaned for drawing on one row, or the reasons it is refused. */
 export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { errors: string[] } {
   const errors: string[] = [];
   const o = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
@@ -319,5 +320,5 @@ export function validateSpec(input: unknown): { spec: ChatAnimationSpec } | { er
     default:
       errors.push(`kind must be ${KINDS.slice(0, -1).join(", ")} or ${KINDS.at(-1)}`);
   }
-  return errors.length ? { errors } : { spec: input as ChatAnimationSpec };
+  return errors.length ? { errors } : { spec: cleanValue(input as ChatAnimationSpec, singleLine) };
 }

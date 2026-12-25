@@ -2,6 +2,7 @@
 //   - its description limits use to motion that makes a flow or a state clearer, at most 2 a turn;
 //   - a refused spec returns one sentence per bad field, marked as an error, and shows nothing;
 //   - at most 2 animations a run: a third call shows nothing and says why; agent_start resets the count;
+//   - control codes, line breaks and tabs in the model's text never reach the terminal;
 //   - the result tells the model what was shown;
 //   - the tool's own row draws the animation: it plays from landedAt, then holds; a result from an hour
 //     ago draws its final frame; every row fits widths 8-160; the call itself draws no row;
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PI_THEME } from "./pi-release.mjs";
+import { drawAnimation } from "../../compact-tool-rows/chat-animation/draw.ts";
 import { registerChatAnimationTool } from "../../compact-tool-rows/chat-animation/tool.ts";
 
 const { initTheme, theme } = await import(PI_THEME);
@@ -143,6 +145,39 @@ for (const at of [0, 450, 2_000]) {
 }
 const refusedRow = tool.renderResult(refused, { expanded: false, isPartial: false }, theme, context).render(80);
 if (refusedRow.length !== 1 || !plain(refusedRow[0]).includes("not shown")) failures.push(`a refused call's row: ${JSON.stringify(refusedRow.map(plain))}`);
+
+// Control codes, line breaks and tabs in the model's text never reach the terminal. A result saved with
+// them still opens: playing, at rest and folded to one line.
+const CODES = "\x1b[2J\r\n\t\x07";
+const coded = { kind: "card", title: `Ship${CODES}it`, rows: Array.from({ length: 8 }, () => ({ label: `a${CODES}b`, value: "c" })), footer: `d${CODES}e` };
+const codedSpecs = [
+  coded,
+  { kind: "progress", label: `Ship${CODES}it\x1b]52;c;QQ==\x07`, value: 0.5 },
+  { kind: "flow", nodes: [`a${CODES}b`, "c"], label: `Ship${CODES}it` },
+  { kind: "wave", shape: "ekg", label: `Ship${CODES}it` },
+  { kind: "steps", steps: [{ title: `Ship${CODES}it`, status: "done" }, { title: "b", status: "pending" }] },
+  { kind: "git", op: "push", branch: "main", range: `Ship${CODES}it` },
+  { kind: "git", op: "rebase", branch: `Ship${CODES}it` },
+  { kind: "meter", label: `Ship${CODES}it`, value: 1, max: 2, unit: "k\x1b[2J\t" },
+  { kind: "sparkline", label: `Ship${CODES}it`, values: [1, 2], unit: "s\x1b[2J\t" },
+  { kind: "tests", passed: 1, failed: 0, label: `Ship${CODES}it` },
+  { kind: "diff", file: `Ship${CODES}it`, added: 1, removed: 0 },
+  { kind: "agents", agents: [{ role: "scout", state: "done" }], label: `Ship${CODES}it` },
+];
+for (const spec of codedSpecs) {
+  for (const [when, at] of [["playing", 450], ["at rest or folded", 3_600_000]] as const) {
+    clock = landed + at;
+    const saved = { content: [], details: { spec, landedAt: landed } };
+    const drawn = tool.renderResult(saved, { expanded: false, isPartial: false }, theme, { ...context, state: {} }).render(120).map(plain);
+    if (drawn.some((line) => /[\x00-\x1f\x7f-\x9f]/.test(line)) || (at > 450 && !drawn.join("\n").includes("Ship it"))) failures.push(`${spec.kind} with control codes, ${when}: ${JSON.stringify(drawn[0])}`);
+  }
+  const drawn = drawAnimation(spec as never, 3_000, 120, theme).map(plain);
+  if (drawn.some((line) => /[\x00-\x1f\x7f-\x9f]/.test(line))) failures.push(`${spec.kind} with control codes, drawAnimation: ${JSON.stringify(drawn[0])}`);
+}
+// pi refuses arguments that do not fit the schema, and quotes them in several lines.
+const misfit: Result = { content: [{ type: "text", text: `Validation failed for tool "show_animation":\n  - kind: must be equal to constant\n\nReceived arguments:\n{ "kind": "a\x9b2J" }` }], details: {}, isError: true };
+const misfitRow = tool.renderResult(misfit, { expanded: false, isPartial: false }, theme, context).render(200).map(plain);
+if (misfitRow.length !== 1 || !misfitRow[0].includes("Received arguments") || /[\x00-\x1f\x7f-\x9f]/.test(misfitRow[0])) failures.push(`arguments pi refused: ${JSON.stringify(misfitRow)}`);
 
 // The setting that hides the tool: pi-tatui.json, else the old compact-tool-rows.json.
 const home = process.env.PI_CODING_AGENT_DIR;

@@ -5,6 +5,7 @@
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { Color, Component } from "@earendil-works/pi-tui";
+import { singleLine } from "./control-codes.ts";
 import { pluginEnabled } from "./plugins.ts";
 import { setRunState } from "./title-state.ts";
 import { settingsText } from "./themes.ts";
@@ -351,7 +352,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   });
   pi.on("ui_prompt_start", (event) => {
     const info = event as { title?: string; kind?: string };
-    setPhase("waiting", info.title?.trim() || info.kind || "prompt");
+    setPhase("waiting", singleLine(info.title ?? "").trim() || info.kind || "prompt");
   });
   pi.on("ui_prompt_end", () => {
     if (currentPhase === "waiting" && !subagentAsking) {

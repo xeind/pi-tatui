@@ -30,6 +30,18 @@ test("each kind's sample is accepted", () => {
   }
 });
 
+test("control codes and line breaks in a spec's text are taken out, not refused", () => {
+  const cleaned = (input: unknown) => {
+    const result = validateSpec(input);
+    return "spec" in result ? result.spec : result.errors;
+  };
+  assert.deepEqual(cleaned({ kind: "progress", label: "a\x1b]52;c;QQ==\x07b", value: 0.5 }), { kind: "progress", label: "ab", value: 0.5 });
+  assert.deepEqual(cleaned({ kind: "flow", nodes: ["a\x1b[2J\n\tb", "c"] }), { kind: "flow", nodes: ["a b", "c"] });
+  assert.deepEqual(cleaned({ kind: "card", title: "\x1b[2J", rows: [{ label: "a\r\nb", value: "c\x9b2J" }] }), { kind: "card", title: "", rows: [{ label: "a b", value: "c" }] });
+  const plain = { kind: "progress", label: "a", value: 0.5 };
+  assert.equal(cleaned(plain), plain);
+});
+
 test("flow: 2 to 5 nodes of 1 to 12 characters", () => {
   assert.deepEqual(errors({ kind: "flow", nodes: ["one"] }), ["nodes must list 2 to 5 names"]);
   assert.deepEqual(errors({ kind: "flow", nodes: ["one", "a name far too long"] }), ["nodes[1] must be 1 to 12 characters"]);
