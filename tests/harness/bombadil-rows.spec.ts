@@ -41,7 +41,7 @@ const keys = (chars: string) => typeFromSet(CharSet.fromLiterals(...chars.split(
 export const play = weighted([
   [30, keys("abcdefghijklmnopqr")],
   [30, keys("1123")],
-  [4, keys("sg")],
+  [4, keys("su")],
   [3, keys("t")],
   [25, { Click: { row: [0, 29], column: [0, 60] } }],
   [3, { Resize: { rows: [10, 40], columns: [30, 120] } }],

@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import { FRAME_MS, currentMotion, drawFrames, historyIsStill, onMotionChange, probeLine, runFrames, runsFrames, scrolledAway, setMotion, setScreenModeSource, setScreenSource, stopFrames } from "../frame-clock.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === "Timeout").length;
 
-test("owners on the clock draw in the same tick, and the clock stops when the last one is done", async () => {
+/** Stop `owners` when the test ends, failed or not: a live interval keeps the test process from exiting. */
+const stopAfter = (t: TestContext, ...owners: object[]) => t.after(() => owners.forEach(stopFrames));
+
+test("owners on the clock draw in the same tick, and the clock stops when the last one is done", async (t) => {
   const before = timers();
   const seen: [string, number][] = [];
   const a = {};
   const b = {};
+  stopAfter(t, a, b);
   let framesOfA = 0;
   runFrames(a, (now) => (seen.push(["a", now]), ++framesOfA < 3));
   runFrames(b, (now) => (seen.push(["b", now]), true));
@@ -24,10 +28,11 @@ test("owners on the clock draw in the same tick, and the clock stops when the la
   assert.equal(timers(), before, "no interval is left once every owner stopped");
 });
 
-test("running an owner again replaces its frame; stopping one owner leaves the others", async () => {
+test("running an owner again replaces its frame; stopping one owner leaves the others", async (t) => {
   const before = timers();
   const a = {};
   const b = {};
+  stopAfter(t, a, b);
   const drawn: string[] = [];
   runFrames(a, () => (drawn.push("old"), true));
   runFrames(a, () => (drawn.push("new"), true));
@@ -72,11 +77,12 @@ test("a frame that stops another owner during the tick skips that owner", () => 
   assert.deepEqual(drawn, ["first"]);
 });
 
-test("two copies of the module share one clock", async () => {
+test("two copies of the module share one clock", async (t) => {
   const copy = await import(`../frame-clock.ts?copy=${Date.now()}`);
   const before = timers();
   const a = {};
   const b = {};
+  stopAfter(t, a, b);
   runFrames(a, () => true);
   copy.runFrames(b, () => true);
   assert.equal(timers(), before + 1);
@@ -86,20 +92,23 @@ test("two copies of the module share one clock", async () => {
   assert.equal(timers(), before);
 });
 
-test("importers of the old compact-tool-rows path share the clock", async () => {
+test("importers of the old compact-tool-rows path share the clock", async (t) => {
   const old = await import("../../compact-tool-rows/frame-clock.ts");
   const owner = {};
+  stopAfter(t, owner);
   old.runFrames(owner, () => true);
   assert.equal(runsFrames(owner), true);
   stopFrames(owner);
   assert.equal(old.runsFrames(owner), false);
 });
 
-test("a motion change draws every owner at the new motion at once, then tells the listeners", () => {
+test("a motion change draws every owner at the new motion at once, then tells the listeners", (t) => {
   const before = timers();
   const seen: string[] = [];
   const spinner = {};
   const wave = {};
+  stopAfter(t, spinner, wave);
+  t.after(() => setMotion("full"));
   // The spinner leaves the clock under off; the wave stays, still, until motion comes back.
   runFrames(spinner, () => (seen.push(`spinner ${currentMotion()}`), currentMotion() === "full"));
   runFrames(wave, () => (seen.push(`wave ${currentMotion()}`), true));

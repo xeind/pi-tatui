@@ -15,7 +15,7 @@ harness=${0:A:h}
 repo=${harness:h:h}
 release=${1:?"usage: check_pi_update.sh <version | node_modules path>"}
 
-if [[ $release == */* ]]; then pi_modules=$release; else pi_modules=$HOME/.pi/agent/install/releases/$release/node_modules; fi
+if [[ $release == */* ]]; then release=${release:A}; pi_modules=$release; else pi_modules=$HOME/.pi/agent/install/releases/$release/node_modules; fi
 if [[ ! -d $pi_modules/@earendil-works/pi-coding-agent ]]; then
   print "pi $release is not installed at $pi_modules. Installing it needs the user's yes; nothing was run."
   exit 2

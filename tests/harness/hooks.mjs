@@ -3,7 +3,7 @@
 import { PI_MODULES } from "./pi-release.mjs";
 
 export async function resolve(specifier, context, next) {
-  if (specifier.startsWith("@earendil-works/") || specifier === "typebox") {
+  if (specifier.startsWith("@earendil-works/") || specifier === "typebox" || specifier.startsWith("typebox/")) {
     return next(specifier, { ...context, parentURL: `file://${PI_MODULES}` });
   }
   return next(specifier, context);

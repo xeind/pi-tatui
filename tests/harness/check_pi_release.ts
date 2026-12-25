@@ -1,13 +1,14 @@
 // The harness tests pi-tatui against the pi the user runs: the newest release under
 // ~/.pi/agent/install/releases/, or the one PI_TATUI_PI_RELEASE names (a version there, or a
 // node_modules folder, such as a temporary install for check_pi_update.sh).
-//   - hooks.mjs resolves pi's packages from that release;
+//   - hooks.mjs resolves pi's packages and typebox's subpaths from that release, also when its path holds a link;
 //   - no harness or test file pins an older release by path;
 //   - the override moves the hooks to the release it names.
 // Usage, from this folder: node --import ./register.mjs check_pi_release.ts
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PI_MODULES, PI_RELEASE } from "./pi-release.mjs";
 
@@ -21,7 +22,11 @@ const failures: string[] = [];
 
 if (!process.env.PI_TATUI_PI_RELEASE && newest && PI_RELEASE !== newest) failures.push(`the harness runs pi ${PI_RELEASE}, the newest installed is ${newest}`);
 const resolved = fileURLToPath(import.meta.resolve("@earendil-works/pi-coding-agent"));
-if (!resolved.startsWith(PI_MODULES)) failures.push(`hooks.mjs resolves pi to ${resolved}, not ${PI_MODULES}`);
+const modules = `${realpathSync(PI_MODULES)}/`;
+if (!resolved.startsWith(modules)) failures.push(`hooks.mjs resolves pi to ${resolved}, not ${modules}`);
+
+const compiler = fileURLToPath(import.meta.resolve("typebox/compile"));
+if (!compiler.startsWith(modules)) failures.push(`hooks.mjs resolves typebox/compile to ${compiler}, not ${modules}`);
 
 const pinned: string[] = [];
 const walk = (dir: string) => {
@@ -46,6 +51,19 @@ if (older) {
     encoding: "utf8",
   }).trim();
   if (!moved.includes(`/releases/${older}/`)) failures.push(`PI_TATUI_PI_RELEASE=${older} resolves pi to ${moved}`);
+}
+
+// A release named by a path with a link in it, as every folder under macOS's /tmp is.
+if (!process.env.PI_TATUI_PI_RELEASE) {
+  const folder = mkdtempSync(join(tmpdir(), "pi-release-"));
+  symlinkSync(PI_MODULES, join(folder, "node_modules"));
+  const linked = spawnSync(process.execPath, ["--import", "./register.mjs", "check_pi_release.ts"], {
+    cwd: fileURLToPath(new URL(".", import.meta.url)),
+    env: { ...process.env, PI_TATUI_PI_RELEASE: join(folder, "node_modules") },
+    encoding: "utf8",
+  });
+  if (linked.status !== 0) failures.push(`through a link to the same release: ${linked.stdout.trim() || linked.stderr.trim()}`);
+  rmSync(folder, { recursive: true });
 }
 
 for (const failure of failures) console.log(`FAIL ${failure}`);

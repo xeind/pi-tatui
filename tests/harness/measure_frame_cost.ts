@@ -49,11 +49,12 @@ console.log(JSON.stringify({ wid, status: "running", startedAt: now - 60000,
   attention: [{ kind: "question", call: "s14", text: "Keep the v1 columns?" }], calls }));
 `,
 );
-process.env.PI_CODING_AGENT_DIR = agentDir;
-
+// The theme is read from the fixture agent folder, before the empty one takes its place.
 initTheme("nightingale");
+process.env.PI_CODING_AGENT_DIR = agentDir;
 const piTheme = (globalThis as any)[Symbol.for("@earendil-works/pi-coding-agent:theme")];
 assert.ok(piTheme?.colors && typeof piTheme.style === "function", "pi's theme is set up");
+assert.equal(piTheme.name, "nightingale", "pi falls back to its system theme without a word");
 
 // Timing shims around the thinking-line wrapper. The inner shim goes in before the extension loads,
 // so the wrapper takes it as the original; the outer shim goes over the wrapper. Wrapper cost is

@@ -7,13 +7,14 @@
 //   m-p  start a read / edit / grep / web_explore call
 //   q r  start a git merge / git rebase call (j is a git switch)
 //   1    finish the oldest running call      2  fail it      3  stream an output line into it
-//   s    toggle the running style (sweep / breathe)          g  toggle grouping of commands
+//   s    toggle the running style (sweep / breathe)          u  toggle grouping of commands
 //   t    toggle tui-bridge's /tui gallery, a widget drawn with Vercel Labs' tui, above the rows
 //   Ctrl+C quits with exit 0.
 // The screen: one line per row the views draw, then a footer `rows=N cols=W` on line N (0-based), W the
 // width drawn for. A row wider than the terminal wraps and pushes the footer down, which the spec checks.
 //
 // Usage: node --import ./register.mjs fuzz_rows_host.ts     (Bombadil runs it; see bombadil-rows.spec.ts)
+import { appendFileSync, mkdirSync } from "node:fs";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import extension from "../../compact-tool-rows/index.ts";
 import tuiComparisons from "../../tui-comparisons/index.ts";
@@ -149,8 +150,8 @@ function click(row: number): void {
 }
 
 // A crash also goes to a file in full: Bombadil's screen is often too narrow to show its message.
-process.on("uncaughtException", async (error) => {
-  const { appendFileSync } = await import("node:fs");
+process.on("uncaughtException", (error) => {
+  mkdirSync("/tmp/bombadil", { recursive: true });
   appendFileSync("/tmp/bombadil/host-crash.log", `${new Date().toISOString()} ${error.stack}\n`);
   process.exit(1);
 });
@@ -170,7 +171,7 @@ process.stdin.on("data", (data: Buffer) => {
     else if (char === "s") {
       settings.running = settings.running === "sweep" ? "breathe" : "sweep";
       applyRowSettings({ ...settings });
-    } else if (char === "g") {
+    } else if (char === "u") {
       settings.groupCommands = !settings.groupCommands;
       applyRowSettings({ ...settings });
     } else if (char === "t") commands.get("tui")?.handler("", ctx);
