@@ -12,7 +12,7 @@
 //   - once tui has loaded, a word on the border eases only its changed words and a reason only its
 //     changed characters;
 //   - with the "off" style the border keeps pi's spinner, and a plan step still reaches pi's message.
-// A prompt's title draws without its control codes.
+// A prompt's title draws without its control codes, and the row stays while a prompt or a subagent's question is open.
 // Usage, from this folder: node --import ./register.mjs check_phase_text.ts [--print]
 // --print shows each change, 20 ms after it: the border's working status, or the row at 80 and 40
 // columns, with ^ under the characters still easing.
@@ -58,6 +58,7 @@ const SCRIPT: [number, string, (send: Send) => void][] = [
   [1_400, "waiting: Run npm test?", (s) => s.event("ui_prompt_start", { title: "Run npm test?" })],
   [2_000, "reason: Run npm build?", (s) => s.event("ui_prompt_start", { title: "Run npm build?" })],
   [2_600, "reason: subagent asked", (s) => s.activity(1)],
+  [2_900, "the prompt is answered", (s) => s.event("ui_prompt_end")],
   [3_200, "back to tools", (s) => s.activity(0)],
   [3_400, "plan step", (s) => s.plan(PLAN_STEP)],
   [3_600, "plan step ends", (s) => s.plan(undefined)],
@@ -282,6 +283,31 @@ function runTitle(): void {
   mine.stop();
 }
 
+/** A prompt and a subagent's question can be open together: the row stays, with the reason still open, until neither is. */
+function runTwoReasons(): void {
+  const mine = start(current, "swap");
+  const shows = (what: string, reason: string | undefined) => {
+    clock += 2_000;
+    const row = plain(mine.line()?.render(80)[0] ?? "");
+    if (reason === undefined ? row !== "" : !row.endsWith(`Waiting for you · ${reason}`)) failures.push(`${what}: the row reads ${JSON.stringify(row)}, want ${JSON.stringify(reason ?? "")}`);
+  };
+  const question = "subagent asked a question";
+  mine.send.event("agent_start");
+  mine.send.event("tool_execution_start", { toolCallId: "t1", toolName: "bash", args: { command: "make" } });
+  mine.send.event("ui_prompt_start", { kind: "confirm", title: "Allow rm?" });
+  mine.send.activity(1);
+  mine.send.activity(0);
+  shows("the subagent's question is answered while the prompt is open", "Allow rm?");
+  mine.send.activity(1);
+  mine.send.event("ui_prompt_end", { kind: "confirm" });
+  shows("the prompt is answered while a subagent asks", question);
+  mine.send.event("session_tree");
+  shows("/tree while a subagent asks", question);
+  mine.send.activity(0);
+  shows("neither is open", undefined);
+  mine.stop();
+}
+
 /** 20 ms after each change: the border's working status, or the row at `width`, and ^ under what still eases. */
 function show(style: Style, width = 80): string[] {
   const out: string[] = [];
@@ -311,6 +337,7 @@ if (!(await loadTui())) failures.push("tui did not load: run npm install");
 run("swap", true);
 runOff();
 runTitle();
+runTwoReasons();
 
 // Once tui has loaded: writing -> tools eases both words of "Running tools" on the border; a reason
 // that keeps "Run npm " eases only "build?".

@@ -40,6 +40,8 @@ const WIDGET = "phase-line";
 /** Two wave ramps mixed level by level. */
 const mixRamps = (from: Color[], to: Color[], amount: number): Color[] => to.map((color, level) => blend(from[level] ?? color, color, amount));
 
+const SUBAGENT_QUESTION = "subagent asked a question";
+
 let phaseSettings: PhaseSettings = { ...DEFAULT_PHASE_SETTINGS };
 let currentPhase: AgentPhase = "idle";
 /** Whether the phaseLine plugin draws; with it off the phase is still followed for the title (title-state.ts). */
@@ -87,6 +89,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   let abortedDurationMs: number | undefined;
   let waitingReason = "";
   let subagentAsking = false;
+  /** The title of pi's open prompt; pi reports one at a time. */
+  let openPrompt: string | undefined;
   /** The reason shown before the last change of reason while waiting; undefined when none. */
   let reasonBefore: string | undefined;
   let reasonAt = 0;
@@ -274,15 +278,18 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     sync();
   };
 
+  /** Show the reason to wait that is still open, else go back to what the agent was doing. */
   const restoreAfterWaiting = () => {
-    setPhase(turnActive && priorPhase !== "waiting" ? priorPhase : "idle");
+    const open = openPrompt ?? (subagentAsking ? SUBAGENT_QUESTION : undefined);
+    if (open !== undefined) setPhase("waiting", open);
+    else setPhase(turnActive && priorPhase !== "waiting" ? priorPhase : "idle");
   };
 
   const stopSubagentListener = pi.events.on("durable-subagents:activity", (data) => {
     const asking = Number((data as { asking?: unknown } | null)?.asking ?? 0) > 0;
     if (asking && !subagentAsking) {
       subagentAsking = true;
-      setPhase("waiting", "subagent asked a question");
+      setPhase("waiting", SUBAGENT_QUESTION);
     } else if (!asking && subagentAsking) {
       subagentAsking = false;
       if (currentPhase === "waiting") restoreAfterWaiting();
@@ -305,6 +312,8 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     priorPhase = "idle";
     currentPhase = "idle";
     sync();
+    // A subagent goes on asking through /tree.
+    if (subagentAsking) restoreAfterWaiting();
   });
   pi.on("session_shutdown", () => {
     stopSubagentListener();
@@ -316,6 +325,7 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
     priorPhase = "idle";
     waitingReason = "";
     subagentAsking = false;
+    openPrompt = undefined;
     ui?.setWidget(WIDGET, undefined);
     ui = undefined;
     requestRender = undefined;
@@ -351,12 +361,12 @@ export function registerPhaseLine(pi: ExtensionAPI): void {
   });
   pi.on("ui_prompt_start", (event) => {
     const info = event as { title?: string; kind?: string };
-    setPhase("waiting", singleLine(info.title ?? "").trim() || info.kind || "prompt");
+    openPrompt = singleLine(info.title ?? "").trim() || info.kind || "prompt";
+    setPhase("waiting", openPrompt);
   });
   pi.on("ui_prompt_end", () => {
-    if (currentPhase === "waiting" && !subagentAsking) {
-      restoreAfterWaiting();
-    }
+    openPrompt = undefined;
+    if (currentPhase === "waiting") restoreAfterWaiting();
   });
   pi.on("agent_settled", (event) => {
     turnActive = false;
