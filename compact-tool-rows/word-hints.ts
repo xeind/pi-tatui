@@ -83,7 +83,7 @@ export function boardWords(items: readonly BoardItem[], shown: number, lines: re
 }
 
 /** What markdownWords reads of a marked token. */
-type MarkdownToken = { type: string; text?: string; href?: string; depth?: number; tokens?: MarkdownToken[]; items?: MarkdownToken[] };
+type MarkdownToken = { type: string; text?: string; href?: string; depth?: number; tokens?: MarkdownToken[]; items?: MarkdownToken[]; header?: MarkdownToken[] | boolean; rows?: MarkdownToken[][] };
 
 /** An inline token's text as pi's Markdown prints it, styles aside. */
 const inlineText = (token: MarkdownToken): string => (token.type === "codespan" || !token.tokens ? (token.text ?? "") : token.tokens.map(inlineText).join(""));
@@ -103,7 +103,9 @@ export function markdownWords(tokens: readonly MarkdownToken[]): WordHint[] {
     else if (token.type === "link") words.push({ kind: "link", text: inlineText(token).trim(), styled: true, meta: { href: token.href ?? "" } });
     // A heading, a bold run and a link are words whole: what is inside them is not walked again.
     if (token.type === "heading" || token.type === "strong" || token.type === "link") return;
-    for (const child of [...(token.tokens ?? []), ...(token.items ?? [])]) walk(child);
+    // Only a table's header is a list of cells: each cell has one of its own, a boolean.
+    const cells = token.type === "table" ? [token.header as MarkdownToken[], ...(token.rows ?? [])].flat() : [];
+    for (const child of [...(token.tokens ?? []), ...(token.items ?? []), ...cells]) walk(child);
   };
   for (const token of tokens) walk(token);
   return words;

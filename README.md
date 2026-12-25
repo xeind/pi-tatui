@@ -139,7 +139,8 @@ pi-tatui draws the same glyphs itself, in pi's own styles. `/tatui-status` says 
   `/tatui-words` underlines each in its kind's colour with a legend of counts on the top row;
   esc closes it. The input box is tagged where pi draws it, pi's own editor or another
   extension's; pi-tatui never sets or makes an editor, so your prompt history stays.
-  `"plugins": { "wordMap": false }` turns the word map and the command off.
+  `"plugins": { "wordMap": false }` turns the command and the input box's words off; an
+  extension's `wordTargets()` still finds the other words.
 
 Lines never draw wider than the terminal. In pi's regular mode, rows that have scrolled out of
 view hold still, so the terminal does not redraw its scrollback.

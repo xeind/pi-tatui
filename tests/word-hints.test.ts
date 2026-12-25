@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inputWords } from "../compact-tool-rows/word-hints.ts";
+import { inputWords, markdownWords } from "../compact-tool-rows/word-hints.ts";
 import { findHints } from "../compact-tool-rows/word-tags-format.ts";
 
 /** The words inputWords tags in an editor's `lines`, as the word map finds them: "row:col:text". */
@@ -89,4 +89,16 @@ test("a scroll border cut short with dots, as pi-tui draws it at 4 to 12 columns
 test("a board line whose name is cut short still tags its duration at the right edge", () => {
   const words = drawn({ name: "a-very-long-workflow-name", ranMs: 250_000 }, 20);
   assert.ok(words.some((word) => word.startsWith("duration:")), JSON.stringify(words));
+});
+
+test("the words of a table's cells are tagged, header and rows, in reading order", () => {
+  const cell = (tokens: object[], header: boolean) => ({ text: "", tokens, header });
+  const code = (text: string) => ({ type: "codespan", text });
+  const table = {
+    type: "table",
+    header: [cell([{ type: "strong", text: "**Check**", tokens: [{ type: "text", text: "Check" }] }], true)],
+    rows: [[cell([code("npm test")], false)], [cell([{ type: "link", href: "https://a.b", text: "docs" }], false)]],
+  };
+  const words = markdownWords([{ type: "paragraph", tokens: [code("first")] }, table, { type: "paragraph", tokens: [code("last")] }] as never);
+  assert.deepEqual(words.map((word) => `${word.kind}:${word.text}`), ["code:first", "bold:Check", "code:npm test", "link:docs", "code:last"]);
 });
