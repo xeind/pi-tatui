@@ -15,11 +15,13 @@
 #    style code as text (check_screen.mjs).
 # 5. The same at 80 columns with PI_TATUI_SAFE=1: /tatui-status lists every patch off, and the
 #    core still draws the turn.
-# 6. A fresh npm install --omit=optional, so tui is not installed at all, then the same at 60
-#    columns: /tatui-status says tui did not load, and the rows still draw.
+# 6. A second unpacked copy with npm install --omit=optional, so tui is not installed at all, then
+#    the same at 60 columns: /tatui-status says tui did not load, and the rows still draw.
+# The four sessions run at the same time: they mostly wait. `wide` starts first, because
+# pi lists the extensions on an agent folder's first start only.
 #
 # Usage: zsh check_install.zsh   Needs tmux, pi and node. Everything lives under one mktemp folder;
-# nothing in ~/.pi, the repo or npm changes. Exits 1 at the first failure.
+# nothing in ~/.pi, the repo or npm changes. Exits 1 if anything fails.
 set -euo pipefail
 here=${0:A:h}
 package=${here:h:h}
@@ -64,14 +66,14 @@ print "ok · settings.json names only this package: $packages"
 # One pi session at `cols` columns; `name` labels its captures. `mode` is normal, safe
 # (PI_TATUI_SAFE=1) or no-tui, and decides what /tatui-status must say.
 run_pi() {
-  local name=$1 cols=$2 mode=$3
+  local name=$1 cols=$2 mode=$3 agent_dir=$4
   local shot=$tmp/$name
   local safe=0
   [[ $mode == safe ]] && safe=1
   # 40 rows: pi's full screen keeps no scrollback, and /tatui-status with pi's editor and footer
   # takes 31; the header it is known by must stay on screen.
   tmux -L $socket -f $tmp/tmux.conf new-session -d -s $name -x $cols -y 40 -c $tmp/work \
-    "env PI_CODING_AGENT_DIR=$tmp/agent PI_OFFLINE=1 PI_TATUI_SAFE=$safe pi --model stub/canned"
+    "env PI_CODING_AGENT_DIR=$agent_dir PI_OFFLINE=1 PI_TATUI_SAFE=$safe pi --model stub/canned"
   # The visible screen and its scrollback, wrapped lines joined.
   screen() { tmux -L $socket capture-pane -p -J -S - -t $name }
   # The footer can draw before the startup listing does, so wait for the listing on the first start.
@@ -85,6 +87,7 @@ run_pi() {
     grep -q "compact-tool-rows, rare-states.ts, subagent-status.ts, user-message-bar.ts" $shot-start.txt || fail "$name: the extensions did not load: $(cat $shot-start.txt)"
   fi
   ! grep -qiE "error|failed" $shot-start.txt || fail "$name: startup shows an error: $(grep -iE 'error|failed' $shot-start.txt)"
+  touch $shot-started
 
   tmux -L $socket send-keys -t $name 'run the check' Enter
   for i in {1..12}; do sleep 0.5; screen > $shot-turn-$i.txt; done
@@ -126,17 +129,30 @@ run_pi() {
   print "ok · $name ($mode): loads, thinks, runs a tool, settles, holds still, stops on Esc"
 }
 
-print "== live, with tui"
-run_pi wide 80 normal
-run_pi narrow 44 normal
+print "== live: with tui at 80 and 44 columns, PI_TATUI_SAFE=1, and without the optional tui"
+typeset -A session_pids
+start_session() {
+  run_pi "$@" > $tmp/$1.log 2>&1 &
+  local pid=$!
+  session_pids[$1]=$pid
+}
+start_session wide 80 normal $tmp/agent
+while [[ ! -e $tmp/wide-started ]] && kill -0 $session_pids[wide] 2>/dev/null; do sleep 0.1; done
+start_session narrow 44 normal $tmp/agent
+start_session safe 80 safe $tmp/agent
 
-print "== live, PI_TATUI_SAFE=1"
-run_pi safe 80 safe
+mkdir -p $tmp/without-tui/src
+tar -xzf $tmp/pi-tatui-*.tgz -C $tmp/without-tui/src --strip-components=1
+(cd $tmp/without-tui/src && npm $npm_install --omit=optional >/dev/null 2>&1) || fail "npm install --omit=optional failed"
+[[ ! -e $tmp/without-tui/src/node_modules/tui ]] || fail "tui was installed despite --omit=optional"
+cp -R $tmp/agent $tmp/without-tui/agent
+start_session no-tui 60 no-tui $tmp/without-tui/agent
 
-print "== live, installed without the optional tui"
-rm -rf $tmp/src/node_modules $tmp/src/package-lock.json
-(cd $tmp/src && npm $npm_install --omit=optional >/dev/null 2>&1) || fail "npm install --omit=optional failed"
-[[ ! -e $tmp/src/node_modules/tui ]] || fail "tui was installed despite --omit=optional"
-run_pi no-tui 60 no-tui
+failed=0
+for name in wide narrow safe no-tui; do
+  wait $session_pids[$name] || failed=1
+  cat $tmp/$name.log
+done
+((failed == 0)) || exit 1
 
 print "ok · pi-tatui installs and runs on stock pi from $tmp"
