@@ -7,7 +7,7 @@ import { Markdown, stripTerminalSequences, type Terminal, TuiAltScreen, visibleW
 import extension from "../../compact-tool-rows/index.ts";
 
 const WIDTH = Number(process.argv[2] ?? 72);
-const COMMAND = `ssh -t cordovan 'sudo ufw status | grep -E "8443|tailscale0"; sudo ufw allow in on tailscale0 to any port 8444 proto tcp'`;
+const COMMAND = `ssh -t demohost 'sudo ufw status | grep -E "8443|tailscale0"; sudo ufw allow in on tailscale0 to any port 8444 proto tcp'`;
 const PYTHON = ["def f():", "    return 1"];
 const TEXT = `Run this:\n\n\`\`\`sh\n${COMMAND}\n\`\`\`\n\nThen:\n\n\`\`\`python\n${PYTHON.join("\n")}\n\`\`\`\n\nThe first part shows how 8443 is allowed.`;
 

@@ -23,9 +23,9 @@ test("each command word is a command, including the one sudo runs", () => {
 });
 
 test("options, strings, variables and pipes", () => {
-  const code = `ssh -t cordovan 'sudo ufw status | grep -E "8443"' | tee $HOME/log 2>&1`;
+  const code = `ssh -t demohost 'sudo ufw status | grep -E "8443"' | tee $HOME/log 2>&1`;
   assert.deepEqual(parts(code), [
-    "command:ssh", "option:-t", "text:cordovan", `string:'sudo ufw status | grep -E "8443"'`, "operator:|", "command:tee", "variable:$HOME", "text:/log", "operator:2>&1",
+    "command:ssh", "option:-t", "text:demohost", `string:'sudo ufw status | grep -E "8443"'`, "operator:|", "command:tee", "variable:$HOME", "text:/log", "operator:2>&1",
   ]);
 });
 

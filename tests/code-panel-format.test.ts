@@ -58,7 +58,7 @@ test("a code row copies as exactly its code: no fence, no indent, no glyph", () 
 });
 
 test("a long line wraps at the panel's edge and keeps every character", () => {
-  const line = "ssh -t cordovan 'sudo ufw status | grep -E \"8443|tailscale0\"'";
+  const line = "ssh -t demohost 'sudo ufw status | grep -E \"8443|tailscale0\"'";
   const rows = codePanelRows([line], "sh", 24, plain).slice(1, -1);
   assert.ok(rows.length > 1);
   assert.ok(rows.every((row) => measure(row) === 24));
