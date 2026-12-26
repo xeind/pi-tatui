@@ -66,7 +66,8 @@ export type ScreenLayerSpec = {
   onClick?(click: LayerClick): boolean | void;
   /**
    * The pointer moved onto a cell the layer drew (the cell inside its box), or off its cells
-   * (undefined). pi sees the move too.
+   * (undefined). It counts as off them when the pane loses focus, and 1.5 s after the last mouse
+   * report: the terminal does not say that the pointer left its pane. pi sees the move too.
    */
   onHover?(cell: { x: number; y: number } | undefined): void;
   /** Called once if the layer stops before remove(): the patch failed, or pi-tatui's session ended or started without a screen. */

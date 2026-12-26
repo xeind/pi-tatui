@@ -202,7 +202,8 @@ then, and under `"reduced"` or `"off"` motion it draws its frame at `movesUntil`
 `onClick`, a click on a cell the layer drew goes to it and pi never sees it, unless `onClick`
 returns `false`: then pi gets the press, so a drag from that cell selects text. Every other
 click and key goes to pi. With `onHover`, the layer hears the pointer move onto its cells and
-off them; pi hears the moves too. The layers need pi-tatui's screen fx patch (the `overlays`
+off them; pi hears the moves too. It also counts as off when the pane loses focus or the pointer
+has not moved for 1.5 s. The layers need pi-tatui's screen fx patch (the `overlays`
 plugin) and a screen (pi's RPC, JSON and print modes have none), so check
 `screenLayerAvailable()` first and draw your fallback when it is false. If the patch breaks
 mid-session, every layer stops and its `onStop` is called once:

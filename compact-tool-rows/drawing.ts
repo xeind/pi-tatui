@@ -795,7 +795,7 @@ function shimmerPalette(theme: Theme): Color[] {
 // component claims the pointer again in the same input event. The terminal reports nothing at
 // all when the pointer leaves its pane, so the highlight also ends when the pane loses focus
 // and after HOVER_IDLE_MS without a pointer move.
-const HOVER_IDLE_MS = 1500;
+export const HOVER_IDLE_MS = 1500;
 const FOCUS_OUT = "\x1b[O";
 let hovered: { view: object; line: number; redraw: () => void } | undefined;
 let leaveCheck: ReturnType<typeof setTimeout> | undefined;

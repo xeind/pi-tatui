@@ -12,6 +12,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { TuiAltScreen, visibleWidth } from "@earendil-works/pi-tui";
 import { FRAME_MS, landsAtOnce, setFocusLost, setTranscriptCovered } from "../frame-clock.ts";
+import { HOVER_IDLE_MS } from "../drawing.ts";
 import { patchMethod } from "../pi-patches.ts";
 import { CONFETTI_MS, confettiLayers } from "./particles.ts";
 import { type LayerEntry, type ScreenBox, type ScreenLayerHandle, anchorBox, drawTime, layerRegistry, screenLayer, screenLayerAvailable, stopScreenLayers } from "./screen-layer.ts";
@@ -275,9 +276,8 @@ function layerAt(x: number, y: number, event: "onClick" | "onHover" = "onClick")
 /** The layer and cell the pointer is on, as last told to that layer's onHover. */
 let hovered: { entry: LayerEntry; x: number; y: number } | undefined;
 
-/** Tell the layer under the pointer, and the one it left, where it is now. */
-function hoverAt(x: number, y: number): void {
-  const hit = layerAt(x, y, "onHover");
+/** Tell the layer under the pointer, and the one it left, where it is now: on `hit`, or on none. */
+function hoverOn(hit: LayerEntry | undefined, x = 0, y = 0): void {
   const cell = hit?.drawn ? { x: x - hit.drawn.box.x, y: y - hit.drawn.box.y } : undefined;
   if (hovered && hovered.entry === hit && hovered.x === cell?.x && hovered.y === cell?.y) return;
   const left = hovered?.entry;
@@ -288,6 +288,25 @@ function hoverAt(x: number, y: number): void {
   } catch {
     // A broken hover handler is that layer's own fault; pi still gets the move.
   }
+}
+
+/** What the wrapper uses of pi-tui's own scrollbar hover, private to TuiAltScreen (absent: pi keeps its hover). */
+type ScrollbarHover = { scrollbarDrag?: unknown; stopScrollbarHover?(): void; updateScrollbarHover?(x: number, y: number): void };
+
+let leaveCheck: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * End every hover HOVER_IDLE_MS after the last mouse report. The terminal reports nothing when the
+ * pointer leaves its pane, and the scrollbar is at the pane's edge, so its label and its thumb would
+ * stay hovered. A drag of the thumb goes on: its release is a report of its own.
+ */
+function endHoverWhenIdle(screen: ScrollbarHover): void {
+  clearTimeout(leaveCheck);
+  leaveCheck = setTimeout(() => {
+    hoverOn(undefined);
+    if (!screen.scrollbarDrag) screen.stopScrollbarHover?.();
+  }, HOVER_IDLE_MS);
+  leaveCheck.unref();
 }
 
 /** A layer that took a press also takes its release, so pi never sees half a click. */
@@ -322,9 +341,13 @@ const wrapInput = (original: ViewportInput): ViewportInput =>
   function (this: unknown, data: string): unknown {
     // Focus out slows the frame clock; focus in, or any other input, means the user is here.
     setFocusLost(data === FOCUS_OUT);
+    // pi ends its own scrollbar hover on a focus out.
+    if (data === FOCUS_OUT) hoverOn(undefined);
     const toPi = () => withPiRows(this, () => original.call(this, data));
     const mouse = SGR_MOUSE.exec(data);
     if (!mouse) return toPi();
+    const screen = this as ScrollbarHover;
+    endHoverWhenIdle(screen);
     const code = Number(mouse[1]);
     // Bits 2-4 are shift, alt and ctrl; 32 is a move, 64 and up the wheel and extra buttons.
     const button = code & 3;
@@ -336,8 +359,10 @@ const wrapInput = (original: ViewportInput): ViewportInput =>
     const x = Number(mouse[2]) - 1;
     const y = Number(mouse[3]) - 1;
     // A move with no button held: the layers that take hovers hear it, and so does pi.
-    if (code & 32 && !(code & (64 | 128)) && button === 3) hoverAt(x, y);
+    if (code & 32 && !(code & (64 | 128)) && button === 3) hoverOn(layerAt(x, y, "onHover"), x, y);
     if (code & (32 | 64 | 128) || button === 3) return toPi();
+    // pi takes a press on its scrollbar only while the bar shows, and it hides once the hover ended.
+    screen.updateScrollbarHover?.(x, y);
     const hit = layerAt(x, y);
     if (!hit?.drawn) return toPi();
     let taken = true;
@@ -379,6 +404,7 @@ export function installScreenFx(): { restore(): void } | undefined {
   return {
     restore() {
       pressed = false;
+      clearTimeout(leaveCheck);
       hovered = undefined;
       setFocusLost(false);
       setTranscriptCovered(false);

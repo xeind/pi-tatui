@@ -8,6 +8,8 @@
 //   - pi's thumb is never covered, and every other cell of the screen is pi's own;
 //   - a click on a mark scrolls that entry to the top of the transcript, and pi never sees the click;
 //     the pointer on a mark shows its label beside it, and off it the label goes;
+//   - the label and pi's hovered thumb go when the pane loses focus or the pointer reports nothing
+//     for a while (it left the pane), but a drag of the thumb held still goes on;
 //   - the map holds still: 0 frame owners at rest;
 //   - a renamed private member turns the map off with one notice and a /tatui-status line naming it;
 //     with the screen fx patch off (PI_TATUI_SAFE=1) or off pi's full screen, no marks, and the
@@ -262,6 +264,52 @@ for (let columns = 8; columns <= 160; columns++) checkScreen(columns, 24, () => 
   if (clockFrames() !== 0) fail(`${clockFrames()} frame owners at rest`);
   // While it draws, /tatui-status adds no line for it: one more pushed the heading off a 30-row screen.
   if (status()) fail(`status while the map draws: ${status()}`);
+}
+
+// The pointer leaves the pane from the scrollbar column: the terminal reports nothing, or only a focus out.
+{
+  const { got } = screens(80, 30, () => transcript.scrollToEnd());
+  const row = got.findIndex((line) => line.includes(printed.edit));
+  const labelled = () => {
+    full.draw();
+    return plain(full.getScreenLines()[row]).includes("✎ edit src/app.ts");
+  };
+  const idle = () => new Promise((resolve) => setTimeout(resolve, 1700));
+  const onMark = `\x1b[<35;80;${row + 1}M`;
+  input("\x1b[<35;10;2M");
+  input(onMark);
+  if (!labelled() || !transcript.isScrollbarActive) fail("the pointer on a mark shows no label or no hovered thumb");
+  input("\x1b[O");
+  if (labelled()) fail("the label stays after the pane lost focus");
+  if (transcript.isScrollbarActive) fail("the thumb stays hovered after the pane lost focus");
+  input(onMark);
+  if (!labelled()) fail("the label does not come back after a focus out");
+  await idle();
+  if (labelled()) fail("the label stays after the pointer left the pane");
+  if (transcript.isScrollbarActive) fail("the thumb stays hovered after the pointer left the pane");
+
+  // A press where the pointer rested still takes the thumb, though pi has hidden its bar by then.
+  // The row is one without a mark: with the bar hidden the map draws marks there too, and they take the press.
+  transcript.hideTransientScrollbar();
+  full.draw();
+  const hidden = full.getScreenLines();
+  const thumb = got.findIndex((line, y) => /[┃█]$/.test(plain(line)) && !plain(hidden[y]).endsWith("━")) + 1;
+  if (!thumb) fail("no thumb row without a mark to press");
+  input("\x1b[<35;10;2M");
+  input(`\x1b[<35;80;${thumb}M`);
+  await idle();
+  transcript.hideTransientScrollbar();
+  full.draw();
+  input(`\x1b[<0;80;${thumb}M`);
+  const before = transcript.scrollTop;
+  // A drag held still keeps the thumb, and goes on from there.
+  await idle();
+  if (!transcript.isScrollbarActive) fail("a press on the thumb after a rest, held still, does not keep it");
+  input(`\x1b[<32;80;${thumb - 5}M`);
+  if (transcript.scrollTop >= before) fail(`a drag after a rest does not scroll: ${before} to ${transcript.scrollTop}`);
+  input(`\x1b[<0;80;${thumb - 5}m`);
+  await idle();
+  if (transcript.isScrollbarActive) fail("the thumb stays hovered after the drag ended outside the pane");
 }
 
 // A renamed private member: no marks, one notice, and the status line names it.
