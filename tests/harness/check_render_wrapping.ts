@@ -113,11 +113,11 @@ for (const n of [1, 2, 3]) {
 }
 reset();
 const real = failures.filter((f) => f.includes("sequential"));
-console.log(`${ordersChecked} orders, ${steps} steps, ${targets.length} targets · ${failures.length} failures (${real.length} in sequential orders)`);
 for (const line of [...new Set(failures.map((f) => f.replace(/, after .*/, "")))]) {
   const first = failures.find((f) => f.startsWith(line));
   console.log(`  ${first}`);
 }
+console.log(`${ordersChecked} orders, ${steps} steps, ${targets.length} targets · ${failures.length} failures (${real.length} in sequential orders)`);
 // Overlapping orders fail P2 today: with two instances loaded, the newer one shutting down first puts
 // pi's render back and the older one loses its wrapper. Pi 1.8.0 never loads two at once, so this is a
 // known finding, printed above and not failed on; it would matter if pi ever overlapped runtimes.

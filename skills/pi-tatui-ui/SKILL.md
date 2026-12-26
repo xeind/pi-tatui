@@ -18,7 +18,8 @@ release under `~/.pi/agent/install/releases` (`check_pi_release.ts`). A check pr
 line and exits 0, or fails with exit 1: some print `FAIL …` lines, others throw an
 `AssertionError` with the expected and actual row. Read the exit code, not the last line: piped to
 `tail` the exit is `tail`'s. `npm test` runs `tests/run_checks.zsh`: every unit test, the
-typecheck and every check, stopping at the first failure. It needs a git checkout:
+typecheck and every check, four at a time (`CHECK_WORKERS` changes that). A failed check prints
+`FAIL · exit <code> · <command>` and all its output; the others still run. It needs a git checkout:
 `check_phase_text.ts` runs `git ls-tree`.
 
 ## House rules
@@ -150,8 +151,8 @@ for any view in the transcript:
    after stripping `\x1b\[[0-9;:]*m` and OSC 8 links). An animated view also checks that it holds
    still at rest with no frame owner (see `check_tui_widget.ts`).
 7. Prove it: break the view on purpose, see the check fail, put it back.
-8. Add one line to `tests/run_checks.zsh` in the row-regression block:
-   `(cd $harness && node --import ./register.mjs check_<view>.ts | tail -1)`.
+8. Add `check_<view>.ts` to `harnesses` in `tests/run_checks.zsh`, or to `frame_cost_harnesses` if
+   a busy machine can break its frame-cost limit: those run alone.
 
 ## Known traps
 
